@@ -110,10 +110,10 @@ impl crate::proto::gen::services::PermissionGroupServiceHandlers for PermissionG
             .ok_or_else(|| not_found("permission group"))?;
         let mut a: crate::admin::data::sys_permission_groups::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-            // 存量 if-let-Some 全量提交语义不变）。name 是 NOT NULL 列走
-            // req 形态（None 永不写、无可清语义）；掩码选中 + 载荷 None =
-            // 显式清可空列；无掩码 None 不动列。
+            // Field writes go through the update_mask whitelist gate (field-level
+            // update semantics; no mask = the legacy if-let-Some full-commit).
+            // name is a NOT NULL column on the req form (None never writes, no
+            // clear semantics); selected + None payload = explicit clear of the
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(req mask, a, name, data.name, |v: &String| v.clone());
             crate::set_masked!(opt mask, a, module, data.module, |v: &String| Some(
@@ -195,8 +195,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 即便带了 module 与 description 也不许动——NOT NULL 列同样受门管辖。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying module and description must
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -237,8 +237,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清可空列；无掩码时 None 仍是"不动"
-    /// （全量提交语义不回退）。
+    /// Selected + None payload = explicit clear of the nullable columns;
+    /// without a mask None still means "leave it" (full-commit semantics
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -248,7 +248,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "系统管理", "PERMISSION").await;
 
-        // 无掩码：None 不动列（只改 name，description 原样）。
+        // No mask: None leaves the column alone (only name changes; description untouched).
         svc.update(
             ctx(0, 1),
             UpdatePermissionGroupRequest {
@@ -270,7 +270,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             ctx(0, 1),
             update_req(row.id, PermissionGroup::default(), &["description"]),

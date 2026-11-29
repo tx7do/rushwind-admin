@@ -1,6 +1,5 @@
-//! AiAgentService — Agent 应用 CRUD + 图运行。图非空时必须能解析且过静态
-//! 校验（存一张画布都画不出的图没有任何价值）；Run 先落 RUNNING 行再执行，
-//! 终态 SUCCESS/FAILED 带产出/错误/轨迹/用量回填——上游 SettleResult 同语义。
+//! AiAgentService — agent-app CRUD + graph runs. A non-empty graph must
+//! parse and pass static validation (a graph the canvas cannot even draw
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -44,7 +43,7 @@ fn run_proto(r: crate::admin::data::sys_ai_agent_runs::Model) -> AiAgentRun {
         status: Some(match r.status.as_deref() {
             Some("SUCCEEDED") => 2,
             Some("FAILED") => 3,
-            _ => 1, // RUNNING（含 PENDING 等中间态）
+            _ => 1, // RUNNING (PENDING and the other intermediate states included)
         }),
         input: r.input,
         output: r.output,
@@ -58,11 +57,7 @@ fn run_proto(r: crate::admin::data::sys_ai_agent_runs::Model) -> AiAgentRun {
     }
 }
 
-/// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即存量
-/// if-let-Some 全量提交语义：None 不动列，可空列显式清值只在掩码选中
-/// 时发生）。graph 定义是一整份可解析文档（解析/静态校验/快照都以整图
-/// 为单位），不拆点路径合并——保持整列写。图非空时必须能解析且过静态
-/// 校验：校验保留在写前，且只在掩码选中 graph 时触发。
+/// Field writes go through the update_mask whitelist gate (field-level
 fn apply_fields(
     a: &mut crate::data::sys_ai_agent_apps::ActiveModel,
     data: &AiAgentApp,
@@ -74,7 +69,7 @@ fn apply_fields(
     ));
     if mask.touches("graph") {
         if let Some(v) = &data.graph {
-            // 图非空时必须能解析且过静态校验（写前拒绝，不清残列）。
+            // A non-empty graph must parse and pass static validation (rejected before write, no column clearing).
             if !v.trim().is_empty() {
                 let g = agent_graph::parse_agent_graph(v)
                     .map_err(|e| status_error("BAD_REQUEST", e))?;
@@ -125,11 +120,7 @@ impl AiAgentService {
             .ok_or_else(|| not_found("ai agent run"))
     }
 
-    /// LLM 节点真实现：provider 解析（节点点名，留空取默认启用）→ OpenAI
-    /// 兼容补全。逐节点落用量流水（conversation_id=0 的非对话调用，与 chat
-    /// 共用同一台账口径）；记账失败不回滚答案——运行本身已成功，台账缺一行
-    /// 可补，答案丢了不可补。上游的多轮工具循环（唯一内置工具
-    /// get_current_time）以单轮直调等价落地。
+    /// The LLM-node real implementation: provider resolution (the node
     async fn run_llm_for_agent(
         &self,
         tenant_id: i64,
@@ -158,7 +149,7 @@ impl AiAgentService {
             }
             row
         };
-        // 节点可点名模型（留空用 provider 的）。
+        // A node may name its model (empty = the provider's).
         let model_override = {
             let m = node
                 .data
@@ -186,7 +177,7 @@ impl AiAgentService {
 
         let result = super::llm::chat_completion(&provider_for_call, messages).await?;
 
-        // 逐 LLM 节点记一条用量流水（非对话调用）。
+        // One usage row per LLM node (a non-conversation call).
         if result.prompt_tokens + result.completion_tokens > 0 {
             let _ = crate::admin::data::repos::AiUsageLogRepo::new(&self.state.db)
                 .insert(crate::admin::data::sys_ai_usage_logs::ActiveModel {
@@ -214,9 +205,7 @@ impl AiAgentService {
         ))
     }
 
-    /// 知识检索节点真实现：复用 chat 同一条 RAG 链路（embed + 余弦检索 +
-    /// embed 用量记账），命中片段按序拼接为上下文。RAG 通道随 knowledge
-    /// 服务落地（3.10d）；此前 knowledge 节点如实报错"知识库未就绪"。
+    /// The knowledge-node real implementation: reuses the chat RAG chain
     async fn search_knowledge_for_agent(
         &self,
         tenant_id: i64,
@@ -311,21 +300,18 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         let payload = operator_of(&ctx)?;
         let data = require_data(req.data)?;
         let row = self.app_scoped(&ctx, req.id).await?;
-        // 版本快照（BI 同款口径）：更新成功把**更新前**的 graph 留一行（SAVE，
-        // 仅 graph 实际变化时）。快照失败不阻断更新（留痕）——主功能不应被
-        // 辅功能拖死，但丢快照必须可观测。
+        // Version snapshot (the BI doctrine): a successful update keeps the
         let pre_graph = row.graph.clone();
         let pre_tenant = row.tenant_id;
         let mut a: crate::data::sys_ai_agent_apps::ActiveModel = row.into();
-        // 字段级更新：掩码白名单外字段不动（无掩码 = 全量提交语义不变）。
+        // Field-level update: fields outside the mask whitelist stay put (no mask = full-commit semantics unchanged).
         let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
         apply_fields(&mut a, &data, &mask)?;
         crate::stamp_update!(a, payload.user_id);
         a.updated_at = Set(Some(crate::admin::data::now()));
         a.update(&self.state.db).await.map_err(db_err)?;
 
-        // graph 未被掩码选中时列不可能变——不为没动过的 graph 误留 SAVE
-        // 快照（mask 缺省时 touches 恒真，行为与存量逐字一致）。
+        // An unselected graph cannot have changed — no SAVE snapshot for a
         if mask.touches("graph")
             && pre_graph.as_deref().unwrap_or_default() != data.graph.as_deref().unwrap_or_default()
         {
@@ -355,7 +341,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
     ) -> Result<Empty, StatusError> {
         let id = req.id;
         self.app_scoped(&ctx, id).await?;
-        // 级联清运行记录与版本快照（上游 edge cascade 同语义）。
+        // Cascade-clear the runs and version snapshots (the reference edge-cascade semantics).
         crate::admin::data::sys_ai_agent_runs::Entity::delete_many()
             .filter(crate::admin::data::sys_ai_agent_runs::Column::AppId.eq(id))
             .exec(&self.state.db)
@@ -371,9 +357,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         Ok(Empty {})
     }
 
-    /// 图运行：先落 RUNNING 行 → 校验并执行 → 终态回填（output/error/trace/
-    /// 用量/时长）。执行失败同样返回运行行（status=FAILED + error），与上游
-    /// "失败也是一条可观测记录"语义一致。
+    /// Graph run: insert the RUNNING row → validate and execute → final-state
     async fn run(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -392,7 +376,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         let input_json = serde_json::to_string(&req.input)
             .map_err(|_| status_error("BAD_REQUEST", "invalid input"))?;
 
-        // RUNNING 行先落库（崩溃时留痕）。
+        // The RUNNING row lands first (traceable through a crash).
         let run = crate::admin::data::sys_ai_agent_runs::ActiveModel {
             tenant_id: Set(Some(payload.tenant_id)),
             app_id: Set(app.id),
@@ -411,15 +395,12 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         let tenant_id = payload.tenant_id;
         let user_id = payload.user_id;
         let deps = agent_graph::Deps {
-            // script 节点：沙箱引擎随脚本域引擎里程碑接入——本仓脚本域
-            // TestRun 本就是 UNIMPLEMENTED 边界，这里按上游 nil-runtime 同
-            // 语义显式报错（不静默跳过）。
+            // Script node: the sandbox engine lands with the script-domain
             run_script: None,
             search_knowledge: Box::new({
                 let state = Arc::clone(&self.state);
                 move |node, query| {
-                    // 引擎是同步内核；检索是异步外呼——这里按上界等待桥接
-                    // （tokio 壳内单步阻塞等待是安全的：不在 async 上下文内）。
+                    // The engine is a synchronous core; retrieval is an async
                     let state = Arc::clone(&state);
                     let node = node.clone();
                     let query = query.to_string();
@@ -517,11 +498,8 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         Ok(run_proto(self.run_scoped(&ctx, id).await?))
     }
 
-    /// 版本历史：每次成功更新把更新前的 graph 留一行（新快照在前）。
-    /// 干净 NOT_IMPLEMENTED 声明边界——快照表 + 可逆恢复随独立里程碑移植
-    /// （镜像 BI 仪表盘版本历史的形状）；proto 生成面已挂载，调用得到干净
-    /// 的 501 而非 404。
-    /// 版本历史（新快照在前）。
+    /// Version history: every successful update keeps the pre-update graph
+    /// Version history (newest snapshots first).
     async fn list_revisions(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -547,9 +525,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         })
     }
 
-    /// 恢复版本：快照 graph 写回主表。恢复动作本身先把**当前 graph** 快照
-    /// （RESTORE 来源），恢复可逆（BI 同款口径）。快照 graph 先过静态校验，
-    /// 非法 400 且不落任何痕迹——历史快照可能早于校验规则演进。
+    /// Restore: the snapshot graph writes back to the main table. The
     async fn restore_revision(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -568,7 +544,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
             .await?
             .ok_or_else(|| not_found("ai agent revision"))?;
         let graph = revision.graph.clone().unwrap_or_default();
-        // 历史快照先过现在的校验规则：非法即拒，不写任何痕迹
+        // A historical snapshot passes today's validation rules first: illegal rejects, nothing written
         let parsed = super::agent_graph::parse_agent_graph(&graph)
             .map_err(|e| status_error("BAD_REQUEST", e))?;
         super::agent_graph::validate_agent_graph(&parsed)
@@ -579,7 +555,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         }
         let app = self.app_scoped(&ctx, app_id).await?;
 
-        // 恢复前留底当前 graph（失败不阻断恢复，留痕可观测）
+        // Keep the current graph before restoring (failure does not block the restore; observable by trace)
         if let Err(serr) = revisions
             .create(
                 app.tenant_id,
@@ -593,7 +569,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
             tracing::warn!(target: "rushwind.admin.ai_revision", app_id, error = ?serr, "snapshot before restore agent app failed");
         }
 
-        // 写回走普通更新（无 CAS——恢复是明确的人为决定，以快照为准整份覆盖）
+        // The write-back is a plain update (no CAS — restore is an explicit human decision, the snapshot wins wholesale)
         let mut a: crate::admin::data::sys_ai_agent_apps::ActiveModel = app.into();
         a.graph = Set(Some(graph));
         crate::stamp_update!(a, payload.user_id);
@@ -643,9 +619,7 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 带的 description/enabled 都不许动；未选中 graph 连静态校验都不触发
-    /// ——非法图文本不会借未选中字段炸掉本次合法改名。
+    /// The update_mask whitelist gate (field-level update semantics): with
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -692,8 +666,7 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -704,7 +677,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "助手", None).await;
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdateAiAgentAppRequest {
@@ -725,7 +698,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             me,
             update_req(row.id, AiAgentApp::default(), &["description"]),

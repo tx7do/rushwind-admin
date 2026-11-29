@@ -1,23 +1,27 @@
-//! update_mask 白名单门——字段级更新语义（上游 go-crud
-//! FilterByFieldMask 的 Rust 对位）。契约 35 个 Update 消息都带
-//! update_mask；本模块 + `set_masked!` 宏把它落成统一实现：
+//! The update_mask whitelist gate — field-level update semantics (the
+//! Rust counterpart of the reference go-crud FilterByFieldMask). All 35
+//! Update messages in the contract carry update_mask; this module plus
 //!
-//! - 无掩码 → 全量提交语义（存量 if-let-Some，一字不差）；
-//! - 有掩码 → 只有选中字段允许动：Some 写值、None 显式清列；
-//! - 点路径（`meta.title`）让顶层段（`meta`）进门（`touches`），但只有
-//!   字面写 `meta` 才算"选中整个域"（`selects_whole`）——jsonb 域借此
-//!   区分"载荷缺 = 不动列"与"点路径合并域接管"（menu 对位实现）。
+//! - No mask → full-commit semantics (the legacy if-let-Some, verbatim);
+//! - With mask → only selected fields may move: Some writes the value,
+//!   None clears the column explicitly;
+//! - Dotted paths (`meta.title`) let the top segment through the gate
+//!   (`touches`), but only a literal `meta` counts as selecting the whole
+//!   domain (`selects_whole`) — that is how the jsonb domain distinguishes
+//!   "payload absent = column untouched" from "dotted-path merge takes
+//!   over" (the menu counterpart).
 //!
-//! 路径归一：protojson 的 FieldMask 送 snake 原名，前端 makeUpdateMask
-//! 却可能送 camel 表单键——去下划线小写对表，两边收敛到同一列。
+//! Path normalization: protojson FieldMasks carry snake originals while
+//! the frontend makeUpdateMask may send camel form keys — the
+//! underscore-stripped lowercase table converges both onto one column.
 
 use std::collections::HashSet;
 
 #[derive(Debug, Clone)]
 pub(crate) struct FieldMask {
-    /// None = 请求没带掩码（全量提交）；Some = 归一后的全路径白名单
-    /// （点路径保留 dots；含空集 = 什么都不许动，AIP-134 的
-    /// present-but-empty 严格读法）。
+    /// None = the request carried no mask (full commit); Some = the
+    /// normalized full-path whitelist (dotted paths keep their dots; an
+    /// included empty set = nothing may move — AIP-134's strict
     paths: Option<HashSet<String>>,
 }
 
@@ -34,18 +38,18 @@ impl FieldMask {
         }
     }
 
-    /// 显式无掩码——create/sync 等非 PATCH 入口复用 apply 链时用。
+    /// Explicitly no mask — for create/sync-style entries reusing the apply chain.
     pub(crate) fn unmasked() -> Self {
         Self { paths: None }
     }
 
-    /// 请求没带掩码（全量提交语义，None 载荷不动列）。
+    /// The request carried no mask (full-commit semantics; a None payload leaves columns alone).
     pub(crate) fn unrestricted(&self) -> bool {
         self.paths.is_none()
     }
 
-    /// 字段是否被掩码选中。无掩码恒真；点路径按顶层段算选中
-    /// （`meta.title` 选中 `meta` 域）。收 snake 或 camel 列名。
+    /// Whether a field is selected by the mask. Always true without a mask;
+    /// dotted paths select by their top segment (`meta.title` selects the
     pub(crate) fn touches(&self, field: &str) -> bool {
         match &self.paths {
             None => true,
@@ -56,9 +60,9 @@ impl FieldMask {
         }
     }
 
-    /// 字段的"整个域"是否被字面选中（无掩码真；`meta.title` 只选子段，
-    /// 不算选中整个 `meta`）。载荷 None 时只有 selected-whole 才显式清列
-    /// ——仅点路径选中 + 载荷缺 = "未携带"，列原样留给合并域。
+    /// Whether the field's whole domain is literally selected (true without
+    /// a mask; `meta.title` selects only the subpath, not the whole `meta`).
+    /// With a None payload, only selected-whole clears the column — a
     pub(crate) fn selects_whole(&self, field: &str) -> bool {
         match &self.paths {
             None => true,
@@ -90,8 +94,8 @@ mod tests {
         assert!(m.selects_whole("meta"));
     }
 
-    /// present-but-empty = 什么都不许动（AIP-134 严格读法）：前端表单
-    /// 零键时送出的空串掩码不该被当成"全放行"。
+    /// present-but-empty = nothing may move (the strict AIP-134 reading):
+    /// the empty-string mask a zero-key frontend form sends is not "allow all".
     #[test]
     fn present_empty_mask_admits_nothing() {
         let m = mask(&[]);
@@ -110,8 +114,8 @@ mod tests {
         assert!(m.selects_whole("name"));
     }
 
-    /// 点路径让顶层段进门，但不算选中整个域：menu 的 meta 合并域靠
-    /// 这个区分"载荷缺不动列"与"整列写/清"。
+    /// A dotted path lets the top segment through the gate without counting
+    /// as selecting the whole domain: menu's merged meta domain relies on
     #[test]
     fn dotted_paths_admit_top_level_but_not_whole() {
         let m = mask(&["meta.title", "name"]);
@@ -122,8 +126,8 @@ mod tests {
         assert!(!m.touches("icon"));
     }
 
-    /// snake 原名与 camel 表单键归一到同一列：protojson 送
-    /// hide_in_menu、前端送 hideInMenu，命中一致。
+    /// Snake originals and camel form keys normalize onto one column:
+    /// protojson sends hide_in_menu, the frontend sends hideInMenu — one hit.
     #[test]
     fn snake_and_camel_names_normalize_together() {
         let m = mask(&["hide_in_menu"]);

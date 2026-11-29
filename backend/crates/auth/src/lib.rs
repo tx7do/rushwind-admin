@@ -151,13 +151,23 @@ pub async fn auth_gate(
         })
         .unwrap_or_default();
 
-    // 代租户操作（`X-Tenant-Id`）：平台管理员可携带该头把本请求的生效
-    // 租户切到所选租户——门对该租户跑完租户阶段（存在/启用/到期/套餐
-    // 白名单，与租户成员同一标准），随后把 claims 的 tid 覆写为生效租户：
-    // 下游 Viewer 的租户视图、建行的租户归属、/me 归属全部按所选租户行事，
-    // 而 token 未动——审计里的 uid/tid 仍是真实操作者（平台侧）。头缺失
-    // 即平台全域视图（现状）；租户成员携带该头一律忽略（其租户由 token
-    // 决定）；非平台管理员（tid=0 但无 platform:admin 角色）同样忽略。
+    // Tenant impersonation (`X-Tenant-Id`): a platform admin may carry this
+    // header to switch this request's effective tenant — the gate runs the
+    // tenant stage against that tenant (existence / status / expiry / plan
+    // whitelist, the same bar as tenant members), then overwrites the
+    // claims' tid with the effective one: the downstream Viewer's tenant
+    // view, the tenant ownership of created rows, and the /me ownership
+    // all follow the chosen tenant while the token is untouched — the
+    // audit's uid/tid still name the real operator (the platform side).
+    // Header absent = the platform-wide view (the status quo); a tenant
+    // member carrying it is ignored (their tenant comes from the token);
+    // so is a non-platform-admin (tid=0 without the platform:admin role).
+    // tenant — the gate runs the tenant stage against that tenant (existence
+    // / status / expiry / plan whitelist, the same bar as tenant members),
+    // then overwrites the claims' tid with the effective one: the downstream
+    // Viewer's tenant view, the tenant ownership of created rows, and the /me
+    // ownership all follow the chosen tenant while the token is untouched —
+    // the audit's uid/tid still name the real operator (the platform side).
     let token_tenant_id = claims.0.get("tid").and_then(|v| v.as_i64()).unwrap_or(0);
     let is_platform_admin = roles.iter().any(|r| r == "platform:admin");
     let impersonated = if token_tenant_id == 0 && is_platform_admin {
@@ -258,8 +268,11 @@ fn forbidden(message: &str) -> rushwind_http_binding::envelope::StatusError {
 mod tests {
     use super::parse_impersonated_tenant;
 
-    /// 头解析：正整数十进制生效；缺失/空白/非数字/零/负数一律不构成
-    /// 代租户——宽松失败，垃圾值不得变成另一个身份。
+    /// Header parse: a strictly positive decimal takes effect; missing /
+    /// blank / non-numeric / zero / negative never constitutes
+    /// impersonation — fail leniently, garbage must not become another
+    /// identity.
+    /// impersonation — fail leniently, garbage must not become another identity.
     #[test]
     fn impersonated_tenant_header_parses_strictly_positive() {
         assert_eq!(parse_impersonated_tenant(Some("42")), Some(42));

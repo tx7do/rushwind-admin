@@ -51,9 +51,11 @@ impl UserService {
     }
 
     /// The credential row create/update used by create + password edits.
-    /// 传输形态统一入口（rsa-v1 信封优先，legacy AES 兼容），**明文兜底**：
-    /// 参照基座的 prepareCredential 接受明文直传（创建用户表单的历史形态），
-    /// 解密失败时原串按明文处理——两种前端形态都落到同一个 bcrypt 哈希。
+    /// The transport-form unified entry (the rsa-v1 envelope first, legacy AES
+    /// for compatibility), with a **plaintext fallback**: the reference base's
+    /// prepareCredential accepts plaintext directly (the create-user form's
+    /// historical shape) — when decryption fails the raw string processes as
+    /// plaintext, so both frontend forms land on the same bcrypt hash.
     async fn upsert_credential<C>(
         db: &C,
         tenant_id: i64,
@@ -69,8 +71,8 @@ impl UserService {
         };
         let plain = match crate::admin::crypto::decrypt_transfer_password(encrypted) {
             Ok(plain) => plain,
-            // 明文兜底：合法传输密文只有两种拼写，其余一律按明文收下
-            //（基座同语义：创建路径不解密，直接对传入串做策略校验+哈希）。
+            // The plaintext fallback: only two legal transport-ciphertext spellings
+            // exist; everything else accepts as plaintext (the base's semantics:
             Err(_) => encrypted.to_string(),
         };
         let hash = crate::admin::crypto::hash_password(&plain).map_err(internal_error)?;
@@ -117,10 +119,12 @@ impl UserService {
     }
 
     /// The role binding for create/update (role_ids on the payload).
-    /// 归属闸：先校验 role_ids 全部属于操作者租户再落绑定——绑定期不校验
-    /// 时，载荷可以引用外租户（含平台侧）的角色 id，而 resolve_authority
-    /// 解析权威只按 UserId 查绑定，下次登录/刷新即按外租户角色赋权（跨
-    /// 租户提权入口）。重复 id 去重后计数比对。
+    /// The ownership gate: validate that role_ids all belong to the operator's
+    /// tenant BEFORE storing bindings — without the check the payload could
+    /// reference foreign-tenant (platform-side included) role ids, and
+    /// resolve_authority looks up bindings by UserId only, so the next
+    /// login/refresh would grant by foreign-tenant roles (the cross-tenant
+    /// escalation entry). Duplicate ids dedupe before the count comparison.
     async fn sync_roles<C>(
         db: &C,
         tenant_id: i64,
@@ -180,9 +184,9 @@ impl UserService {
         Ok(())
     }
 
-    /// 组织单元绑定（create/update 共用，delete-then-insert 整组重建）。
-    /// 空列表 = 本次不动绑定（既不清也不建）；非空 = 清后全量重建，行全部
-    /// status=ACTIVE / is_primary=true / assigned_at=start_at=now。
+    /// Org-unit bindings (shared by create/update; delete-then-insert rebuilds
+    /// the whole set). An empty list = this request does not touch bindings
+    /// (neither clear nor create); non-empty = clear then rebuild fully, rows
     async fn sync_org_units<C>(
         db: &C,
         tenant_id: i64,
@@ -233,7 +237,7 @@ impl UserService {
         Ok(())
     }
 
-    /// 岗位绑定（组织单元同款 delete-then-insert 语义）。
+    /// Position bindings (the org-unit's delete-then-insert semantics).
     async fn sync_positions<C>(
         db: &C,
         tenant_id: i64,
@@ -284,9 +288,9 @@ impl UserService {
         Ok(())
     }
 
-    /// 关联 id 收集：单值并入复数集（>0 才收、重复去重）——参照的
-    /// CreateWithTx/Update 收集语义（RoleId/OrgUnitId/PositionId 任一在
-    /// mask 内即该类关联参与本次更新）。
+    /// Relation-id collection: single values fold into the plural sets (>0 to
+    /// collect, deduped) — the reference CreateWithTx/Update collection
+    /// semantics (any of RoleId/OrgUnitId/PositionId inside the mask puts
     fn merge_relation_ids(plural: &[i64], singular: Option<i64>) -> Vec<i64> {
         let mut ids = plural.to_vec();
         if let Some(id) = singular.filter(|v| *v > 0) {
@@ -297,9 +301,10 @@ impl UserService {
         ids
     }
 
-    /// 字段写入统一过 update_mask 白名单门（字段级更新语义）：create 等
-    /// 非掩码入口传 [`crate::fieldmask::FieldMask::unmasked`]，即存量全量
-    /// 提交语义；update 传请求掩码，只有选中字段可动。
+    /// Field writes go through the update_mask whitelist gate (field-level
+    /// update semantics): create and the other unmasked entries pass
+    /// [`crate::fieldmask::FieldMask::unmasked`] — the legacy full-commit
+    /// semantics; update passes the request mask and only selected fields move.
     fn apply_user_fields(
         a: &mut crate::data::sys_users::ActiveModel,
         data: &User,
@@ -387,8 +392,8 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         let tid = payload.tenant_id;
         let row = match req.query_by {
             Some(crate::proto::identity::service::v1::get_user_request::QueryBy::Id(id)) => {
-                // Id 路径归属闸：原实现裸 id 全库找行（跨租户 PII 读取）。
-                // 平台管理员放行，其余仅限本租户；拒绝按 not_found 应答。
+                // The Id-path ownership gate: the original looked rows up by bare id
+                // across the whole database (a cross-tenant PII read). Platform
                 let found = crate::admin::data::sys_users::Entity::find_by_id(id)
                     .one(&self.state.db)
                     .await
@@ -441,12 +446,12 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         };
         Self::apply_user_fields(&mut a, &data, &crate::fieldmask::FieldMask::unmasked());
         crate::ensure_default!(a, status, "NORMAL".to_string());
-        // 单值并入复数集（单值 >0 才收）。
+        // Single values fold into the plural sets (a single > 0 collects).
         let role_ids = Self::merge_relation_ids(&data.role_ids, data.role_id);
         let org_unit_ids = Self::merge_relation_ids(&data.org_unit_ids, data.org_unit_id);
         let position_ids = Self::merge_relation_ids(&data.position_ids, data.position_id);
-        // 单事务：用户行 + 凭证 + 角色/组织/岗位绑定原子落库——任一步失败
-        // 即整体回滚，不再留下"提示错误但用户已创建"的半创建行。
+        // One transaction: the user row + credentials + role/org/position
+        // bindings land atomically — any failure rolls the whole thing back,
         let txn = self.state.db.begin().await.map_err(db_err)?;
         let inserted = a.insert(&txn).await.map_err(db_err)?;
         Self::upsert_credential(
@@ -493,27 +498,28 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         let mut a: crate::admin::data::sys_users::ActiveModel = row.into();
         let username_before = a.username.clone().unwrap().clone();
         let mut password_set = false;
-        // 单事务：字段更新 + 角色绑定 + 密码凭据原子落库——原实现角色绑定
-        // 跑在裸连接上，先删后插，中途失败用户角色被清空。
+        // One transaction: field updates + role bindings + password credentials
+        // atomically — the original ran role bindings on a bare connection,
         let txn = self.state.db.begin().await.map_err(db_err)?;
         if let Some(data) = &req.data {
-            // update_mask 白名单门（字段级更新语义）：无掩码 = 存量全量
-            // 提交语义；有掩码只有选中字段可动。密码凭据是子资源写，
-            // 保留原有触发条件不进门。
+            // The update_mask whitelist gate (field-level update semantics): no
+            // mask = the legacy full-commit; with a mask only selected fields
+            // move. The password credential is a sub-resource write and keeps
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             Self::apply_user_fields(&mut a, data, &mask);
             crate::stamp_update!(a, payload.user_id);
-            // 纯关系更新（掩码只选 *_ids，无标量列变化）合法：空 SET 的
-            // RecordNotUpdated 不算错，放行到下面的关联重建。
+            // A pure-relation update (a mask selecting only *_ids, no scalar
+            // column change) is legal: the empty-SET RecordNotUpdated is not an
             if let Err(e) = a.update(&txn).await {
                 if !matches!(e, sea_orm::DbErr::RecordNotUpdated) {
                     return Err(db_err(e));
                 }
             }
-            // 关联（角色/组织/岗位）重建 = delete-then-insert 整组替换，
-            // 只在对应字段确属本次更新范围（掩码选中或无掩码全量）时才
-            // 收集——窄掩码的部分更新载荷里即便带了旧值也不得清空既有
-            // 绑定。空集 = 本次不动绑定；非空 = 清后重建。
+            // The relation rebuild (roles/org/positions) = delete-then-insert
+            // replacing the whole set, collected only when the field genuinely
+            // belongs to this update (mask-selected or unmasked full commit) —
+            // a narrow mask's partial-update payload carrying stale values must
+            // not wipe existing bindings. An empty set = untouched this time;
             let role_ids = if mask.touches("role_ids") || mask.touches("role_id") {
                 Self::merge_relation_ids(&data.role_ids, data.role_id)
             } else {
@@ -582,9 +588,9 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
                 .ok_or_else(|| not_found("user"))?,
             None => return Err(status_error("BAD_REQUEST", "query_by required")),
         };
-        // Id 路径归属闸：原实现 delete_by_id 直删任意租户的用户（跨租户
-        // 删号 + 平台侧账号删除）。平台管理员放行，其余仅限本租户；拒绝
-        // 按 not_found 应答（防枚举）。
+        // The Id-path ownership gate: the original delete_by_id removed any
+        // tenant's user directly (cross-tenant account deletion + platform-side
+        // deletes). Platform admins pass; everyone else is limited to their
         let row = crate::admin::data::sys_users::Entity::find_by_id(id)
             .one(&self.state.db)
             .await
@@ -596,7 +602,7 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         if !is_platform && row_tid != payload.tenant_id {
             return Err(not_found("user"));
         }
-        // 单事务：凭证 + 角色/组织/岗位绑定 + 用户行原子清除。
+        // One transaction: credentials + role/org/position bindings + the user row cleared atomically.
         let txn = self.state.db.begin().await.map_err(db_err)?;
         crate::admin::data::sys_user_credentials::Entity::delete_many()
             .filter(
@@ -639,8 +645,8 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         let tid = tenant_of(&ctx);
         let exist = match req.query_by {
             Some(crate::proto::identity::service::v1::user_exists_request::QueryBy::Id(id)) => {
-                // Id 路径归属闸：跨租户 id 不报存在（防存在性探测），平台
-                // 管理员放行。
+                // The Id-path ownership gate: a cross-tenant id does not report
+                // existence (anti-enumeration); platform admins pass.
                 let payload = operator_of(&ctx)?;
                 let found = crate::admin::data::sys_users::Entity::find_by_id(id)
                     .one(&self.state.db)
@@ -667,10 +673,11 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         req: EditUserPasswordRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
-        // 归属闸：本人改自己、平台管理员代改、或同租户内的操作（租户内部
-        // 的细粒度权限仍归授权引擎；跨租户与对平台侧账号的改动一律关死）。
-        // 原实现无任何校验——任意登录用户可重置任意 user_id 的密码并吊销
-        // 其全部会话（任意账户接管）。
+        // The ownership gate: self-change, a platform admin changing on behalf,
+        // or an operation within the same tenant (fine-grained in-tenant
+        // permissions stay with the authorization engine; cross-tenant changes
+        // and platform-side account changes close shut). The original had no
+        // checks at all — any logged-in user could reset any user_id's password
         let target = crate::admin::data::sys_users::Entity::find_by_id(req.user_id)
             .one(&self.state.db)
             .await
@@ -704,7 +711,7 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         }
         let hash =
             crate::admin::crypto::hash_password(&req.new_password).map_err(internal_error)?;
-        // 凭证定位带租户谓词：原实现只按 (USERNAME, user_id) 全库找行。
+        // The credential lookup carries the tenant predicate: the original searched rows by (USERNAME, user_id) database-wide.
         let cred = crate::admin::data::sys_user_credentials::Entity::find()
             .filter(
                 Condition::all()
@@ -762,7 +769,7 @@ pub(crate) async fn load_user(
     Ok((user, codes))
 }
 
-/// 用户响应的绑定面：绑定 id 集 + 名称/编码回填（用户视图装配的产物）。
+/// The user response's binding face: binding id sets + name/code backfills (the user-view assembly's product).
 pub(crate) struct UserBindings {
     pub role_ids: Vec<i64>,
     pub role_codes: Vec<String>,
@@ -775,7 +782,7 @@ pub(crate) struct UserBindings {
 }
 
 impl UserBindings {
-    /// 仅角色编码面（portal/profile 视图沿用既有线形态，组织/岗位留空）。
+    /// Roles-only face (the portal/profile views keep the existing line's shape; org/position stay empty).
     pub(crate) fn roles_only(codes: Vec<String>) -> Self {
         Self {
             role_ids: Vec::new(),
@@ -866,9 +873,9 @@ pub(crate) fn user_to_proto(
     }
 }
 
-/// 用户视图装配：绑定 id 集（角色/组织/岗位）按用户批量加载，名称与编码
-/// 按去重后的 id 集各一把查回——Get 单条与 List 批量共用（对位参照的
-/// enrichRelations 聚合面：列表把 N+1 压平成关系 3 查 + 名称 4 查）。
+/// User-view assembly: binding id sets (roles/org/positions) load per user
+/// in batch, names and codes fetched in one query per deduplicated id set —
+/// shared by Get-single and List-batch (the counterpart of the reference's
 pub(crate) async fn load_user_views(
     state: &Arc<AppState>,
     rows: Vec<crate::admin::data::sys_users::Model>,
@@ -927,8 +934,8 @@ pub(crate) async fn load_user_views(
         }
     }
 
-    // 名称/编码回填：各面涉及 id 去重后按 id IN 一把查回（绑定 id 引用
-    // 已删除行时名字静默缺席，与参照一致）。
+    // Name/code backfills: each face's deduplicated ids fetch in one id-IN
+    // query (a binding id referencing a deleted row silently omits the name,
     let role_ids: BTreeSet<i64> = role_of.values().flatten().copied().collect();
     let roles: BTreeMap<i64, (String, String)> = if role_ids.is_empty() {
         BTreeMap::new()
@@ -1064,8 +1071,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门：掩码只选 email 时，载荷里多带的 mobile 与
-    /// nickname 不许落列。
+    /// The update_mask whitelist gate: with only email selected, extra payload
+    /// mobile and nickname must not land.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -1110,8 +1117,9 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（可空列清值通道）；NOT NULL 列
-    /// （username）同样选中时跳过不清；无掩码 None 仍是"不动"。
+    /// Selected + None payload = explicit clear (the nullable clear channel);
+    /// a NOT NULL column (username) selected at the same time skips the
+    /// clear; without a mask None still means "leave it".
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -1121,7 +1129,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "bob").await;
 
-        // 无掩码：None 不动列（全量提交语义不回退）。
+        // No mask: None leaves the column alone (full-commit semantics never regress).
         svc.update(
             ctx(1, 9),
             UpdateUserRequest {
@@ -1145,8 +1153,8 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中 username + mobile、载荷全 None：可空 mobile 清列，
-        // NOT NULL username 原样保留。
+        // username + mobile selected, payload all None: the nullable mobile
+        // clears, the NOT NULL username stays.
         svc.update(
             ctx(1, 9),
             update_req(row.id, User::default(), &["username", "mobile"]),
@@ -1161,10 +1169,10 @@ mod tests {
         assert_eq!(fresh.username, "bob", "NOT NULL column never clears");
     }
 
-    /// create 省略 optional 字段（status）不得 panic（ensure_default! 回归）：
-    /// 缺省路径正是原 `a.status.clone().unwrap()` 炸 NotSet 的地方——载荷
-    /// 不带 status 时该值保持 NotSet，unwrap 在"补默认值"的本意路径上把
-    /// handler 炸掉。
+    /// create omitting the optional field (status) must not panic (the
+    /// ensure_default! regression): the default path is exactly where the old
+    /// `a.status.clone().unwrap()` exploded on NotSet — with status absent the
+    /// value stays NotSet, and the unwrap blew the handler on its intended
     #[tokio::test]
     async fn create_without_optional_fields_defaults_status() {
         let state = test_state().await;
@@ -1192,10 +1200,11 @@ mod tests {
         assert_eq!(row.status.as_deref(), Some("NORMAL"), "default status");
     }
 
-    /// 角色绑定归属闸（C1）：role_ids 引用外租户（平台侧）角色 →
-    /// BAD_REQUEST，且单事务回滚不留半创建用户行——原实现盲插任意
-    /// role_id，resolve_authority 只按 UserId 查绑定，下次登录即按平台
-    /// 角色赋权（跨租户提权）。
+    /// The role-binding ownership gate (C1): role_ids referencing foreign-
+    /// tenant (platform-side) roles → BAD_REQUEST, with the single-transaction
+    /// rollback leaving no half-created user row — the original blindly
+    /// inserted any role_id, resolve_authority looked bindings up by UserId
+    /// only, and the next login granted by platform roles (cross-tenant
     #[tokio::test]
     async fn create_rejects_foreign_tenant_roles() {
         let state = test_state().await;
@@ -1239,9 +1248,10 @@ mod tests {
         );
     }
 
-    /// edit_user_password 归属闸（C2）：跨租户目标 FORBIDDEN，同租户放行，
-    /// 平台管理员全域——原实现无任何校验，任意登录用户可重置任意 user_id
-    /// 的密码并吊销其全部会话。
+    /// The edit_user_password ownership gate (C2): cross-tenant targets answer
+    /// FORBIDDEN, same-tenant passes, platform admins span everything — the
+    /// original had no checks; any logged-in user could reset any user_id's
+    /// password and revoke all their sessions.
     #[tokio::test]
     async fn edit_user_password_is_tenant_gated() {
         let state = test_state().await;
@@ -1262,7 +1272,7 @@ mod tests {
         let target = plant(db, "bob").await;
         plant_credential(db, 1, target.id, "bob").await;
 
-        // 跨租户：租户 1 操作者改平台用户 → FORBIDDEN。
+        // Cross-tenant: a tenant-1 operator changing a platform user → FORBIDDEN.
         let err = svc
             .edit_user_password(
                 ctx(1, 9),
@@ -1275,7 +1285,7 @@ mod tests {
             .expect_err("cross-tenant password edit must be rejected");
         assert_eq!(err.reason, "FORBIDDEN");
 
-        // 同租户：放行（租户内细粒度权限归授权引擎）。
+        // Same tenant: passes (in-tenant fine-grained permissions belong to the authorization engine).
         svc.edit_user_password(
             ctx(1, 9),
             EditUserPasswordRequest {
@@ -1286,7 +1296,7 @@ mod tests {
         .await
         .expect("same-tenant password edit passes");
 
-        // 平台管理员：全域放行。
+        // Platform admin: spans everything.
         let mut admin = ctx(0, 1);
         if let Some(claims) = admin.claims.as_mut() {
             claims.insert("ipa".into(), serde_json::json!(true));
@@ -1302,9 +1312,9 @@ mod tests {
         .expect("platform admin passes");
     }
 
-    /// get 的 Id 路径归属闸（C3）：跨租户 id 按 not_found 应答（防 PII
-    /// 读取与枚举），本租户正常返回，平台管理员全域——原实现裸 id 全库
-    /// 找行。
+    /// The get Id-path ownership gate (C3): a cross-tenant id answers
+    /// not_found (blocking PII reads and enumeration), the own tenant answers
+    /// normally, platform admins span everything — the original searched rows
     #[tokio::test]
     async fn get_id_path_is_tenant_scoped() {
         let state = test_state().await;
@@ -1374,7 +1384,7 @@ mod tests {
         assert_eq!(u.username, Some("eve".into()));
     }
 
-    /// 凭证行种子（edit_user_password 的定位前提）。
+    /// The credential row seed (edit_user_password's addressing prerequisite).
     async fn plant_credential(
         db: &sea_orm::DatabaseConnection,
         tenant_id: i64,
@@ -1451,8 +1461,8 @@ mod tests {
             .collect()
     }
 
-    /// create：载荷里的 orgUnitIds/positionIds 落绑定表（此前整类关联被
-    /// 静默丢弃——用户-组织关联从未持久化），单值 orgUnitId 并入复数集。
+    /// create: the payload's orgUnitIds/positionIds land in the binding tables
+    /// (previously this whole relation class was silently dropped — the
     #[tokio::test]
     async fn create_persists_org_and_position_bindings() {
         let state = test_state().await;
@@ -1492,8 +1502,8 @@ mod tests {
         assert_eq!(position_bindings_of(db, user.id).await, vec![position.id]);
     }
 
-    /// get：绑定 id 集与名称面（orgUnitNames/positionNames/roleIds/roles/
-    /// roleNames）随响应回填——此前 org/position 域恒空。
+    /// get: the binding id sets and name faces (orgUnitNames/positionNames/
+    /// roleIds/roles/roleNames) backfill with the response — previously the
     #[tokio::test]
     async fn get_backfills_binding_ids_and_names() {
         let state = test_state().await;
@@ -1557,8 +1567,8 @@ mod tests {
         assert_eq!(u.role_names, vec!["会计角色".to_string()]);
     }
 
-    /// 窄掩码的部分更新：载荷里带空 orgUnitIds 不得清空既有绑定
-    /// （关联重建只在对应字段确属本次更新范围时收集）。
+    /// A narrow-mask partial update: a payload carrying empty orgUnitIds must
+    /// not wipe existing bindings (the relation rebuild collects only when
     #[tokio::test]
     async fn narrow_mask_update_keeps_existing_bindings() {
         let state = test_state().await;
@@ -1593,7 +1603,7 @@ mod tests {
                 user.id,
                 User {
                     nickname: Some("新昵称".into()),
-                    org_unit_ids: vec![], // 编辑抽屉的全量表单形态：旧值/空值随载荷
+                    org_unit_ids: vec![], // the edit drawer's full-form shape: stale/empty values ride the payload
                     ..Default::default()
                 },
                 &["nickname"],
@@ -1608,8 +1618,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 org_unit_ids：非空列表 = 整组替换；空列表 = 本次不动
-    /// （参照 AssignUserOrgUnits 的空集早退——空数组不清空既有绑定）。
+    /// org_unit_ids selected by the mask: a non-empty list = replace the whole
+    /// set; an empty list = untouched this time (the reference
     #[tokio::test]
     async fn masked_org_update_replaces_or_keeps_set() {
         let state = test_state().await;
@@ -1639,7 +1649,7 @@ mod tests {
             .unwrap()
             .unwrap();
 
-        // 非空替换。
+        // Non-empty replaces.
         svc.update(
             ctx(1, 9),
             update_req(
@@ -1655,7 +1665,7 @@ mod tests {
         .unwrap();
         assert_eq!(org_bindings_of(db, user.id).await, vec![org_b.id]);
 
-        // 空列表 = 不动（不清空）。
+        // An empty list = untouched (no clearing).
         svc.update(
             ctx(1, 9),
             update_req(
@@ -1672,8 +1682,8 @@ mod tests {
         assert_eq!(org_bindings_of(db, user.id).await, vec![org_b.id]);
     }
 
-    /// delete：凭证 + 角色/组织/岗位绑定 + 用户行一起清（参照
-    /// removeUserRelations 三面全清）。
+    /// delete: credentials + role/org/position bindings + the user row clear
+    /// together (the reference removeUserRelations' three-face cleanup).
     #[tokio::test]
     async fn delete_cleans_all_relation_rows() {
         let state = test_state().await;
@@ -1724,8 +1734,8 @@ mod tests {
         );
     }
 
-    /// 分页 query 关系键过滤：org_unit_id 命中绑定该组织的用户；键从通用
-    /// 过滤管线摘除（此前该键直接落列绑定拼出不存在的列）。
+    /// The paged query's relation-key filter: org_unit_id hits users bound to
+    /// that org; the key strips from the generic filter pipeline (previously
     #[tokio::test]
     async fn list_filters_users_by_org_unit_query_key() {
         use crate::proto::pagination::paging_request::FilteringType;

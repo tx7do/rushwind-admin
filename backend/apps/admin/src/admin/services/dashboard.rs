@@ -16,8 +16,8 @@ pub struct DashboardService {
     pub state: Arc<AppState>,
 }
 
-/// 今日 UTC 午夜（− offset 天）的瞬间：审计面的日界过滤统一走 instant
-/// 数学——naive 墙钟值绑 timestamptz 列会被 PG 按会话时区隐转。
+/// The instant of today's UTC midnight (minus offset days): the audit
+/// face's day-boundary filters use instant math uniformly — binding a naive
 fn utc_midnight(offset_days: i64) -> sea_orm::prelude::DateTimeWithTimeZone {
     use chrono::Timelike as _;
     let now = crate::admin::data::now();

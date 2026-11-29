@@ -1,9 +1,9 @@
-//! AiContentService — 内容生成（场景 prompt 与上游逐字一致）+ 菜单语义
-//! 搜索（sys_ai_search_index 索引表：重建 = 菜单树收集 → 批量 embedding →
-//! 全量换表；检索 = 查询向量化 → pgvector 余弦）。
+//! AiContentService — content generation (scene prompts verbatim from the
+//! reference) + menu semantic search (the sys_ai_search_index table:
+//! rebuild = collect the menu tree → batch embedding → full table swap;
+//! search = vectorize the query → pgvector cosine).
 //!
-//! 索引表不在 SeaORM 模型内（与 chunks 的向量面同口径）：建表在启动迁移
-//! （m20251105_000010），读写走原生 SQL。
+//! The index table is not in the SeaORM models (same doctrine as the
 
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use crate::proto::ai::service::v1::{
 };
 use pbjson_types::Empty;
 
-/// 场景 → 系统提示词（与上游 aiContentScenePrompts 逐字一致；%s = 输出语言）。
+/// Scene → system prompt (verbatim from the reference aiContentScenePrompts; %s = the output language).
 fn scene_prompt(scene: i32, lang: &str) -> String {
     match scene {
         1 => "你是企业后台的内容撰写助手。根据用户给出的主题，为后台管理系统的实体（角色/菜单/字典项/文件等）撰写一段简明的描述文字。要求：专业、简洁、准确，不超过 100 字。用%s输出，只输出正文。",
@@ -27,20 +27,19 @@ fn scene_prompt(scene: i32, lang: &str) -> String {
     .replace("%s", lang)
 }
 
-/// 待索引菜单收集后的文档（真实菜单 id + 标题 + 路由）。
+/// The documents collected for indexing (real menu ids + titles + routes).
 struct MenuIndexDoc {
     menu_id: i64,
     title: String,
     route: String,
 }
 
-/// 从菜单行收集可索引文档：跳过无 id / 无 path / 无标题的菜单；标题取
-/// meta.title，为空回退 name（与全局搜索原始行为一致）。
+/// Collects indexable documents from menu rows: menus without id / path /
 fn collect_menu_index_docs(rows: Vec<crate::admin::data::sys_menus::Model>) -> Vec<MenuIndexDoc> {
     rows.into_iter()
         .filter(|m| m.path.as_deref().map(|p| !p.is_empty()).unwrap_or(false))
         .map(|m| {
-            // 上游语义：meta.title 存在但为空串同样回退 name。
+            // Reference semantics: a present-but-empty meta.title also falls back to name.
             let title = m
                 .meta
                 .as_ref()
@@ -64,7 +63,7 @@ pub struct AiContentService {
 }
 
 impl AiContentService {
-    /// 默认启用 provider（生成/索引/检索共用的取数锚）。
+    /// The default-enabled provider (the data anchor shared by generation/indexing/retrieval).
     async fn default_provider(
         &self,
     ) -> Result<crate::admin::data::sys_ai_providers::Model, StatusError> {
@@ -77,8 +76,7 @@ impl AiContentService {
         .ok_or_else(|| status_error("BAD_REQUEST", "no ai provider configured"))
     }
 
-    /// 重建索引：TRUNCATE 后按批 embedding 写入（对齐响应 index 校验
-    /// 由 llm.rs 的对位返回保证——数与文一一对应）。
+    /// Rebuild the index: TRUNCATE then batch-embed and write (the
     async fn rebuild_index_inner(&self, tenant_id: i64, user_id: i64) -> Result<u32, StatusError> {
         let menus = crate::admin::data::sys_menus::Entity::find()
             .all(&self.state.db)
@@ -94,8 +92,7 @@ impl AiContentService {
             return Ok(0);
         }
         let provider = self.default_provider().await?;
-        // embedding 模型：索引面无独立配置，跟随 provider.model_name 的嵌入
-        // 通道缺省（text-embedding-3-small 与上游同缺省）。
+        // Embedding model: the index face has no config of its own and
         let model = "text-embedding-3-small";
         let texts: Vec<String> = docs
             .iter()
@@ -151,7 +148,7 @@ use sea_orm::Set;
 
 #[async_trait::async_trait]
 impl crate::proto::gen::services::AiContentServiceHandlers for AiContentService {
-    /// 内容生成：场景 prompt（上游逐字）+ 可选上下文注入，LLM 直调补全。
+    /// Content generation: the scene prompt (verbatim upstream) + optional context injection, a direct LLM completion.
     async fn generate_content(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -207,7 +204,7 @@ impl crate::proto::gen::services::AiContentServiceHandlers for AiContentService 
         })
     }
 
-    /// 菜单语义检索：查询向量化 → 索引表余弦检索（空索引 = 空结果，不报错）。
+    /// Menu semantic search: vectorize the query → cosine over the index table (an empty index = an empty result, no error).
     async fn semantic_search(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -219,7 +216,7 @@ impl crate::proto::gen::services::AiContentServiceHandlers for AiContentService 
             return Err(status_error("BAD_REQUEST", "query is required"));
         }
         let limit = req.limit.unwrap_or(5).clamp(1, 20) as i64;
-        // 索引空 → 语义检索面未建，返回空（前端回退关键词搜索）。
+        // Empty index → the semantic face is not built; an empty answer (the frontend falls back to keyword search).
         let count = self
             .state
             .db
@@ -268,7 +265,7 @@ impl crate::proto::gen::services::AiContentServiceHandlers for AiContentService 
         })
     }
 
-    /// 重建菜单语义索引（管理页触发；返回入索条数）。
+    /// Rebuilds the menu semantic index (management-page trigger; answers the indexed count).
     async fn rebuild_search_index(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -325,37 +322,37 @@ mod tests {
 
     #[test]
     fn scene_prompt_covers_all_four_scenes_and_language() {
-        // 4 场景各有独立提示词；语言插值生效
+        // Each of the 4 scenes has its own prompt; language interpolation works
         let zh = scene_prompt(1, "zh-CN");
         assert!(zh.contains("内容撰写助手"));
         assert!(zh.contains("zh-CN"));
         assert!(scene_prompt(2, "zh-CN").contains("公告撰写助手"));
         assert!(scene_prompt(3, "zh-CN").contains("客服回复助手"));
         assert!(scene_prompt(4, "zh-CN").contains("智能写作助手"));
-        // 未指定场景走 GENERAL
+        // An unspecified scene falls to GENERAL
         assert_eq!(scene_prompt(0, "zh-CN"), scene_prompt(4, "zh-CN"));
         assert_eq!(scene_prompt(99, "en-US"), scene_prompt(4, "en-US"));
-        // 语言替换彻底（没有残留 %s）
+        // Language substitution is total (no %s left behind)
         assert!(!scene_prompt(1, "en-US").contains("%s"));
     }
 
     #[test]
     fn menu_index_docs_filter_and_title_fallback() {
         let docs = collect_menu_index_docs(vec![
-            // 正常：meta.title 优先
+            // Normal: meta.title wins
             menu(
                 1,
                 "sys-name",
                 Some("/sys"),
                 Some(serde_json::json!({"title": "系统管理"})),
             ),
-            // meta 无 title → 回退 name
+            // meta without a title → fall back to name
             menu(2, "fallback-name", Some("/fb"), Some(serde_json::json!({}))),
-            // 无 path → 跳过
+            // no path → skip
             menu(3, "no-path", None, Some(serde_json::json!({"title": "x"}))),
-            // meta 无 title 且 name 空 → 跳过
+            // meta without title and empty name → skip
             menu(4, "", Some("/empty"), None),
-            // meta.title 为空串 → 回退 name
+            // an empty-string meta.title → fall back to name
             menu(
                 5,
                 "blank-title",

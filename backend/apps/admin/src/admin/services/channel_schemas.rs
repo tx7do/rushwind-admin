@@ -1,15 +1,17 @@
-//! 扩展渠道（EXT_*）schema 注册表 — 从上游 settings_channels_{im,push,ops}.go
-//! 逐字转写的声明性数据（39 个：IM 15 / PUSH 8 + MOBILE 2 / OPS 14）。
-//! 字段名（settings JSON 键）与各渠道上游包的 Config 一一对应；敏感字段由
-//! repo 按 Sensitive 标记加密落库、回显脱敏（加密与出站 builder 随出站
-//! 投递里程碑落地，本表先供 ListChannelSchemas 动态表单）。
+//! The EXT_* extended-channel schema registry — declarative data
+//! transcribed verbatim from the reference settings_channels_{im,push,ops}.go
+//! (39 channels: IM 15 / PUSH 8 + MOBILE 2 / OPS 14). Field names (the
+//! settings JSON keys) map one-to-one onto each channel's upstream Config;
+//! the repo encrypts Sensitive-flagged fields and redacts the echo (the
+//! encryption and outbound builders land with the outbound-delivery
+//! milestone — for now this table feeds the ListChannelSchemas dynamic form).
 
 use crate::proto::notification_channel::service::v1::{ChannelField, ChannelSchema};
 
-/// 全部扩展渠道声明，顺序 = 上游注册序（IM → PUSH/MOBILE → OPS）。
+/// All extended-channel declarations, ordered by the reference registration order (IM → PUSH/MOBILE → OPS).
 pub fn schemas() -> Vec<ChannelSchema> {
     vec![
-        // ---- IM（15）----
+        // ---- IM (15) ----
         ChannelSchema {
             r#type: "WECOM_APP".into(),
             group: "IM".into(),
@@ -303,7 +305,7 @@ pub fn schemas() -> Vec<ChannelSchema> {
                 field("topic", "话题（可选）", "text", false, false, "", ""),
             ],
         },
-        // ---- 个人推送（8）----
+        // ---- Personal push (8) ----
         ChannelSchema {
             r#type: "BARK".into(),
             group: "PUSH".into(),
@@ -474,7 +476,7 @@ pub fn schemas() -> Vec<ChannelSchema> {
                 ),
             ],
         },
-        // ---- 移动推送服务（2）----
+        // ---- Mobile push services (2) ----
         ChannelSchema {
             r#type: "JPUSH".into(),
             group: "MOBILE".into(),
@@ -532,7 +534,7 @@ pub fn schemas() -> Vec<ChannelSchema> {
                 ),
             ],
         },
-        // ---- 短信/消息（5）----
+        // ---- SMS / messaging (5) ----
         ChannelSchema {
             r#type: "HUAWEISMS".into(),
             group: "SMS".into(),
@@ -670,7 +672,7 @@ pub fn schemas() -> Vec<ChannelSchema> {
                 ),
             ],
         },
-        // ---- 邮件 API（3）----
+        // ---- Email APIs (3) ----
         ChannelSchema {
             r#type: "MAILGUN".into(),
             group: "MAIL".into(),
@@ -749,7 +751,7 @@ pub fn schemas() -> Vec<ChannelSchema> {
                 ),
             ],
         },
-        // ---- 效率自动化（3）----
+        // ---- Productivity automation (3) ----
         ChannelSchema {
             r#type: "IFTTT".into(),
             group: "AUTO".into(),
@@ -817,7 +819,7 @@ pub fn schemas() -> Vec<ChannelSchema> {
                 ),
             ],
         },
-        // ---- 运维告警（3）----
+        // ---- Ops alerting (3) ----
         ChannelSchema {
             r#type: "DATADOG".into(),
             group: "OPS".into(),
@@ -913,7 +915,7 @@ pub fn schemas() -> Vec<ChannelSchema> {
     ]
 }
 
-/// 便于书写的小构造器（placeholder 与 options 缺省走空）。
+/// Small authoring helpers (placeholder and options default to empty).
 #[allow(clippy::too_many_arguments)]
 fn field(
     name: &str,

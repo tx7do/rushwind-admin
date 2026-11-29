@@ -118,9 +118,11 @@ async fn trail(db: &DatabaseConnection) -> Vec<sys_policy_evaluation_logs::Model
         .expect("trail rows")
 }
 
-/// opa 档：策略装载 → (role, path, method) 双精确相等即放行；未装载
-/// （reset 之前）空快照全拒；每次尝试留一行，`result` 与
-/// `effect_details` 携带引擎名与判定。
+/// The opa kind: load the policies, then exact (role, path, method)
+/// equality permits; the empty snapshot (before a reset) denies all; one
+/// row per attempt, `result` and `effect_details` carrying the engine
+/// name and the verdict.
+/// (before a reset) denies all; one row per attempt, `result` and
 #[tokio::test]
 async fn opa_engine_judges_the_loaded_endpoint_snapshot() {
     let db = harness_db().await;
@@ -187,10 +189,15 @@ async fn opa_engine_judges_the_loaded_endpoint_snapshot() {
     assert_eq!(rows[1].permission_id, Some(perm_id));
 }
 
-/// casbin 档：策略行按 restfull-with-role 模型裁决——路径 keyMatch2、
-/// 方法正则/ANY、域子句。装载行的域是租户 id、请求域恒 `*`：
-/// 域子句恒假（参照语义原样），因此 casbin 档在本系统装载面下
-/// 全拒——这是上游机制的真实形状，不是本移植的选择。
+/// The casbin kind: policy lines judged by the restfull-with-role model —
+/// keyMatch2 on the path, method regex/ANY, the domain clause. Loaded
+/// domains are tenant ids while the request domain is always `*`: the
+/// clause never fires (verbatim reference semantics), so the casbin kind
+/// denies everything on this loaded face — the mechanism's real shape,
+/// not this port's choice.
+/// method regex/ANY, the domain clause. Loaded domains are tenant ids while
+/// the request domain is always `*`: the clause never fires (verbatim
+/// reference semantics), so the casbin kind denies everything on this
 #[tokio::test]
 async fn casbin_engine_follows_the_loaded_model_verbatim() {
     let db = harness_db().await;
@@ -214,8 +221,9 @@ async fn casbin_engine_follows_the_loaded_model_verbatim() {
         .starts_with("engine=casbin subject=ops"));
 }
 
-/// noop 档：恒放行（首个角色即命中），轨迹照写——与 casbin/opa 同一
-/// 环，唯一差异在判定。
+/// The noop kind: always permits (the first role hits), the trail still
+/// writes — the same loop as casbin/opa, only the verdict differs.
+/// loop, only the verdict differs.
 #[tokio::test]
 async fn noop_engine_permits_and_still_writes_the_trail() {
     let db = harness_db().await;
@@ -237,8 +245,9 @@ async fn noop_engine_permits_and_still_writes_the_trail() {
         .starts_with("engine=noop subject=ops"));
 }
 
-/// 空角色：missing authz subject，评估不发生、轨迹零行（middleware
-/// 的 missing-subject 臂在 IsAuthorized 之前）。
+/// Empty roles: `missing authz subject`; no evaluation runs and the trail
+/// stays empty (the middleware's missing-subject arm precedes IsAuthorized).
+/// the middleware's missing-subject arm precedes IsAuthorized).
 #[tokio::test]
 async fn empty_roles_answer_missing_subject_without_a_trail_row() {
     let db = harness_db().await;
@@ -251,8 +260,10 @@ async fn empty_roles_answer_missing_subject_without_a_trail_row() {
     assert!(trail(&db).await.is_empty());
 }
 
-/// 多角色：逐角色评估、首个许可即短路——被拒角色各留一行，许可角色
-/// 一行，其后的角色不再评估。
+/// Multi-role: per-role evaluation with the first permit short-circuiting
+/// — one row per denied role, one for the permitting role, later roles
+/// never evaluated.
+/// row, later roles never evaluated.
 #[tokio::test]
 async fn multi_role_loop_stops_at_the_first_permit() {
     let db = harness_db().await;
@@ -289,9 +300,10 @@ async fn multi_role_loop_stops_at_the_first_permit() {
     assert_eq!(ctx(&rows[1])["engine"], serde_json::json!("opa"));
 }
 
-/// 引擎缺席（authz 节缺失 / zanzibar）：authorize 恒 Err——闸门以
-/// Option::None 摘下该阶段本就不调用；直呼时给出 fail-closed 的
-/// deny-all 错误文本。
+/// The engine absent (authz section missing / zanzibar): authorize always
+/// errs — the gate drops the stage via Option::None and never calls it;
+/// a direct call answers the fail-closed deny-all text.
+/// errs — the gate drops the stage via Option::None and never calls it; a
 #[tokio::test]
 async fn absent_engine_answers_the_deny_all_error() {
     let db = harness_db().await;
@@ -305,8 +317,10 @@ async fn absent_engine_answers_the_deny_all_error() {
     );
 }
 
-/// 变更面 reset：绑定解除后重载，下一判定随快照翻转（授权跟随数据，
-/// 而不是进程启动时的一次快照）。
+/// The mutation-face reset: unbind then reload and the next verdict flips
+/// with the snapshot (authorization follows the data, not one boot-time
+/// snapshot).
+/// rather than one boot-time snapshot).
 #[tokio::test]
 async fn reset_after_mutation_flips_the_verdict() {
     let db = harness_db().await;
@@ -374,8 +388,10 @@ async fn reset_after_mutation_flips_the_verdict() {
     ));
 }
 
-/// 模板角色不装载（参照 IsTemplateRoleCode）：template: 前缀的角色即
-/// 便有绑定也不进策略面。
+/// Template roles are not loaded (the reference's IsTemplateRoleCode):
+/// a `template:`-prefixed role stays out of the policy face even with
+/// bindings.
+/// a `template:`-prefixed role stays out of the policy face even with
 #[tokio::test]
 async fn template_roles_are_skipped_by_the_loader() {
     let db = harness_db().await;

@@ -8,7 +8,7 @@ use crate::admin::state::{db_err, StatusError};
 repo_shell!(global NotificationRuleRepo, entity, "notification rule");
 
 impl<'a> NotificationRuleRepo<'a> {
-    /// event_type 是唯一键:创建/改路由前先查重。
+    /// event_type is the unique key: dedupe before create/route-change.
     pub async fn find_by_event_type(
         &self,
         event_type: &str,

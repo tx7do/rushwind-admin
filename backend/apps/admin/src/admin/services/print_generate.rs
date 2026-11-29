@@ -1,35 +1,37 @@
-//! AI 生成模板（M4-1）的护栏：LLM 产出的 TemplateData 必须过本模块校验
-//! 才允许返回给前端（前端预览确认后再走既有 Create 保存）。
-//! 原则与问数护栏一致：fail-closed，发现不可接受的形态直接拒绝而不是静默
-//! 改写；但几何/长度类"钳制后语义不变"的项按上限收敛。
+//! The guardrails for AI-generated templates (M4-1): an LLM-produced
+//! TemplateData must pass this module's validation before returning to the
+//! frontend (the preview-confirm flow then saves through the existing
+//! Create). The principle matches the NL-query guardrails: fail-closed —
+//! an unacceptable shape rejects outright instead of being silently
+//! rewritten; but geometry/length items whose semantics survive clamping
 
-/// AI 生成 payload 的字节数上限。生成面远小于渲染面（RenderPdf 8MiB）——
-/// 一句话描述产不出几十万字段的合法模板，超限即模型失控或提示注入，直接拒绝。
+/// The AI-generated payload's byte ceiling. The generation face is far
+/// smaller than the render face (RenderPdf 8MiB) — a one-sentence prompt
 const MAX_PAYLOAD: usize = 512 << 10;
 
-/// 单个模板元素数上限（真实单据几十个元素封顶）。
+/// The per-template element-count ceiling (real documents top out in the dozens).
 const MAX_ELEMENTS: usize = 200;
 
-/// 单模板 {field} 绑定引用数上限。
+/// The {field} binding-reference ceiling per template.
 const MAX_FIELD_REFS: usize = 300;
 
-/// JSON 嵌套深度上限（TemplateData 合法形态最深 4 层：根 → elements[i] →
-/// options → margin 数值）。
+/// The JSON nesting-depth ceiling (a legal TemplateData is at most 4 deep:
 const MAX_JSON_DEPTH: usize = 8;
 
-/// AI 生成文本类值的字符上限（formatter/名称/说明）。
+/// The character ceiling for AI-generated text values (formatters / names / descriptions).
 const MAX_TEXT: usize = 2000;
 
-/// 几何数值的毫米上限（A3 横向约 420mm，放大余量防溢出画布）。
+/// The millimeter ceiling for geometry values (A3 landscape ≈ 420mm; headroom against canvas overflow).
 const MAX_MM: f64 = 2000.0;
 
-/// 页边距钳制上限（毫米）。
+/// The page-margin clamp ceiling (millimeters).
 const MAX_MARGIN: f64 = 50.0;
 
-/// AI 生成元素类型白名单（hiprint 内核家族的常规类型，从严取用）：未知类型
-/// 一律拒绝（fail-closed）——设计器里用户仍可手动加，生成面不提供任意元素
-/// 类型的攻击面。html 类不在列：任意 HTML 走渲染清洗那条链更合适，AI 生成
-/// 不开这个口子。
+/// The AI-generated element-type whitelist (the hiprint kernel family's
+/// common types, taken conservatively): unknown types always reject
+/// (fail-closed) — users can still add them manually in the designer; the
+/// generation face offers no arbitrary-element attack surface. html is not
+/// on the list: arbitrary HTML belongs on the render-sanitization chain; AI
 fn allowed_type(t: &str) -> bool {
     matches!(
         t,
@@ -50,9 +52,9 @@ fn allowed_paper(p: &str) -> bool {
     matches!(p, "A3" | "A4" | "A5" | "B4" | "B5")
 }
 
-/// TemplateData 顶层键白名单（对齐种子模板与内核 generateHtml 消费的形态）。
-/// 生成中出现其他键 → 拒绝（不静默丢弃，避免模型塞入内核未来才消费的键时
-/// 行为不可预期）。
+/// The TemplateData top-level key whitelist (aligned with the seed
+/// templates and the kernel's generateHtml-consumed shape). Any other key
+/// during generation → reject (no silent drop: a key the kernel only
 fn allowed_top_key(k: &str) -> bool {
     matches!(
         k,
@@ -67,18 +69,18 @@ fn allowed_top_key(k: &str) -> bool {
             | "guides"
             | "name"
             | "elements"
-            | "panels" // 面板容器：panelCount>1 时的 panels 数组
+            | "panels" // the panel container: the panels array when panelCount > 1
     )
 }
 
-/// 元素级键白名单（种子样例：id/type/options/printElementType；tid 为
-/// hiprint 面板分类键，内核样例携带）。
+/// The element-level key whitelist (seed samples: id/type/options/
+/// printElementType; tid is the hiprint panel-category key, present in
 fn allowed_elem_key(k: &str) -> bool {
     matches!(k, "id" | "type" | "options" | "printElementType" | "tid")
 }
 
-/// {field} 绑定占位符的字段名收集：标识符（字母/下划线开头，可含数字），
-/// 不支持路径/表达式——表达式是设计器里的能力，AI 生成面不放行。
+/// The field-name collection over {field} binding placeholders:
+/// identifiers (letter/underscore start, digits allowed). Paths and
 fn collect_field_refs(formatter: &str, fields: &mut std::collections::BTreeSet<String>) {
     let bytes = formatter.as_bytes();
     let mut i = 0;
@@ -88,7 +90,7 @@ fn collect_field_refs(formatter: &str, fields: &mut std::collections::BTreeSet<S
             continue;
         }
         let mut j = i + 1;
-        // 字段名本体：字母/下划线开头（按字符而非字节，避免劈开多字节字符）
+        // The field name itself: letter/underscore start (per character, not byte, to avoid splitting multi-byte characters)
         let mut ch = formatter[j..].chars();
         match ch.next() {
             Some(c) if c.is_ascii_alphabetic() || c == '_' => j += c.len_utf8(),
@@ -113,9 +115,9 @@ fn collect_field_refs(formatter: &str, fields: &mut std::collections::BTreeSet<S
     }
 }
 
-/// 数值钳到 [min,max]；非数值返回 min（几何缺失由内核按默认处理，不因模型
-/// 漏字段而整体拒绝）。范围内保留原始数值形态（整数仍是整数，与上游
-/// json.Number 原样回传同语义），钳制后输出浮点数。
+/// Clamps a number into [min,max]; a non-number returns min (the kernel
+/// treats missing geometry as defaults — no whole rejection for a model-
+/// skipped field). In-range values keep their original numeric form (an
 fn clamp_mm(v: serde_json::Value, min: f64, max: f64) -> serde_json::Value {
     let f = match &v {
         serde_json::Value::Number(n) => n.as_f64().filter(|f| f.is_finite()).unwrap_or(min),
@@ -130,9 +132,9 @@ fn clamp_mm(v: serde_json::Value, min: f64, max: f64) -> serde_json::Value {
         .unwrap_or(serde_json::Value::Null)
 }
 
-/// 校验 AI 生成的 TemplateData：返回原样 JSON（仅做几何/文本钳制的重新
-/// 序列化）与引用的 {field} 集合。任何结构性越界（未知顶层键/未知元素类型/
-/// 超深嵌套/超限）直接报错。
+/// Validates the AI-generated TemplateData: answers the JSON verbatim (only
+/// geometry/text clamping re-serializes) plus the referenced {field} set.
+/// Any structural breach (unknown top key / unknown element type / over-
 pub fn sanitize_generated_template(raw: &str) -> Result<(String, Vec<String>), String> {
     if raw.len() > MAX_PAYLOAD {
         return Err("generated template too large".into());
@@ -145,7 +147,7 @@ pub fn sanitize_generated_template(raw: &str) -> Result<(String, Vec<String>), S
     let mut root: serde_json::Map<String, serde_json::Value> = serde_json::from_str(raw)
         .map_err(|_| "generated template is not valid json".to_string())?;
 
-    // 顶层键白名单
+    // The top-level key whitelist
     for k in root.keys() {
         if !allowed_top_key(k) {
             return Err(format!(
@@ -155,12 +157,12 @@ pub fn sanitize_generated_template(raw: &str) -> Result<(String, Vec<String>), S
     }
     check_json_depth(&serde_json::Value::Object(root.clone()), 1)?;
 
-    // 必填语义钳制：unit 固定毫米（内核按 mm 布局，其他单位直接拒）
+    // Required-semantics clamps: unit fixed to mm (the kernel lays out in mm; other units reject)
     match root.get("unit") {
         Some(serde_json::Value::String(u)) if u == "mm" => {}
         _ => return Err("generated template: unit must be \"mm\"".into()),
     }
-    // 纸张/方向：缺失时补默认（提示词要求过，但 LLM 漏字段是常态，补齐无害）
+    // Paper/orientation: fill defaults when missing (the prompt asks for them, but LLMs skip fields routinely; harmless to fill)
     let paper = match root.get("paperSize") {
         Some(serde_json::Value::String(s)) if !s.is_empty() => s.clone(),
         _ => "A4".to_string(),
@@ -194,7 +196,7 @@ pub fn sanitize_generated_template(raw: &str) -> Result<(String, Vec<String>), S
         }
     }
 
-    // 元素：数量上限 + 逐项白名单 + 几何钳制 + 占位符收集
+    // Elements: count ceiling + per-item whitelist + geometry clamps + placeholder collection
     let mut fields = std::collections::BTreeSet::new();
     let mut empty = Vec::new();
     let elems = match root.get_mut("elements") {
@@ -227,7 +229,7 @@ pub fn sanitize_generated_template(raw: &str) -> Result<(String, Vec<String>), S
                 "generated template: element {i} has disallowed type {typ:?}"
             ));
         }
-        // id：字符串且非空（内核以 id 做元素寻址），上限收紧防滥用
+        // id: a non-empty string (the kernel addresses elements by id); the tighter cap guards abuse
         let id_ok = match em.get("id") {
             Some(serde_json::Value::String(id)) => !id.trim().is_empty(),
             _ => false,
@@ -266,11 +268,11 @@ pub fn sanitize_generated_template(raw: &str) -> Result<(String, Vec<String>), S
 
     let clean = serde_json::to_string(&serde_json::Value::Object(root))
         .map_err(|_| "re-serialize generated template failed".to_string())?;
-    // BTreeSet 迭代即字典序，与上游的稳定排序同序
+    // BTreeSet iteration is lexicographic — the reference's stable ordering
     Ok((clean, fields.into_iter().collect()))
 }
 
-/// 递归检查嵌套深度（object/array 各算一层）。
+/// Recursively checks nesting depth (object/array each count one level).
 fn check_json_depth(v: &serde_json::Value, depth: usize) -> Result<(), String> {
     if depth > MAX_JSON_DEPTH {
         return Err(format!(
@@ -293,7 +295,7 @@ fn check_json_depth(v: &serde_json::Value, depth: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// 校验并钳制 margins（缺省补 10；非数值拒绝；负值钳 0；超 50mm 钳上限）。
+/// Validates and clamps margins (default 10; non-numbers reject; negatives clamp to 0; over 50mm clamps to the ceiling).
 fn clamp_margins(root: &mut serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
     let Some(serde_json::Value::Object(m)) = root.get_mut("margins") else {
         root.insert(
@@ -317,7 +319,7 @@ fn clamp_margins(root: &mut serde_json::Map<String, serde_json::Value>) -> Resul
             }
         };
         let clamped = if f < 0.0 {
-            serde_json::json!(0) // 负边距无物理意义，与元素几何同款钳 0
+            serde_json::json!(0) // negative margins carry no physical meaning; clamp to 0 like the element geometry
         } else if f > MAX_MARGIN {
             serde_json::Number::from_f64(MAX_MARGIN)
                 .map(serde_json::Value::Number)
@@ -330,9 +332,9 @@ fn clamp_margins(root: &mut serde_json::Map<String, serde_json::Value>) -> Resul
     Ok(())
 }
 
-/// 从模型回复中剥出 JSON 主体：容忍 ```json 围栏与前后闲话（取第一个 { 到
-/// 最后一个 } 之间的内容——TemplateData 是单对象，不存在"正文里合法包含裸
-/// 大括号对"的歧义）。
+/// Strips the JSON body out of the model reply: tolerates ```json fences
+/// and surrounding chatter (everything between the first { and the last }
+/// — TemplateData is a single object, so a "legal bare brace pair in the
 pub fn extract_template_payload(raw: &str) -> String {
     let raw = raw.trim();
     let raw = raw.strip_prefix("```json").unwrap_or(raw);
@@ -344,9 +346,10 @@ pub fn extract_template_payload(raw: &str) -> String {
     }
 }
 
-/// 生成调用的系统提示词：TemplateData 的骨架与约束写死（单位毫米 / 元素
-/// 类型白名单 / 几何以毫米计 / 文本绑定用 {field} 占位符），模型越界由
-/// sanitize_generated_template 统一兜底拒绝。
+/// The generation call's system prompt: the TemplateData skeleton and
+/// constraints are hard-written (millimeter units / the element-type
+/// whitelist / geometry in mm / {field} placeholders for text bindings);
+/// model overreach falls to sanitize_generated_template's uniform
 pub fn build_system_prompt(
     description: &str,
     paper: &str,
@@ -375,12 +378,12 @@ pub fn build_system_prompt(
             "（该模板将绑定业务资源 {resource_key}，占位符字段名尽量贴合该资源的常见字段语义。）\n\n"
         ));
     }
-    let _ = (paper, orient); // 纸张/方向进 user 消息（与上游同构）
+    let _ = (paper, orient); // paper/orientation ride the user message (same shape as upstream)
     sb
 }
 
-/// 日志用截断（原始模型输出可能很长）。按字节截（日志尺寸的本意），截点
-/// 回退到字符边界避免劈开多字节字符。
+/// Truncation for logs (raw model output can be long). By bytes (that is
+/// what a log size means), backing the cut off to a character boundary so
 pub fn truncate_for_log(s: &str) -> String {
     const MAX: usize = 2000;
     if s.len() <= MAX {
@@ -406,41 +409,41 @@ mod tests {
         let (clean, fields) = sanitize_ok(r#"{"unit":"mm","elements":[]}"#);
         let v: serde_json::Value = serde_json::from_str(&clean).unwrap();
         assert_eq!(v["unit"], "mm");
-        assert_eq!(v["paperSize"], "A4"); // 缺省补默认
+        assert_eq!(v["paperSize"], "A4"); // the default fills in
         assert_eq!(v["orientation"], "portrait");
         assert_eq!(v["schemaVersion"], 1);
-        assert_eq!(v["margins"]["top"], 10); // 缺省补 10
+        assert_eq!(v["margins"]["top"], 10); // the default 10 fills in
         assert!(fields.is_empty());
     }
 
     #[test]
     fn structural_violations_rejected() {
-        // 未知顶层键
+        // Unknown top-level key
         assert!(sanitize_generated_template(r#"{"unit":"mm","evil":1}"#).is_err());
-        // unit 非 mm
+        // unit not mm
         assert!(sanitize_generated_template(r#"{"unit":"px"}"#).is_err());
-        // 纸张越界
+        // Paper out of range
         assert!(sanitize_generated_template(r#"{"unit":"mm","paperSize":"X11"}"#).is_err());
-        // 方向越界
+        // Orientation out of range
         assert!(sanitize_generated_template(r#"{"unit":"mm","orientation":"diagonal"}"#).is_err());
-        // 非 JSON / 空
+        // Not JSON / empty
         assert!(sanitize_generated_template("not json").is_err());
         assert!(sanitize_generated_template("  ").is_err());
     }
 
     #[test]
     fn element_rules_enforced() {
-        // 未知元素类型 fail-closed
+        // Unknown element type fails closed
         assert!(sanitize_generated_template(
             r#"{"unit":"mm","elements":[{"id":"a","type":"html","options":{}}]}"#
         )
         .is_err());
-        // 元素级未知键
+        // Element-level unknown key
         assert!(sanitize_generated_template(
             r#"{"unit":"mm","elements":[{"id":"a","type":"text","options":{},"script":"x"}]}"#
         )
         .is_err());
-        // 缺 id / 缺 options
+        // Missing id / missing options
         assert!(sanitize_generated_template(
             r#"{"unit":"mm","elements":[{"type":"text","options":{}}]}"#
         )
@@ -449,7 +452,7 @@ mod tests {
             r#"{"unit":"mm","elements":[{"id":"a","type":"text"}]}"#
         )
         .is_err());
-        // 合法元素过闸，几何钳制生效（超限收到 2000，缺失落 0.0）
+        // A legal element passes the gate with clamps working (over-limit to 2000, missing to 0.0)
         let (clean, _) = sanitize_ok(
             r#"{"unit":"mm","elements":[{"id":"t1","type":"text","options":{"left":9999,"width":-5,"formatter":"单号 {orderNo}"}}]}"#,
         );
@@ -473,7 +476,7 @@ mod tests {
                 {"id":"c","type":"text","options":{"formatter":"{c10_x}"}}]}"#,
         );
         assert_eq!(fields, vec!["a", "b", "c10_x"]);
-        // 表达式/路径形态不收集也不放行成字段
+        // Expression/path forms neither collect nor pass as fields
         let (_, fields) = sanitize_ok(
             r#"{"unit":"mm","elements":[{"id":"a","type":"text","options":{"formatter":"{1abc} {a-b} {}"}}]}"#,
         );
@@ -482,20 +485,20 @@ mod tests {
 
     #[test]
     fn margins_and_limits_clamped() {
-        // 非数值 margins 拒绝
+        // Non-numeric margins reject
         assert!(sanitize_generated_template(r#"{"unit":"mm","margins":{"top":"x"}}"#).is_err());
-        // 负值钳 0、超限钳 50
+        // Negative clamps to 0, over-limit clamps to 50
         let (clean, _) = sanitize_ok(r#"{"unit":"mm","margins":{"top":-3,"bottom":500}}"#);
         let v: serde_json::Value = serde_json::from_str(&clean).unwrap();
         assert_eq!(v["margins"]["top"], 0);
         assert_eq!(v["margins"]["bottom"], serde_json::json!(50.0));
         assert_eq!(v["margins"]["left"], 10);
-        // header/footer 高度钳 0..=50
+        // header/footer height clamps to 0..=50
         let (clean, _) =
             sanitize_ok(r#"{"unit":"mm","header":{"height":120},"footer":{"height":8}}"#);
         let v: serde_json::Value = serde_json::from_str(&clean).unwrap();
         assert_eq!(v["header"]["height"], serde_json::json!(50.0));
-        // 范围内保留原值形态（整数仍是整数，json.Number 原样回传语义）
+        // In-range values keep their original form (an integer stays an integer — the json.Number verbatim semantics)
         assert_eq!(v["footer"]["height"], serde_json::json!(8));
     }
 
@@ -503,7 +506,7 @@ mod tests {
     fn payload_and_depth_caps_reject() {
         let big = format!(r#"{{"unit":"mm","name":"{}"}}"#, "x".repeat(600 << 10));
         assert!(sanitize_generated_template(&big).is_err());
-        // 超深嵌套（> 8 层）
+        // Over-deep nesting (> 8 levels)
         let mut deep = String::from(r#"{"unit":"mm","guides":"#);
         for _ in 0..12 {
             deep.push('[');
@@ -541,7 +544,7 @@ mod tests {
         let s = "汉".repeat(1500); // 4500 bytes
         let t = truncate_for_log(&s);
         assert!(t.ends_with("...(truncated)"));
-        // 截点落在字符边界：尾部无半个多字节字符，字节总量受控
+        // The cut lands on a character boundary: no half a multi-byte character at the tail, byte total controlled
         assert!(t.len() <= 2000 + "...(truncated)".len());
         let ascii = "a".repeat(3000);
         let t = truncate_for_log(&ascii);

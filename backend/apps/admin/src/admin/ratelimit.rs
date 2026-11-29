@@ -141,7 +141,7 @@ pub async fn incr_captcha_fail(redis: &ConnectionManager, ip: &str, username: &s
     for key in captcha_fail_keys(ip, username) {
         let current: Option<i64> = conn.get(&key).await.ok().flatten();
         let next = current.unwrap_or(0) + 1;
-        // SET+EX 语句形（非 SETEX 命令）——与 token store 同一 mini-redis 兼容考量。
+        // SET+EX statement form (not the SETEX command) — the same mini-redis consideration as the token store.
         redis::cmd("SET")
             .arg(&key)
             .arg(next)
@@ -154,8 +154,7 @@ pub async fn incr_captcha_fail(redis: &ConnectionManager, ip: &str, username: &s
 }
 
 /// Credential success clears the captcha counter (both dimensions).
-/// SET+EX 语句形（写 0 值）——SETEX 在 mini-redis 测试面是 no-op，清零
-/// 会失效残留旧计数。
+/// SET+EX statement form (writing a 0) — SETEX is a no-op on the mini-redis
 pub async fn reset_captcha_fail(redis: &ConnectionManager, ip: &str, username: &str) {
     let mut conn = redis.clone();
     for key in captcha_fail_keys(ip, username) {
@@ -170,7 +169,7 @@ pub async fn reset_captcha_fail(redis: &ConnectionManager, ip: &str, username: &
     }
 }
 
-/// The reset-code verify limiter (忘记密码链路): every verification
+/// The reset-code verify limiter (the forgot-password chain): every verification
 /// attempt counts per identifier; past the cap the endpoint keeps
 /// answering "invalid verification code" until the window expires and a
 /// fresh ForgotPassword code is requested. GET+SET EX two-form — the

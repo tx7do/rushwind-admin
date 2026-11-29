@@ -35,8 +35,9 @@ pub struct LanguageService {
 }
 
 impl LanguageService {
-    /// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-    /// 存量全量提交语义）。language_code 是标准代码锚，更新面不开放。
+    /// Field writes go through the update_mask whitelist gate (field-level
+    /// update semantics; no mask = the legacy full-commit). language_code is
+    /// the standard-code anchor; the update face never opens it.
     fn apply_fields(
         a: &mut crate::data::sys_languages::ActiveModel,
         data: &Language,
@@ -185,8 +186,8 @@ mod tests {
         }
     }
 
-    /// 全局面 CRUD：create 不落租户（global 表）、按 code 寻路、
-    /// batch_create 批量进、update 改名。
+    /// Global-face CRUD: create lands no tenant (a global table), routing by
+    /// code, batch_create ingesting in bulk, update renaming.
     #[tokio::test]
     async fn global_crud_and_code_lookup() {
         let state = test_state().await;
@@ -211,7 +212,7 @@ mod tests {
         .await
         .unwrap();
 
-        // 全局表：任意租户视角都见全部行。
+        // Global table: every tenant view sees all rows.
         let listed = svc.list(ctx(7, 1), PagingRequest::default()).await.unwrap();
         assert_eq!(listed.total, 3);
         let again = svc.list(ctx(9, 2), PagingRequest::default()).await.unwrap();
@@ -257,7 +258,7 @@ mod tests {
         assert_eq!(got.updated_by, Some(1));
     }
 
-    /// get 未知 code → NOT_FOUND 文案；无 query_by → BAD_REQUEST。
+    /// get on an unknown code → the NOT_FOUND wording; no query_by → BAD_REQUEST.
     #[tokio::test]
     async fn get_error_mappings() {
         let state = test_state().await;
@@ -284,8 +285,9 @@ mod tests {
         assert_eq!(err.message, "query_by required");
     }
 
-    /// update_mask 白名单门：掩码只选 language_name 时，载荷多带的
-    /// native_name/is_enabled 不许动——按契约送部分字段不再误写。
+    /// The update_mask whitelist gate: with only language_name selected, a
+    /// payload carrying native_name/is_enabled must not move — a
+    /// contract-partial payload no longer miswrites.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -352,8 +354,9 @@ mod tests {
         assert_eq!(fresh.sort_order, Some(2), "unmasked sort_order stays put");
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
+    /// semantics never regress).
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -380,7 +383,7 @@ mod tests {
             .unwrap()
             .expect("created row");
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdateLanguageRequest {
@@ -406,7 +409,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             ctx(0, 1),
             UpdateLanguageRequest {

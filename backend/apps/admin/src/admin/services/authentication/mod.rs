@@ -99,9 +99,9 @@ impl AuthenticationServiceHandlers for AuthenticationService {
                 .ok()
                 .flatten();
             if row.is_some() {
-                // 随机重置码（C6）：原实现 timestamp_micros % 1_000_000 是
-                // 服务器时间的确定性函数，NTP 同步下候选空间可收窄到可在线
-                // 爆破；校验端另配按 identifier 的尝试上限。
+                // A random reset code (C6): the original timestamp_micros %
+                // 1_000_000 was a deterministic function of server time; under
+                // NTP sync the candidate space could narrow into online-
                 use rand::Rng;
                 let code = format!("{:06}", rand::rng().random_range(0..1_000_000u32));
                 let mut conn = self.state.redis.clone();
@@ -114,8 +114,8 @@ impl AuthenticationServiceHandlers for AuthenticationService {
                 .await;
                 // Delivery rides the SMTP notification channel; without a
                 // configured relay the code is never delivered — and never
-                // recoverable from logs either (原实现 eprintln 把明文码写进
-                // stderr，一并移除)。出站投递待通知域事件源接入。
+                // recoverable from logs either (the original eprintln wrote the
+                // plaintext code into stderr — removed along with it). The
             }
         }
         Ok(Empty {})
@@ -131,11 +131,12 @@ impl AuthenticationServiceHandlers for AuthenticationService {
         if identifier.is_empty() || code.is_empty() {
             return Err(status_error("BAD_REQUEST", "invalid identifier or code"));
         }
-        // 尝试上限闸（C6）：按 identifier 计每次校验尝试，超限一律按
-        // "invalid verification code" 拒绝——原实现无任何限速，配合旧的可
-        // 预测码可匿名爆破。上限 5 次 / 600s（与码 TTL 同窗），耗尽后重新
-        // 走 ForgotPassword 领新码。GET+SET EX 两段式与 mini-redis 测试面
-        // 兼容（同一考量见 ratelimit 计数器）。
+        // The attempt-ceiling gate (C6): counting every verification attempt
+        // per identifier, over the limit always answers "invalid verification
+        // code" — the original had no rate limit at all, and with the old
+        // predictable codes that meant anonymous brute force. The ceiling is
+        // 5 / 600s (the code TTL's window); exhausted, ForgotPassword mints a
+        // fresh code. The two-step GET+SET EX keeps the mini-redis test face
         if crate::admin::ratelimit::reset_code_attempt(&self.state.redis, &identifier).await {
             return Err(status_error("BAD_REQUEST", "invalid verification code"));
         }
@@ -295,8 +296,8 @@ impl AuthenticationServiceHandlers for AuthenticationService {
             .await
             .map_err(|e| internal_error(format!("db: {e}")))?
             .ok_or_else(|| status_error("INCORRECT_REFRESH_TOKEN", "invalid refresh token"))?;
-        // 账号状态闸（H1）：被禁用/锁定的用户不能无限续期——按错误的
-        // refresh token 应答（不经此通道泄露账号状态）。
+        // The account-status gate (H1): a disabled/locked user cannot renew
+        // forever — answering as a wrong refresh token (the channel never
         if user.status.as_deref() != Some("NORMAL") {
             return Err(status_error(
                 "INCORRECT_REFRESH_TOKEN",
@@ -415,12 +416,13 @@ impl AuthenticationService {
         let username: String = raw_identifier.replace(['\r', '\n'], "");
 
         // Tenant resolution (empty code = platform 0) and identifier
-        // resolution hoist BEFORE the limiter pre-check (P2 修复：限流键一致
-        // ——此前 IsLocked 用原始输入、check_and_incr 用解析后 username，
-        // admin 被锁后改用 admin@victim.com 等变体发起请求，预检查的是未锁
-        // 的变体键照常放行，用户维度锁形同虚设。统一用解析后的 username 作
-        // 限流键，email/手机号/变体全落同一账号键；IsLocked 仍在 captcha
-        // 之前，闸门顺序语义不变）。
+        // Resolution hoist BEFORE the limiter pre-check (the P2 fix: one
+        // limiter key — IsLocked previously used the raw input while
+        // check_and_incr used the parsed username, so after admin locked, a
+        // variant like admin@victim.com hit the pre-check on the unlocked
+        // variant key and sailed through, making the per-user lock useless.
+        // The parsed username is the single limiter key: emails/phones/variants
+        // all land on the same account key; IsLocked still runs before
         let mut tenant_id: i64 = 0;
         if let Some(code) = req
             .tenant_code
@@ -437,7 +439,7 @@ impl AuthenticationService {
                 Some(t) if t.status.as_deref() == Some("ON") => tenant_id = t.id,
                 // Own reason (issue #1): the login screen folds wrong-tenant
                 // into the unified credential message via the i18n table —
-                // a shared BAD_REQUEST would render as 参数错误.
+                // a shared BAD_REQUEST would render as parameter error.
                 _ => return Err(status_error("INVALID_TENANT", "invalid tenant")),
             }
         }
@@ -445,7 +447,7 @@ impl AuthenticationService {
 
         // Gate 1: the rate limiter pre-check. Own reason: the login screen
         // maps reasons to copy — a shared BAD_REQUEST would render as the
-        // generic 参数错误 instead of the lockout message (issue #1).
+        // generic parameter error instead of the lockout message (issue #1).
         if crate::admin::ratelimit::is_locked(&self.state.redis, &client_ip, &username).await {
             return Err(status_error(
                 "TOO_MANY_ATTEMPTS",
@@ -453,7 +455,7 @@ impl AuthenticationService {
             ));
         }
 
-        // Gate 2: the progressive captcha (issue #1 建议). Captcha is NOT
+        // Gate 2: the progressive captcha (issue #1's suggestion). Captcha is NOT
         // required up front — once this (client_ip, username) pair has
         // failed `captcha_required_failures` logins, attempts must present
         // one: missing headers → CAPTCHA_REQUIRED (the signal that lights
@@ -483,7 +485,7 @@ impl AuthenticationService {
                     ));
                 }
                 // Own reason (issue #1): captcha failures previously rode
-                // BAD_REQUEST and surfaced as 请求参数错误 on the login screen.
+                // BAD_REQUEST and surfaced as request-parameter error on the login screen.
                 return Err(status_error(
                     "CAPTCHA_INVALID",
                     "invalid or missing captcha",
@@ -520,8 +522,8 @@ impl AuthenticationService {
             Err(err) => {
                 crate::admin::ratelimit::check_and_incr(&self.state.redis, &client_ip, &username)
                     .await;
-                // 渐进验证码计数（issue #1）：只在真实凭证失败上累计——
-                // captcha/policy 分支不计，不给验证码的请求推不满阈值。
+                // The progressive-captcha counter (issue #1): accumulating only
+                // on real credential failures — the captcha/policy branches do
                 crate::admin::ratelimit::incr_captcha_fail(
                     &self.state.redis,
                     &client_ip,
@@ -550,8 +552,8 @@ impl AuthenticationService {
             return Err(status_error("BAD_REQUEST", "invalid tenant"));
         }
 
-        // 账号状态闸（H1）：原实现只查租户一致性，DISABLED/LOCKED/CLOSED
-        // 的用户凭有效凭证照常换取 token（SSO 路径有此检查，密码路径漏了）。
+        // The account-status gate (H1): the original checked tenant consistency
+        // only — DISABLED/LOCKED/CLOSED users could still exchange valid
         if user.status.as_deref() != Some("NORMAL") {
             return Err(status_error("FORBIDDEN", "account is frozen"));
         }
@@ -658,7 +660,7 @@ mod progressive_captcha_tests {
     use crate::testsupport::{ctx, test_state};
     use sea_orm::{ActiveModelTrait as _, Set};
 
-    /// 登录请求构造（legacy AES 通道，密文用 DEFAULT_AES_KEY 封装）。
+    /// The login request construction (the legacy AES channel; ciphertext wrapped with DEFAULT_AES_KEY).
     fn password_req(username: &str, plain: &str) -> LoginRequest {
         use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
         type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
@@ -679,8 +681,8 @@ mod progressive_captcha_tests {
     }
 
     async fn plant_user(state: &std::sync::Arc<AppState>, username: &str) {
-        // 登录的租户取自 tenant_code（缺省=平台 0），不是 ctx claim——
-        // 用户种在平台租户，与 HTTP 冒烟同口径。
+        // The login tenant comes from tenant_code (absent = platform 0), not
+        // the ctx claim — the user seeds in the platform tenant, the same
         let user = sys_users::ActiveModel {
             tenant_id: Set(Some(0)),
             username: Set(username.into()),
@@ -706,7 +708,7 @@ mod progressive_captcha_tests {
         .await
         .unwrap();
 
-        // 登录后权威闸要求 sys:access_backend——种 角色/授权/绑定 三件套。
+        // The post-login authority gate requires sys:access_backend — seed the role/grant/binding trio.
         let role = crate::data::sys_roles::ActiveModel {
             tenant_id: Set(Some(0)),
             name: Set(format!("{username}-role")),
@@ -751,13 +753,13 @@ mod progressive_captcha_tests {
     }
 
     fn me() -> rushwind_http_binding::ctx::RequestContext {
-        // ip 留空 → 计数只落 user 维键（断言口径单一）。
+        // ip left empty → the counter lands only on the user-dimension key (a single assertion doctrine).
         ctx(7, 1)
     }
 
-    /// 渐进验证码三段式（issue #1）：阈值内失败不拦正确密码；越过阈值
-    /// 后无头即 CAPTCHA_REQUIRED；带验证码通过且计数清零。中间穿插
-    /// 「失败 2 次后第 3 次用正确密码仍成功」的快路径断言。
+    /// The progressive captcha, three phases (issue #1): failures inside the
+    /// threshold do not block a correct password; past it, a headless answer
+    /// is CAPTCHA_REQUIRED; a captcha-carrying pass zeroes the counter.
     #[tokio::test]
     async fn captcha_lights_only_after_threshold() {
         let state = test_state().await;
@@ -768,7 +770,7 @@ mod progressive_captcha_tests {
         let threshold = state.cfg.captcha_required_failures; // 3
         assert_eq!(threshold, 3);
 
-        // —— 快路径：失败 2 次（< 阈值）后，正确密码无头照样成功，且清零。
+        // —— The fast path: 2 failures (< threshold), then a correct password without a header still succeeds and zeroes.
         for _ in 0..2 {
             let err = svc
                 .login(me(), password_req("capuser", "Wrong@999"))
@@ -803,7 +805,7 @@ mod progressive_captcha_tests {
             "success resets the captcha counter"
         );
 
-        // —— 越过阈值：失败 3 次。
+        // —— Past the threshold: 3 failures.
         for _ in 0..threshold {
             let err = svc
                 .login(me(), password_req("capuser", "Wrong@999"))
@@ -816,7 +818,7 @@ mod progressive_captcha_tests {
             "counter crossed the threshold"
         );
 
-        // 正确密码但无验证码头 → CAPTCHA_REQUIRED（点亮信号）。
+        // Correct password without a captcha header → CAPTCHA_REQUIRED (the lit signal).
         let err = svc
             .login(me(), password_req("capuser", "Right@1234"))
             .await
@@ -824,7 +826,7 @@ mod progressive_captcha_tests {
         assert_eq!(err.reason, "CAPTCHA_REQUIRED");
         assert_eq!(err.status, 400);
 
-        // 带验证码（generate 真图）→ 通过且计数清零。
+        // With a captcha (a real generated image) → passes and the counter zeroes.
         let (id, _img, value) = crate::admin::captcha::generate(&state.redis).await.unwrap();
         let mut with_captcha = me();
         with_captcha
@@ -841,7 +843,7 @@ mod progressive_captcha_tests {
         );
     }
 
-    /// 错误验证码在要求态下是 CAPTCHA_INVALID（与缺失的 REQUIRED 分辨）。
+    /// A wrong captcha in the required state is CAPTCHA_INVALID (distinguished from the missing REQUIRED).
     #[tokio::test]
     async fn wrong_captcha_when_required_is_invalid() {
         let state = test_state().await;
@@ -866,7 +868,7 @@ mod progressive_captcha_tests {
             .await
             .unwrap_err();
         assert_eq!(err.reason, "CAPTCHA_INVALID");
-        // 校验失败不计数：阈值不再上推（第 2 题定案）。
+        // A failed verification does not count: the threshold stops climbing (settled by test 2).
         assert!(
             crate::admin::ratelimit::captcha_required(&state.redis, "", "capuser2", threshold)
                 .await,
@@ -874,7 +876,7 @@ mod progressive_captcha_tests {
         );
     }
 
-    /// 解密通道健全性（测试密文与 verify_credential 的 legacy 通道对齐）。
+    /// The decryption-channel sanity (the test ciphertext aligns with verify_credential's legacy channel).
     #[test]
     fn test_ciphertext_decrypts_to_the_plain_password() {
         let req = password_req("x", "Right@1234");

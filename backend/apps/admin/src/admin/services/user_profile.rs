@@ -133,10 +133,10 @@ impl UserProfileServiceHandlers for UserProfileService {
         let (user, codes) = load_user(&self.state, payload.user_id).await?;
         let mut proto_user = user_to_proto(user, UserBindings::roles_only(codes));
 
-        // 默认首页（issue #12 按角色设定默认菜单能力）：用户多角色都可能配了
-        // home_path，按角色的 sort_order（同序按 id）升序取第一个非空者——
-        // sort_order 即角色在管理界面的优先级。全未配置不回填字段，前端回落
-        // 系统默认首页（三端已预埋 `userInfo?.homePath || 默认` 的消费点）。
+        // The default landing (issue #12's per-role default menu capability):
+        // several of a user's roles may each carry a home_path; take the first
+        // non-empty by the role's sort_order ascending (ties by id) — sort_order
+        // is the role's priority in the admin UI. With none configured the field
         let bindings = crate::admin::data::sys_user_roles::Entity::find()
             .filter(crate::admin::data::sys_user_roles::Column::UserId.eq(payload.user_id))
             .all(&self.state.db)
@@ -176,9 +176,9 @@ impl UserProfileServiceHandlers for UserProfileService {
             .ok_or_else(|| status_error("USER_NOT_FOUND", "user not found"))?;
         let mut active: crate::admin::data::sys_users::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // update_mask 白名单门（字段级更新语义）：无掩码 = 存量全量
-            // 提交语义；有掩码只有选中字段可动。/me 面只暴露个人资料
-            // 字段——username/avatar/status 等敏感列不在本面可写。
+            // The update_mask whitelist gate (field-level update semantics): no
+            // mask = the legacy full-commit; with a mask only selected fields
+            // move. The /me face exposes only profile fields — sensitive
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(opt mask, active, nickname, data.nickname, |v: &String| Some(
                 v.clone()
@@ -343,7 +343,7 @@ mod tests {
     use crate::testsupport::{ctx, test_state};
     use sea_orm::EntityTrait;
 
-    /// /me 面的固定主角：uid=5（ctx(1, 5) 的视角）。
+    /// The /me face's fixed protagonist: uid=5 (the ctx(1, 5) viewpoint).
     async fn plant_me(db: &sea_orm::DatabaseConnection) -> users::Model {
         users::ActiveModel {
             id: Set(5),
@@ -380,8 +380,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（/me 面）：掩码只选 email 时，载荷里多带的
-    /// mobile 与 realname 不许落列。
+    /// The update_mask whitelist gate (the /me face): with only email
+    /// selected, extra payload mobile and realname must not land.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -425,8 +425,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（可空列清值通道）；无掩码 None
-    /// 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the nullable clear channel);
+    /// without a mask None still means "leave it" (full-commit semantics
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -436,7 +436,7 @@ mod tests {
         let db = &state.db;
         plant_me(db).await;
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update_user(
             ctx(1, 5),
             UpdateUserRequest {
@@ -460,8 +460,8 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中 mobile、载荷 None：可空 mobile 清列，未选中的 nickname
-        // 保持刚写入的值。
+        // mobile selected, payload None: the nullable mobile clears; the
+        // unselected nickname keeps its just-written value.
         svc.update_user(ctx(1, 5), update_req(User::default(), &["mobile"]))
             .await
             .unwrap();

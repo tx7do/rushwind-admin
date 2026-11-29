@@ -1,11 +1,15 @@
-//! MonitorAlertService — 监控告警规则 CRUD + 手动评估轮。
+//! MonitorAlertService — monitoring alert-rule CRUD + manual evaluation
+//! rounds.
 //!
-//! 「告警→恢复」成对通知语义（与上游 evaluateOnce 逐字同源）：越限发告警、
-//! 回到阈值内发恢复，持续越限按 cooldown_minutes 重发。通知本身随出站投递
-//! 里程碑接入——现阶段每条结论如实标注 notified=false 与原因，但 firing
-//! 状态、last_value/last_alerted_at 照常回写，保证切换出站后冷却/恢复
-//! 语义无缝生效。采集失败轮：跳过该来源规则且**不清 firing 状态**——
-//! 采集抖动不是恢复。
+//! The alert→recovery paired-notification semantics (verbatim with the
+//! reference evaluateOnce): crossing the limit alerts, returning inside
+//! recovers, sustained breach re-alerts per cooldown_minutes. The
+//! notifications themselves land with the outbound-delivery milestone —
+//! for now every verdict honestly marks notified=false with a reason, but
+//! firing status and last_value/last_alerted_at still write back so the
+//! cooldown/recovery semantics take over seamlessly once outbound lands.
+//! A failed collection round: skip that source's rules and do NOT clear
+//! firing — collection jitter is not a recovery.
 
 use std::sync::Arc;
 
@@ -49,20 +53,22 @@ fn rule_proto(r: crate::admin::data::sys_monitor_alert_rules::Model) -> MonitorA
     }
 }
 
-/// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即存量
-/// if-let-Some 全量提交语义不变）。name/target 是 NOT NULL 列走 req 形态
-/// （None 永不写）；cooldown/target 的取值域校验保留原位（闭包无法短路
-/// 返回 Err，走 touches + if-let）；其余可空列走 opt 形态——掩码选中 +
-/// 载荷 None = 显式清列，无掩码 None 不动列。
+/// Field writes go through the update_mask whitelist gate (field-level
+/// update semantics; no mask = the legacy if-let-Some full-commit).
+/// name/target are NOT NULL columns on the req form (None never writes);
+/// cooldown/target range validation stays in place (a closure cannot
+/// short-circuit return Err, so touches + if-let); the other nullable
+/// columns ride the opt form — selected + None payload = explicit clear,
+/// an unmasked None leaves the column alone.
 fn apply_fields(
     a: &mut crate::data::sys_monitor_alert_rules::ActiveModel,
     data: &MonitorAlertRule,
     mask: &crate::fieldmask::FieldMask,
 ) -> Result<(), StatusError> {
     crate::set_masked!(req mask, a, name, data.name, |v: &String| v.clone());
-    // metric/op/cooldown/channel 的取值域校验保留原位（闭包无法短路返回
-    // Err）；None 分支与 set_masked!(opt) 精确同形——掩码选中 + 载荷 None
-    // = 显式清列，无掩码 None 不动列。
+    // metric/op/cooldown/channel range validation stays in place (a closure
+    // cannot short-circuit return Err); the None branch is exactly the
+    // set_masked!(opt) shape — selected + None payload = explicit clear, an
     if mask.touches("metric") {
         match data.metric {
             Some(v) => {
@@ -146,7 +152,7 @@ fn apply_fields(
     Ok(())
 }
 
-/// 校验规则：非布尔指标必须带 op/threshold；渠道/目标必配。
+/// Validation: a non-boolean metric must carry op/threshold; channel/target required.
 fn validate_alert_rule(data: &MonitorAlertRule) -> Result<(), StatusError> {
     let metric = data
         .metric
@@ -168,7 +174,7 @@ pub struct MonitorAlertService {
     pub state: Arc<AppState>,
 }
 
-/// 一轮指标采样（server 侧三个 GO_/DB_ 指标共享一次读取）。
+/// One round of metric sampling (the three server-side GO_/DB_ metrics share one read).
 struct ServerSample {
     goroutines: Option<f64>,
     mem_alloc_mb: Option<f64>,
@@ -177,12 +183,12 @@ struct ServerSample {
 }
 
 impl MonitorAlertService {
-    /// server 侧采样：线程数/RSS 代理 Go 运行时两指标（本进程是 Rust
-    /// 运行时，线程与 RSS 是同语义的进程观测），连接数读 pg_stat_activity，
-    /// ping 走 SELECT 1。任一读取失败记 None → 该指标规则本轮跳过。
+    /// Server-side sampling: thread count / RSS stand in for the Go runtime's
+    /// two metrics (this process is a Rust runtime; threads and RSS observe
+    /// the same semantics), connections read pg_stat_activity, ping runs
     async fn collect_server(&self) -> ServerSample {
         use sea_orm::ConnectionTrait;
-        // 线程数与 RSS：/proc/self/status（Linux）；无该接口的宿主留 None。
+        // Thread count and RSS: /proc/self/status (Linux); hosts without it stay None.
         let (threads, rss_mb) = read_proc_self_status();
         let db_open = self
             .state
@@ -212,7 +218,7 @@ impl MonitorAlertService {
         }
     }
 
-    /// redis 侧采样：DBSIZE。
+    /// Redis-side sampling: DBSIZE.
     async fn collect_redis(&self) -> Option<f64> {
         let mut conn = self.state.redis.clone();
         redis::cmd("DBSIZE")
@@ -222,7 +228,7 @@ impl MonitorAlertService {
             .map(|n| n as f64)
     }
 
-    /// 单规则指标取值：来源采样缺失 → None（采集失败轮）。
+    /// One rule's metric value: a missing source sample → None (the failed collection round).
     fn metric_value(metric: i32, server: &ServerSample, redis_size: Option<f64>) -> Option<f64> {
         match MetricEnum::try_from(metric) {
             Ok(MetricEnum::GoGoroutines) => server.goroutines,
@@ -234,8 +240,8 @@ impl MonitorAlertService {
         }
     }
 
-    /// 阈值判定。DB_PING_FAIL 是布尔指标、绕过比较：ping 失败（值 1）即越限，
-    /// 成功（0）即恢复；其余按 GE/LE。
+    /// Threshold judgment. DB_PING_FAIL is a boolean metric and bypasses the
+    /// comparison: ping failure (value 1) is a breach, success (0) recovers;
     fn is_breached(metric: i32, op: Option<&str>, threshold: Option<f64>, value: f64) -> bool {
         if metric == MetricEnum::DbPingFail as i32 {
             return value >= 1.0;
@@ -248,7 +254,7 @@ impl MonitorAlertService {
     }
 }
 
-/// (threads, rss_mb) from /proc/self/status；非 Linux 宿主 (None, None)。
+/// (threads, rss_mb) from /proc/self/status; non-Linux hosts answer (None, None).
 fn read_proc_self_status() -> (Option<f64>, Option<f64>) {
     let Ok(text) = std::fs::read_to_string("/proc/self/status") else {
         return (None, None);
@@ -268,7 +274,7 @@ fn read_proc_self_status() -> (Option<f64>, Option<f64>) {
     (threads, rss_mb)
 }
 
-/// 冷却判定：持续越限重发以 last_alerted_at 为锚。
+/// Cooldown judgment: sustained-breach re-alerting anchors on last_alerted_at.
 fn cooldown_elapsed(last_alerted_at: Option<DateTimeWithTimeZone>, minutes: u32) -> bool {
     match last_alerted_at {
         None => true,
@@ -337,9 +343,9 @@ impl crate::proto::gen::services::MonitorAlertServiceHandlers for MonitorAlertSe
         let repo = crate::admin::data::repos::MonitorAlertRepo::new(&self.state.db);
         let row = repo.get_by_id(req.id).await?;
         let mut a: crate::data::sys_monitor_alert_rules::ActiveModel = row.into();
-        // 字段写入统一过 update_mask 白名单门（无掩码即存量全量提交语义）；
-        // validate_alert_rule 的载荷级校验保留原位（要求 target/op/threshold
-        // 在载荷在场——门只管"载荷字段→列"的写面）。
+        // Field writes go through the update_mask whitelist gate (no mask = the
+        // legacy full-commit); validate_alert_rule's payload-level checks stay
+        // in place (they require target/op/threshold present in the payload —
         let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
         apply_fields(&mut a, &data, &mask)?;
         crate::stamp_update!(a, payload.user_id);
@@ -358,8 +364,8 @@ impl crate::proto::gen::services::MonitorAlertServiceHandlers for MonitorAlertSe
         Ok(Empty {})
     }
 
-    /// 立即评估一轮（与周期扫描同一内核）：采样一次 → 逐条启用规则求值 →
-    /// 状态回写；通知随出站里程碑，notified 恒 false 且带原因。
+    /// One immediate evaluation round (the same core as the periodic scan):
+    /// sample once → evaluate each enabled rule → write the states back;
     async fn evaluate_monitor_alerts(
         &self,
         _ctx: rushwind_http_binding::ctx::RequestContext,
@@ -387,7 +393,7 @@ impl crate::proto::gen::services::MonitorAlertServiceHandlers for MonitorAlertSe
                     firing: rule.last_firing.unwrap_or(false),
                     current_value: None,
                     notified: false,
-                    // 采集失败轮：跳过且不清 firing 状态（抖动不是恢复）。
+                    // Failed collection round: skip without clearing firing (jitter is not a recovery).
                     reason: Some("采集失败".into()),
                 });
                 continue;
@@ -395,11 +401,11 @@ impl crate::proto::gen::services::MonitorAlertServiceHandlers for MonitorAlertSe
 
             let breached = Self::is_breached(metric, rule.op.as_deref(), rule.threshold, value);
             let was_firing = rule.last_firing.unwrap_or(false);
-            // 通知本身随出站投递里程碑接入；notified 恒 false 但语义分类
-            // 照常给出（告警/重发/恢复/冷却中/未越限未恢复）。
+            // Notifications land with the outbound-delivery milestone; notified
+            // stays false but the semantic classification still comes through
             let notified = false;
             let (reason, alert_now) = if breached && !was_firing {
-                // 首次触发 → 告警通知
+                // First firing → the alert notification
                 (Some("越限告警待发：Rust 侧出站未移植".to_string()), true)
             } else if breached && was_firing {
                 if cooldown_elapsed(rule.last_alerted_at, rule.cooldown_minutes.unwrap_or(30)) {
@@ -411,7 +417,7 @@ impl crate::proto::gen::services::MonitorAlertServiceHandlers for MonitorAlertSe
                     (Some("冷却中".to_string()), false)
                 }
             } else if !breached && was_firing {
-                // 恢复通知（不等冷却：恢复通知晚到没有意义）
+                // Recovery notification (no cooldown gate: a late recovery notice is pointless)
                 (Some("恢复通知待发：Rust 侧出站未移植".to_string()), true)
             } else {
                 (Some("未越限未恢复".to_string()), false)
@@ -485,10 +491,11 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 remark 时，载荷里
-    /// 即便带了 threshold/is_enabled 也不许动。validate_alert_rule 的载荷
-    /// 级校验要求 target 在场——校验面与写面分离，载荷带上即可、列不受
-    /// 未选中的载荷字段影响。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only remark selected, a payload carrying threshold/is_enabled must not
+    /// move. validate_alert_rule's payload-level check requires target — the
+    /// validation face and the write face are separate: carry it in the
+    /// payload and the columns stay free of unselected payload fields.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -506,8 +513,7 @@ mod tests {
                     remark: Some("新备注".into()),
                     threshold: Some(9999.0),
                     is_enabled: Some(false),
-                    // 载荷级校验要求 target/op/threshold 在场（校验面保留
-                    // 原位）；门未选中这些字段，列一律不动。
+                    // Payload-level validation requires target/op/threshold present
                     target: Some("ops@example.com".into()),
                     op: Some(1),
                     ..Default::default()
@@ -536,8 +542,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -547,14 +553,14 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "redis 容量").await;
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update_monitor_alert_rule(
             ctx(0, 9),
             UpdateMonitorAlertRuleRequest {
                 id: row.id,
                 data: Some(MonitorAlertRule {
                     remark: Some("改备注".into()),
-                    // 载荷级校验要求 target/op/threshold 在场。
+                    // Payload-level validation requires target/op/threshold present.
                     target: Some("ops@example.com".into()),
                     op: Some(1),
                     threshold: Some(100.0),
@@ -572,14 +578,13 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update_monitor_alert_rule(
             ctx(0, 9),
             update_req(
                 row.id,
                 MonitorAlertRule {
-                    // 载荷级校验：布尔指标 DB_PING_FAIL 豁免 op/threshold，
-                    // target 在场即可；门只选中 op，op 载荷缺 = 显式清列。
+                    // Payload-level validation: the boolean DB_PING_FAIL is exempt
                     metric: Some(4),
                     target: Some("ops@example.com".into()),
                     ..Default::default()
@@ -600,12 +605,12 @@ mod tests {
     fn boolean_metric_bypasses_threshold_compare() {
         let ping_fail = MetricEnum::DbPingFail as i32;
         let redis_size = MetricEnum::RedisDbSize as i32;
-        // DB_PING_FAIL：值 1 即越限，0 即恢复，op/threshold 被忽略
+        // DB_PING_FAIL: value 1 is a breach, 0 recovers; op/threshold ignored
         assert!(MonitorAlertService::is_breached(ping_fail, None, None, 1.0));
         assert!(!MonitorAlertService::is_breached(
             ping_fail, None, None, 0.0
         ));
-        // 数值指标按 GE/LE
+        // Numeric metrics follow GE/LE
         assert!(MonitorAlertService::is_breached(
             redis_size,
             Some("GE"),
@@ -630,10 +635,10 @@ mod tests {
     fn cooldown_anchors_on_last_alerted_at() {
         assert!(cooldown_elapsed(None, 30));
         let now = crate::admin::data::now();
-        // 31 分钟前 → 到期
+        // 31 minutes ago → due
         let old = now - chrono::Duration::minutes(31);
         assert!(cooldown_elapsed(Some(old), 30));
-        // 29 分钟前 → 冷却中
+        // 29 minutes ago → cooling down
         let recent = now - chrono::Duration::minutes(29);
         assert!(!cooldown_elapsed(Some(recent), 30));
     }
@@ -641,7 +646,7 @@ mod tests {
     #[test]
     fn proc_status_reader_parses_or_yields_none() {
         let (threads, rss) = read_proc_self_status();
-        // Linux 测试宿主上应解析出正数；其他宿主两者皆 None
+        // A Linux test host should resolve positives; other hosts answer None for both
         match (threads, rss) {
             (Some(t), Some(m)) => {
                 assert!(t > 0.0 && m >= 0.0);

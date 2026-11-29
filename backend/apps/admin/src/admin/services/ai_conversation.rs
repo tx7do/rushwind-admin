@@ -1,4 +1,4 @@
-//! AiConversationService — 会话 CRUD（读面按操作者钉定，平台用户看全量）。
+//! AiConversationService — conversation CRUD (reads pinned to the operator; platform users see all).
 
 use std::sync::Arc;
 
@@ -74,8 +74,7 @@ impl crate::proto::gen::services::AiConversationServiceHandlers for AiConversati
         Ok(conv_proto(row))
     }
 
-    /// 会话改名（标题）。字段级更新：写入过 update_mask 白名单门（无掩码
-    /// 即存量全量提交语义）；会话归属校验（repo 按操作者租户钉定）原位保留。
+    /// Conversation rename (the title). Field-level update: writes pass the
     async fn update(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -95,7 +94,7 @@ impl crate::proto::gen::services::AiConversationServiceHandlers for AiConversati
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(opt mask, a, title, data.title, |v: &String| Some(v.clone()));
         }
-        // 会话表无 updated_by 冗余列；updated_at 手动盖章。
+        // The conversation table has no updated_by column; updated_at stamped manually.
         a.updated_at = Set(Some(crate::admin::data::now()));
         a.update(&self.state.db).await.map_err(db_err)?;
         Ok(Empty {})
@@ -117,7 +116,7 @@ impl crate::proto::gen::services::AiConversationServiceHandlers for AiConversati
         repo.find_scoped(id)
             .await?
             .ok_or_else(|| not_found("ai conversation"))?;
-        // 会话删除级联消息行（上游 delete cascade 同语义）。
+        // Deleting a conversation cascades its messages (the reference delete-cascade semantics).
         use sea_orm::QueryFilter as _;
         crate::admin::data::sys_ai_messages::Entity::delete_many()
             .filter(crate::admin::data::sys_ai_messages::Column::ConversationId.eq(id))
@@ -172,9 +171,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码不含 title 时，载荷里
-    /// 的标题不许动；掩码选中 title 才落列。本 handler 的写面只有 title，
-    /// 门外的 provider_id 本就不可写。
+    /// The update_mask whitelist gate (field-level update semantics): a mask
+    /// without title leaves any payload title untouched; the column moves
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -185,7 +183,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "旧标题").await;
 
-        // 掩码不含 title：改名请求被门挡下。
+        // Mask without title: the rename is stopped at the gate.
         svc.update(
             me,
             update_req(
@@ -206,7 +204,7 @@ mod tests {
             "unmasked title is not writable through the gate"
         );
 
-        // 掩码选中 title：改名落列。
+        // Mask selecting title: the rename lands.
         svc.update(
             ctx(0, 1),
             update_req(
@@ -224,8 +222,7 @@ mod tests {
         assert_eq!(fresh.title.as_deref(), Some("新标题"), "masked title lands");
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -236,7 +233,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "旧标题").await;
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdateAiConversationRequest {
@@ -255,7 +252,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             me,
             update_req(row.id, AiConversation::default(), &["title"]),

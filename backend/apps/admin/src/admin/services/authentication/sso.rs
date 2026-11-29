@@ -165,8 +165,7 @@ async fn fetch_discovery(issuer: &str) -> Result<SsoDiscovery, StatusError> {
     Ok(doc)
 }
 
-/// state 浏览器绑定 cookie（login CSRF 防线）：GetSsoLoginUrl 种下，SsoLogin
-/// 比对用后即清（上游 2a6ddff6 同语义）。
+/// The state browser-binding cookie (the login-CSRF defense): GetSsoLoginUrl
 const SSO_STATE_COOKIE: &str = "sso_state";
 const SSO_STATE_COOKIE_PATH: &str = "/admin/v1";
 
@@ -229,9 +228,9 @@ impl AuthenticationService {
         let state = crate::admin::token::new_jwt_id();
         sso_state_put(&self.state.redis, &state).await?;
 
-        // state 绑定发起浏览器（login CSRF 防线）：HttpOnly cookie、SameSite=Lax、
-        // Path 收窄 /admin/v1、10 分钟足够走完 IdP 授权跳转；Secure 由 TLS 形态
-        // 自适应（与 refresh cookie 同口径）。
+        // The state binds the initiating browser (the login-CSRF defense): an
+        // HttpOnly cookie, SameSite=Lax, Path narrowed to /admin/v1, 10 minutes
+        // — enough for the IdP authorization hop; Secure adapts to the TLS
         let secure = _ctx
             .headers
             .get("x-forwarded-proto")
@@ -276,10 +275,11 @@ impl AuthenticationService {
             return Err(status_error("BAD_REQUEST", "code and state are required"));
         }
 
-        // 1. state 绑定发起浏览器（login CSRF 防线）：REST 入口强制比对 cookie
-        // 与 query state——攻击者诱导受害者回调自己的 state+code 时，受害者
-        // 浏览器没有对应 cookie，即 403。非 HTTP 传输（内部调用/单测）无
-        // cookie 通道自动跳过（headers 为空的合成 ctx 即是）。
+        // 1. state binds the initiating browser (the login-CSRF defense): the
+        // REST entry force-compares the cookie against the query state — when
+        // an attacker induces a victim to call back with the attacker's
+        // state+code, the victim's browser carries no matching cookie → 403.
+        // Non-HTTP transports (internal calls / unit tests) have no cookie
         if !ctx.headers.is_empty() {
             match ctx.cookies.get(SSO_STATE_COOKIE) {
                 Some(cookie_state) if cookie_state == &req.state => {}
@@ -290,7 +290,7 @@ impl AuthenticationService {
                     ));
                 }
             }
-            // 用后即清（一次浏览器绑定只服务一次回调）
+            // Cleared after use (one browser binding serves one callback)
             let secure = ctx
                 .headers
                 .get("x-forwarded-proto")
@@ -325,11 +325,12 @@ impl AuthenticationService {
             ));
         }
 
-        // P2 修复：email_verified 校验——email 是本地账号映射的锚（含
-        // AutoCreate 自动建号）。IdP 侧允许用户自填且不强制验证邮箱时，攻击者
-        // 把 IdP 账号邮箱改成受害者邮箱即可登录成本地对应账号（含平台管理员，
-        // 若其邮箱被填入 IdP）。口径：claim 存在且非 true 形态 → 拒绝；
-        // 不存在 → 放行（兼容不发该 claim 的 IdP，运维应改配 IdP 强制验证）。
+        // The P2 fix: the email_verified check — email is the anchor of the
+        // local-account mapping (AutoCreate included). When the IdP lets users
+        // self-fill and does not force verification, an attacker can rename
+        // their IdP email to the victim's and log in as the local account
+        // (platform admins included, if their email was filled into the IdP).
+        // Doctrine: a present claim in any non-true form → reject; absent →
         if let Some(ev) = claims.get("email_verified") {
             if !matches!(
                 ev.trim().to_ascii_lowercase().as_str(),

@@ -24,8 +24,7 @@ pub fn ip_matches(client_ip: &str, value: &str) -> bool {
 }
 
 fn ipv4_to_u32(text: &str) -> Option<u32> {
-    // 逐段全解析（非 filter_map 静默丢弃）：原实现 "1.2.3.4.5" 会把
-    // 末段丢掉后按 1.2.3.4 误匹配，畸形策略值退化成意外命中。
+    // Fully parse every segment (no filter_map silent drop): the old code
     let parts: Vec<&str> = text.split('.').collect();
     if parts.len() != 4 {
         return None;
@@ -45,8 +44,7 @@ fn ipv4_to_u32(text: &str) -> Option<u32> {
 /// `matchTimeWindow`: `HH:MM-HH:MM` UTC window (end inclusive) — window
 /// specs are authored against the system-wide timezone convention (UTC),
 /// not the host clock.
-/// 跨午夜窗口（start > end，如 22:00-06:00）语义为"越过午夜仍连续"——
-/// 原实现恒 false，用作白名单等于全天拒绝、用作黑名单夜间封禁静默失效。
+/// Cross-midnight windows (start > end, e.g. 22:00-06:00) mean "continuous
 pub fn time_window_matches(value: &str) -> bool {
     let utc = chrono::Utc::now();
     time_window_matches_at(value, utc.hour(), utc.minute())
@@ -123,7 +121,7 @@ mod tests {
 
     #[test]
     fn ip_rejects_malformed_values() {
-        // 逐段全解析回归：多段/缺段/空段不得静默降级成误匹配。
+        // Full-parse regression: multi/missing/empty segments never degrade into a wrong match.
         assert!(!ip_matches("1.2.3.4", "1.2.3.4.5"));
         assert!(!ip_matches("1.2.3.4", "1..2.3"));
         assert!(!ip_matches("1.2.3.4", "1.2.3"));
@@ -139,7 +137,7 @@ mod tests {
 
     #[test]
     fn time_window_same_day_bounds() {
-        // 端点均含：22:00 前/后不入窗，22:00 与 23:59 入窗。
+        // Both endpoints: before/after 22:00 stay out; 22:00 and 23:59 are in.
         assert!(!time_window_matches_at("22:00-23:59", 21, 59));
         assert!(time_window_matches_at("22:00-23:59", 22, 0));
         assert!(time_window_matches_at("22:00-23:59", 23, 59));
@@ -147,7 +145,7 @@ mod tests {
 
     #[test]
     fn time_window_wraps_midnight() {
-        // 跨午夜窗口（22:00-06:00）：两侧深夜入窗、正午不入窗、午夜整点入窗。
+        // Cross-midnight (22:00-06:00): late night both sides in, noon out, midnight exactly in.
         assert!(time_window_matches_at("22:00-06:00", 23, 30));
         assert!(time_window_matches_at("22:00-06:00", 5, 59));
         assert!(time_window_matches_at("22:00-06:00", 6, 0));

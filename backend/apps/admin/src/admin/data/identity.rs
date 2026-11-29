@@ -23,8 +23,7 @@ pub mod sys_users {
         pub address: Option<String>,
         #[sea_orm(default_value = "")]
         pub region: Option<String>,
-        /// 偏好语言（zh-CN/en-US，空 = 跟随请求 Accept-Language）：事务性
-        /// 邮件（找回密码/换绑验证码）按此渲染。
+        /// Preferred language (zh-CN/en-US; empty = follow the request's
         pub locale: Option<String>,
         pub description: Option<String>,
         /// enum(SECRET,MALE,FEMALE) default SECRET.
@@ -165,7 +164,7 @@ pub mod sys_user_org_units {
         pub tenant_id: Option<i64>,
         pub user_id: Option<i64>,
         pub org_unit_id: Option<i64>,
-        /// 冗余岗位列（随组织带入的岗位上下文，可空）。
+        /// Denormalized position column (the position context brought in with the org; nullable).
         pub position_id: Option<i64>,
         pub start_at: Option<DateTimeWithTimeZone>,
         pub end_at: Option<DateTimeWithTimeZone>,

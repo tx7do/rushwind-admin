@@ -1,8 +1,12 @@
-//! PrintTemplateService — 打印模板管理 + 服务端 PDF 渲染。
-//! schema 存 payload 列（JSON 原文），服务端不解析只透传——与 BI 仪表盘同口径。
-//! RenderPdf 接前端内核产出的**最终文档 HTML**（分页/毫米布局全在前端完成），
-//! 本服务只做 HTML → PDF 一步（见 [`super::printrender`]）——后端不重排、
-//! 不理解模板，纸张宽高与方向由调用方按模板元数据传入，保证"预览即所得"。
+//! PrintTemplateService — print-template management + server-side PDF
+//! rendering. The schema stores in the payload column (JSON verbatim),
+//! pass-through only — same doctrine as BI dashboards. RenderPdf takes the
+//! frontend kernel's FINAL document HTML (pagination and millimeter layout
+//! all happen in the frontend); this service performs only the HTML → PDF
+//! step (see [`super::printrender`]) — the backend never re-flows or
+//! understands templates; paper width/height and orientation arrive from
+//! the caller per the template metadata, guaranteeing "the preview is what
+//! you get".
 
 use std::sync::Arc;
 
@@ -42,9 +46,9 @@ fn tpl_proto(r: crate::admin::data::print_templates::Model) -> PrintTemplate {
     }
 }
 
-/// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即存量
-/// 全量提交语义）：create/upsert-insert 走 [`FieldMask::unmasked`]，
-/// update 传请求掩码。name/code 是 NOT NULL 列——None 永不写。
+/// Field writes go through the update_mask whitelist gate (field-level
+/// update semantics; no mask = the legacy full-commit): create/upsert-insert
+/// use [`FieldMask::unmasked`], update passes the request mask. name/code
 fn apply_fields(
     a: &mut crate::data::print_templates::ActiveModel,
     data: &PrintTemplate,
@@ -169,8 +173,8 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
             }
         }
         let mut a: crate::data::print_templates::ActiveModel = row.into();
-        // 编码唯一性检查保持在门之外（特殊逻辑原位保留）；字段写入过
-        // update_mask 白名单门（字段级更新语义，无掩码即全量提交语义）。
+        // The code-uniqueness check stays outside the gate (special logic in
+        // place); field writes pass the update_mask whitelist gate (field-level
         let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
         apply_fields(&mut a, &data, &mask);
         crate::stamp_update!(a, payload.user_id);
@@ -196,7 +200,7 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
             .find_scoped(id)
             .await?
             .ok_or_else(|| not_found("print template"))?;
-        // 内置行禁删（与上游 repo 同则）。
+        // Built-in rows refuse deletion (the reference repo's same rule).
         if row.is_built_in == Some(true) {
             return Err(status_error(
                 "BAD_REQUEST",
@@ -210,10 +214,12 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
         Ok(Empty {})
     }
 
-    /// 服务端渲染：前端内核产出的最终 HTML → 本机 Chrome 打印成 PDF。
-    /// 纸张宽高（毫米）与方向由调用方按模板元数据传入，保证"预览即所得"。
-    /// 送渲染前经 HTML 清洗（P1-11）：剥脚本/嵌入与事件属性，资源 URL 指向
-    /// 私网/回环/元数据的 400 拒绝——iframe 是"可读的 SSRF 原语"。
+    /// Server-side rendering: the frontend kernel's final HTML prints to PDF
+    /// via local Chrome. Paper width/height (mm) and orientation arrive from
+    /// the caller per the template metadata, guaranteeing "the preview is
+    /// what you get". Before rendering the HTML sanitizes (P1-11): scripts,
+    /// embeds and event attributes strip; resource URLs pointing at
+    /// private/loopback/metadata addresses answer 400 — an iframe is a
     async fn render_pdf(
         &self,
         _ctx: rushwind_http_binding::ctx::RequestContext,
@@ -237,11 +243,13 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
         Ok(RenderPrintTemplateResponse { pdf, filename })
     }
 
-    /// AI 一句话生成模板（M4-1）：描述单据要素 → LLM 产出 TemplateData →
-    /// 护栏校验后返回（未入库；前端预览确认后走 Create 保存）。
-    /// 复用问数链路的四件套：AI_TOKENS 月度配额 / provider 默认解析 /
-    /// 非流式调用 / 用量落库；模型产物被护栏拒绝时记原始输出（便于调提示词）、
-    /// 对调用方回 400。护栏本体在 [`super::print_generate`]。
+    /// AI one-sentence template generation (M4-1): describe the document's
+    /// elements → the LLM produces TemplateData → the guardrails validate and
+    /// answer (nothing stored; the frontend previews and confirms, then
+    /// Create saves). Reuses the NL-query chain's four pieces: the monthly
+    /// AI_TOKENS quota / provider default resolution / a non-streaming call /
+    /// usage booking; when the guardrails reject the model product, the raw
+    /// output logs (prompt tuning) and the caller gets a 400. The guardrails
     async fn generate_template(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -254,7 +262,7 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
         }
         super::llm::check_token_quota(&self.state.db, payload.tenant_id).await?;
 
-        // Provider 默认解析（系统视角读全量 provider 表，与 chat 同口径）。
+        // Provider default resolution (a system-view read over the whole provider table, same doctrine as chat).
         let provider =
             crate::admin::data::repos::AiProviderRepo::new(&self.state.db, Viewer::system())
                 .find_default()
@@ -264,8 +272,8 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
             return Err(status_error("BAD_REQUEST", "ai provider is disabled"));
         }
 
-        // 提示词 + 单次非流式调用（超时随 provider.timeout_seconds；上游对
-        // 生成面固定 90s，本适配器统一走 provider 行的时钟语义）。
+        // The prompt + one non-streaming call (timeout follows
+        // provider.timeout_seconds; the reference fixes the generation face at
         let paper = if req.paper_size.is_empty() {
             "A4"
         } else {
@@ -300,7 +308,7 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
         .map_err(|e| status_error("INTERNAL_SERVER_ERROR", e))?;
         let total_tokens = completion.prompt_tokens + completion.completion_tokens;
 
-        // 结构化产出修复（剥围栏/闲话）→ 护栏校验。
+        // Structured-output repair (strip fences/chatter) → guardrail validation.
         let extracted = super::print_generate::extract_template_payload(&completion.content);
         let (clean, fields) = match super::print_generate::sanitize_generated_template(&extracted) {
             Ok(ok) => ok,
@@ -315,7 +323,7 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
             }
         };
 
-        // 用量落库（同问数口径：失败不阻断返回，留痕）。
+        // Usage booking (the NL-query doctrine: failure does not block the answer; traceable).
         if total_tokens > 0 {
             if let Err(e) = crate::admin::data::repos::AiUsageLogRepo::new(&self.state.db)
                 .insert(crate::admin::data::sys_ai_usage_logs::ActiveModel {
@@ -346,10 +354,10 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
 mod tests {
     use super::*;
     use crate::testsupport::{ctx, test_state};
-    // handler 方法挂在 trait 上——测试模块里显式引入。
+    // The handler methods hang off the trait — imported explicitly in the test module.
     use crate::proto::gen::services::PrintTemplateServiceHandlers as _;
 
-    /// 直插一行租户模板（绕过 create 的缺省兜底面，只测 update 写入门）。
+    /// Inserts a tenant template row directly (bypassing create's default-fallback face; only the update write gate is tested).
     async fn plant(
         db: &sea_orm::DatabaseConnection,
         name: &str,
@@ -372,8 +380,8 @@ mod tests {
         .unwrap()
     }
 
-    /// update_mask 白名单门：掩码只选 name 时，载荷多带的 payload/sort_order
-    /// 不许动——按契约送部分字段不再误写。
+    /// The update_mask whitelist gate: with only name selected, extra payload
+    /// payload/sort_order must not move — a contract-partial payload no
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -421,8 +429,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -433,7 +441,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "对账单", "statement").await;
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(7, 1),
             UpdatePrintTemplateRequest {
@@ -459,7 +467,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             me,
             UpdatePrintTemplateRequest {

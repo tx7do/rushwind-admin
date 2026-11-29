@@ -103,8 +103,9 @@ fn body_decision(content_length: Option<u64>, token_ok: bool) -> BodyDecision {
             crate::admin::state::status_error("PAYLOAD_TOO_LARGE", "request entity too large"),
         ),
         Some(len) if len <= MAX_UNAUTH_BODY => BodyDecision::Limit(MAX_UNAUTH_BODY),
-        // 大 body 或长度未知（chunked）：先认证再放行读取——免鉴权端点
-        // 没有大 body 的需求，无令牌的大请求是内存打爆面（DoS）。
+        // Oversized or unknown length (chunked): authenticate before letting
+        // the read through — auth-free endpoints have no big-body need, and
+        // a tokenless large request is a memory-exhaustion face (DoS).
         _ if token_ok => BodyDecision::Limit(MAX_REQUEST_BODY),
         _ => BodyDecision::Reject(crate::admin::state::status_error(
             "UNAUTHORIZED",
@@ -113,18 +114,21 @@ fn body_decision(content_length: Option<u64>, token_ok: bool) -> BodyDecision {
     }
 }
 
-/// GET/HEAD/OPTIONS 不携带请求体语义：Content-Length 缺席是常态而非
-/// chunked 信号。守卫对这些方法免认证判定、按免鉴权小上限放行——此前
-/// 无声明长度一律要令牌，无 body 的免鉴权 GET（验证码/openapi/图片代理）
-/// 全被 401 打死（线上探针实证）。参照基座守卫本就只判 413 不做认证
-/// （Go 侧 bodyless GET 的 ContentLength 是 0，恒过声明闸）。
+/// GET/HEAD/OPTIONS carry no request-body semantics: a missing
+/// Content-Length is the norm, not a chunked signal. The guard exempts
+/// those methods from the auth decision and passes them at the auth-free
+/// small ceiling — previously an undeclared length always demanded a
+/// token, and bodyless auth-free GETs (captcha / openapi / image proxy)
+/// all died 401 (proven by live probes). The reference base guard only
+/// judges 413 and never authenticates (Go's bodyless GET has
+/// ContentLength 0 and always passes the declaration gate).
 fn bodyless_method(method: &axum::http::Method) -> bool {
     method == axum::http::Method::GET
         || method == axum::http::Method::HEAD
         || method == axum::http::Method::OPTIONS
 }
 
-/// The whole-site body guard (upstream 522d7ec9d 同语义): mounted
+/// The whole-site body guard (upstream 522d7ec9d semantics): mounted
 /// OUTSIDE every route (outermost of the edge stack, above the audit
 /// layer), so the 413/401 verdicts land before the generated codec
 /// reads the body — the codec's full-read happens inside the handler,
@@ -383,9 +387,10 @@ mod body_guard_tests {
             .unwrap()
     }
 
-    /// 无 body 的免鉴权 GET（验证码/openapi 形态）：无 Content-Length、
-    /// 无令牌，必须放行——此前长度未知一律要令牌，登录页第一跳就被
-    /// 401 打死（线上探针实证的回归面）。
+    /// A bodyless auth-free GET (the captcha/openapi shape): no
+    /// Content-Length, no token — it must pass. Previously an unknown
+    /// length always demanded a token, and the login page's first hop died
+    /// 401 (the regression face proven by live probes).
     #[tokio::test]
     async fn bodyless_get_without_token_passes_the_guard() {
         let auth: Arc<dyn rushwind_authn::Authenticator> = Arc::new(NoAuth);
@@ -417,27 +422,27 @@ mod body_guard_tests {
 
     #[test]
     fn decision_pins_the_wire_contract() {
-        // 声明超全站上限：413，不看令牌。
+        // Declared over the site ceiling: 413, token unchecked.
         assert!(matches!(
             body_decision(Some(MAX_REQUEST_BODY + 1), true),
             BodyDecision::Reject(_)
         ));
-        // 小 body 免鉴权放行（登录/验证码/找回）。
+        // Small body passes auth-free (login / captcha / forgot-password).
         assert!(matches!(
             body_decision(Some(MAX_UNAUTH_BODY), false),
             BodyDecision::Limit(MAX_UNAUTH_BODY)
         ));
-        // 1MiB 超额且无令牌：401。
+        // Over the auth-free ceiling without a token: 401.
         assert!(matches!(
             body_decision(Some(MAX_UNAUTH_BODY + 1), false),
             BodyDecision::Reject(_)
         ));
-        // 1MiB 超额且有有效令牌：放行到全站上限。
+        // Over the ceiling with a valid token: through, up to the site ceiling.
         assert!(matches!(
             body_decision(Some(MAX_UNAUTH_BODY + 1), true),
             BodyDecision::Limit(MAX_REQUEST_BODY)
         ));
-        // 长度未知（chunked）：无令牌 401，有令牌放行。
+        // Unknown length (chunked): 401 without a token, through with one.
         assert!(matches!(
             body_decision(None, false),
             BodyDecision::Reject(_)

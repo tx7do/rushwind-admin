@@ -1,8 +1,8 @@
-//! NotificationRuleService — 事件类型 → 渠道的路由规则 CRUD + 测试投递。
+//! NotificationRuleService — event-type → channel routing-rule CRUD + test
+//! delivery.
 //!
-//! 测试投递按规则走一遍"规则 → 渠道 → 台账"链:能落台账的落台账(状态按渠道
-//! 出站能力如实标记,Rust 侧 SMTP/WEBHOOK 出站通道未移植前记 FAILED 并写明
-//! 原因——与上游"SMS 路由到它 = 台账 FAILED"的验收语义同形)。
+//! A test delivery walks the rule's "rule → channel → ledger" chain: rows
+//! that can land do (status honestly marked per the channel's outbound
 
 use std::sync::Arc;
 
@@ -44,18 +44,18 @@ fn rule_proto(r: crate::admin::data::sys_notification_rules::Model) -> Notificat
     }
 }
 
-/// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即存量
-/// if-let-Some 全量提交语义不变）。全部可空列走 opt 形态：掩码选中 +
-/// 载荷 None = 显式清列；无掩码 None 不动列。event_type/channel 的
-/// 未知枚举拒绝保留原位（闭包无法短路返回 Err，走 touches + if-let）。
+/// Field writes go through the update_mask whitelist gate (field-level
+/// update semantics; no mask = the legacy if-let-Some full-commit). All
+/// nullable columns ride the opt form: selected + None payload = explicit
+/// clear; an unmasked None leaves the column alone. The event_type/channel
 fn apply_fields(
     a: &mut crate::data::sys_notification_rules::ActiveModel,
     data: &NotificationRule,
     mask: &crate::fieldmask::FieldMask,
 ) -> Result<(), StatusError> {
-    // event_type/channel 的未知枚举拒绝保留原位（闭包无法短路返回 Err）；
-    // None 分支与 set_masked!(opt) 精确同形——掩码选中 + 载荷 None = 显式
-    // 清列，无掩码 None 不动列。
+    // event_type/channel unknown-enum rejection stays in place (a closure
+    // cannot short-circuit return Err); the None branch is exactly the
+    // set_masked!(opt) shape — selected + None payload = explicit clear, an
     if mask.touches("event_type") {
         match data.event_type {
             Some(v) => {
@@ -161,9 +161,9 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         let repo = crate::admin::data::repos::NotificationRuleRepo::new(&self.state.db);
         let row = repo.get_by_id(req.id).await?;
         let mut a: crate::data::sys_notification_rules::ActiveModel = row.into();
-        // 字段写入统一过 update_mask 白名单门（无掩码即存量全量提交语义）；
-        // event_type 唯一性冲突校验保留原位——门只管"载荷字段→列"的写面，
-        // 掩码未选 event_type 时列保持 Unchanged，校验自然早退。
+        // Field writes go through the update_mask whitelist gate (no mask = the
+        // legacy full-commit); the event_type uniqueness-conflict check stays
+        // in place — the gate only governs the "payload field → column" write
         let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
         apply_fields(&mut a, &data, &mask)?;
         if let sea_orm::ActiveValue::Set(v) = &a.event_type {
@@ -203,9 +203,9 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         if !rule.is_enabled.unwrap_or(false) {
             return Err(status_error("BAD_REQUEST", "rule is disabled"));
         }
-        // 真投递（上游 RuleTestNotification 同语义）：规则的事件类型回显给
-        // 被测路由，正文一个出口覆盖 EMAIL/WEBHOOK/SMS；显式不点名渠道
-        // （channel_id=0 → sender 内按"第一个启用的同类型渠道"自选）。
+        // A real delivery (the reference RuleTestNotification semantics): the
+        // rule's event type echoes to the route under test, one body exit
+        // covers EMAIL/WEBHOOK/SMS; deliberately not naming a channel
         let target = req
             .target
             .filter(|t| !t.trim().is_empty())
@@ -280,8 +280,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 remark 时，载荷里
-    /// 即便带了 is_enabled 也不许动——部分提交不再误写未选中列。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only remark selected, a payload carrying is_enabled must not move — a
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -319,8 +319,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -330,7 +330,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "CHANNEL_TEST_EMAIL").await;
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update_notification_rule(
             ctx(0, 9),
             UpdateNotificationRuleRequest {
@@ -351,7 +351,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update_notification_rule(
             ctx(0, 9),
             update_req(row.id, NotificationRule::default(), &["remark"]),

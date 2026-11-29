@@ -1,9 +1,11 @@
-//! BiDashboardService — 管理设计器产出的仪表盘 / 大屏 / 模板。
-//! schema 存 payload 列（JSON 原文），服务端不解析只透传——与打印模板同口径。
-//! Update 带乐观锁：data.version 回传读到的版本，CAS 命中才写入且版本 +1；
-//! 未带 version 的轻量更新照常写、版本照样 +1（与上游 repo 同语义）。
-//! 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即存量
-//! 全量提交语义）——乐观锁与版本快照的特殊逻辑原位保留。
+//! BiDashboardService — dashboards / big-screen boards / templates
+//! produced by the management designer. The schema stores in the payload
+//! column (JSON verbatim), pass-through only — same doctrine as print
+//! templates. Update carries an optimistic lock: data.version echoes the
+//! version read, the write lands only on a CAS hit and bumps the version;
+//! a light update without a version writes as usual and bumps too (the
+//! reference repo semantics). Field writes go through the update_mask
+//! whitelist gate (field-level update semantics; no mask = the legacy
 
 use std::sync::Arc;
 
@@ -70,17 +72,14 @@ fn rev_proto(r: crate::admin::data::bi_dashboard_revisions::Model) -> BiDashboar
         payload: r.payload,
         source: r.source,
         created_by: r.created_by,
-        // 与上游 DTO 同口径："2006-01-02 15:04:05"
+        // The reference DTO's format: "2006-01-02 15:04:05"
         created_at: r
             .created_at
             .map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string()),
     }
 }
 
-/// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即存量
-/// if-let-Some 全量提交语义：None 不动列）。payload 是设计器产出的 JSON
-/// 原文——服务端不解析只透传，layout 部分更新无从谈起，保持整列写；
-/// version 是乐观锁，永不进本函数（CAS 与 +1 是 handler 的职责）。
+/// Field writes go through the update_mask whitelist gate (field-level
 fn apply_fields(
     a: &mut crate::data::bi_dashboards::ActiveModel,
     data: &BiDashboard,
@@ -199,8 +198,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
                 }
             }
         }
-        // 乐观锁：data.version 回传读到的版本时按 CAS 校验，冲突 BadRequest；
-        // 版本号无论走哪条路都 +1。
+        // Optimistic lock: when data.version echoes the version read, validate by CAS — a conflict is BadRequest;
         if let Some(want) = data.version {
             if row.version.unwrap_or(0) != want {
                 return Err(status_error(
@@ -213,9 +211,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
                 ));
             }
         }
-        // 版本快照（docs/bi_dashboard.md 后续项）：保存成功把**保存前**的
-        // payload/name/version 留一行。快照失败不阻断保存（留痕）——
-        // 主功能不应被辅功能拖死，但丢快照必须可观测。
+        // Version snapshot (docs/bi_dashboard.md backlog): a successful save
         let pre = (
             row.tenant_id,
             row.version,
@@ -223,8 +219,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
             row.payload.clone(),
         );
         let mut a: crate::data::bi_dashboards::ActiveModel = row.into();
-        // 字段级更新：掩码白名单外字段不动（无掩码 = 全量提交语义不变）；
-        // 乐观锁 CAS 与版本 +1 是本 handler 的职责，不受掩码影响。
+        // Field-level update: fields outside the mask whitelist stay put (no
         let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
         apply_fields(&mut a, &data, &mask);
         crate::stamp_update!(a, payload.user_id);
@@ -273,7 +268,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
             .find_scoped(id)
             .await?
             .ok_or_else(|| crate::admin::state::not_found("bi dashboard"))?;
-        // 内置行禁删（内置模板只读，派生出来的才是租户自有资产）。
+        // Built-in rows refuse deletion (built-in templates are read-only; the derived copies are the tenant's own assets).
         if row.is_built_in == Some(true) {
             return Err(status_error(
                 "FORBIDDEN",
@@ -284,7 +279,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
             .exec(&self.state.db)
             .await
             .map_err(db_err)?;
-        // 快照随主表级联清理（SeaORM 无库级 cascade，显式随行）
+        // Snapshots cascade with the main-table delete (SeaORM has no DB-level cascade; explicit along the row)
         crate::admin::data::repos::BiDashboardRevisionRepo::new(
             &self.state.db,
             Viewer::from_ctx(&ctx),
@@ -294,9 +289,9 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
         Ok(Empty {})
     }
 
-    /// 复制（模板派生 / 另存为）：整份复制 payload 成一行新记录。
-    /// 副本恒为非内置、版本归 1、启用；名称/编码缺省自动派生，编码需租户内
-    /// 唯一——短随机后缀保证唯一（时间戳秒级在"同一秒复制两次"必撞）。
+    /// Copy (template derivation / save-as): duplicates the payload into a
+    /// new row. The copy is never built-in, version resets to 1, enabled;
+    /// name/code derive automatically when absent, and the code must be
     async fn copy(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -335,7 +330,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
             chart_count: Set(source.chart_count),
             theme_key: Set(source.theme_key.clone()),
             thumbnail: Set(source.thumbnail.clone()),
-            // 副本恒非内置：内置模板只读，派生出来的才是租户自有资产
+            // The copy is never built-in: built-in templates are read-only; the derived copy is the tenant's own asset
             is_built_in: Set(Some(false)),
             is_public: Set(source.is_public),
             version: Set(Some(1)),
@@ -352,7 +347,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
         Ok(Empty {})
     }
 
-    /// 版本历史（新快照在前）。
+    /// Version history (newest snapshots first).
     async fn list_revisions(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -378,8 +373,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
         })
     }
 
-    /// 恢复版本：快照 payload/name 写回主表，版本号 +1。
-    /// 恢复动作本身先把**当前版本**快照（RESTORE 来源），恢复可逆。
+    /// Restore: the snapshot payload/name write back to the main table, version +1.
     async fn restore_revision(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -409,7 +403,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
             .await?
             .ok_or_else(|| crate::admin::state::not_found("bi dashboard"))?;
 
-        // 恢复前留底当前版本（失败不阻断恢复，留痕可观测）
+        // Keep the current version before restoring (failure does not block the restore; observable by trace)
         if let Err(serr) = revisions
             .create(
                 current.tenant_id,
@@ -430,8 +424,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
             );
         }
 
-        // 写回走普通更新（无 CAS——恢复是明确的人为决定，以快照为准整份覆盖），
-        // 版本号 +1（与保存同轨）。
+        // The write-back is a plain update (no CAS — restore is an explicit human decision, the snapshot wins
         let mut a: crate::admin::data::bi_dashboards::ActiveModel = current.into();
         a.name = Set(revision.name.clone().unwrap_or_default());
         a.payload = Set(revision.payload.clone());
@@ -449,21 +442,19 @@ mod tests {
 
     #[test]
     fn kind_round_trip_with_dashboard_default() {
-        // 三种显式值双向；未知值两侧都落 DASHBOARD/0
+        // All three explicit values round-trip; unknown lands DASHBOARD/0 on both sides
         for (i, name) in [(0, "DASHBOARD"), (1, "SCREEN"), (2, "TEMPLATE")] {
             assert_eq!(kind_str(i), name);
             assert_eq!(kind_proto(name), i);
         }
-        // proto 未知码 → DASHBOARD；库中未知串 → 0
+        // Proto unknown code → DASHBOARD; unknown db string → 0
         assert_eq!(kind_str(99), "DASHBOARD");
         assert_eq!(kind_proto("GARBAGE"), 0);
     }
 
     #[test]
     fn apply_fields_only_touches_payload_fields() {
-        // version 与 operator/时间戳列永不进 apply_fields（乐观锁与盖章
-        // 是 handler 的职责，payload 字段单独走）——钉住这条边界。
-        // 无掩码（unmasked）= 存量全量提交语义，逐字段行为与旧 if-let 一致。
+        // version and the operator/timestamp columns never enter apply_fields
         let data = BiDashboard {
             id: None,
             name: Some("n".into()),
@@ -476,7 +467,7 @@ mod tests {
             thumbnail: None,
             is_built_in: None,
             is_public: Some(true),
-            version: Some(7), // 不得出现在 apply_fields 里
+            version: Some(7), // must not appear inside apply_fields
             is_enabled: None,
             sort_order: Some(2),
             created_by: None,
@@ -496,7 +487,7 @@ mod tests {
         assert_eq!(a.chart_count.clone().unwrap(), Some(3));
         assert_eq!(a.is_public.clone().unwrap(), Some(true));
         assert_eq!(a.sort_order.clone().unwrap(), Some(2));
-        // 版本未被 upsert 触碰（仍是 handler 预置的 1）
+        // The version untouched by the upsert (still the handler's preset 1)
         assert_eq!(a.version.clone().unwrap(), Some(1));
         assert!(matches!(a.is_enabled, sea_orm::ActiveValue::NotSet));
     }
@@ -529,10 +520,10 @@ mod tests {
         assert_eq!(proto.name.as_deref(), Some("before-save"));
         assert_eq!(proto.source.as_deref(), Some("SAVE"));
         assert_eq!(proto.created_by, Some(11));
-        // 与上游 DTO 同口径的时间串
+        // The reference DTO's time string
         assert_eq!(proto.created_at.as_deref(), Some("2026-11-08 09:30:05"));
 
-        // 缺省口径：version/dashboard_id 空值落 0，created_at 空不回填
+        // Default doctrine: version/dashboard_id nulls land 0; a null created_at does not backfill
         let bare = crate::admin::data::bi_dashboard_revisions::Model {
             id: 8,
             tenant_id: None,
@@ -599,9 +590,8 @@ mod update_mask_tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 带的 remark/payload 都不许动——设计器产出的 schema 原文不被部分
-    /// 更新的表单抹掉；版本号照常 +1（乐观锁不受掩码影响）。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying remark/payload must not move —
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -647,8 +637,7 @@ mod update_mask_tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -659,7 +648,7 @@ mod update_mask_tests {
         let db = &state.db;
         let row = plant(db, "运营大盘", "dash-1").await;
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdateBiDashboardRequest {
@@ -681,7 +670,7 @@ mod update_mask_tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(me, update_req(row.id, BiDashboard::default(), &["remark"]))
             .await
             .unwrap();

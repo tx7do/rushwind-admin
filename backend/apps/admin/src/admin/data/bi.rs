@@ -11,26 +11,26 @@ pub mod bi_dashboards {
         pub id: i64,
         pub tenant_id: Option<i64>,
         pub name: String,
-        /// 编码，租户内唯一，业务侧按编码取仪表盘。
+        /// Code, unique per tenant; business callers address dashboards by it.
         pub code: String,
         /// enum(DASHBOARD,SCREEN,TEMPLATE).
         pub kind: Option<String>,
         pub remark: Option<String>,
-        /// 仪表盘 JSON（设计器 schema 原文；服务端不解析只透传，与打印模板同口径）。
+        /// Dashboard JSON (the designer schema verbatim; pass-through only, same doctrine as print templates).
         pub payload: Option<String>,
-        /// 图表数量冗余列（来自 payload.charts，列表页直显免解析）。
+        /// Chart-count denormalized column (from payload.charts; listed directly without parsing).
         #[sea_orm(default_value = 0)]
         pub chart_count: Option<u32>,
-        /// 主题预设冗余列（来自 payload.theme.key）。
+        /// Theme-preset denormalized column (from payload.theme.key).
         pub theme_key: Option<String>,
-        /// 缩略图 URL（设计器导出 PNG 上传，列表页预览）。
+        /// Thumbnail URL (a designer-exported PNG upload; list-page preview).
         pub thumbnail: Option<String>,
         #[sea_orm(default_value = false)]
         pub is_built_in: Option<bool>,
-        /// 是否租户内共享（false 仅创建者可见）。
+        /// Whether shared within the tenant (false = creator-only visibility).
         #[sea_orm(default_value = false)]
         pub is_public: Option<bool>,
-        /// 乐观锁版本号：更新回传读到的版本，冲突拒绝；保存成功 +1。
+        /// Optimistic-lock version: updates echo the version they read, conflicts reject; +1 on a successful save.
         #[sea_orm(default_value = 1)]
         pub version: Option<u32>,
         #[sea_orm(default_value = true)]
@@ -51,9 +51,8 @@ pub mod bi_dashboards {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
-/// BI 仪表盘版本快照表：每次成功保存把**保存前**的 payload/name/version
-/// 留一行快照，恢复 = 把快照写回主表（恢复动作本身先快照当前版本，可逆）。
-/// 只增不改不删（表级无更新入口），随主表级联删除。
+/// BI dashboard version-snapshot table: every successful save keeps one
+/// row of the PRE-save payload/name/version; restore writes the snapshot
 pub mod bi_dashboard_revisions {
     use sea_orm::entity::prelude::*;
 
@@ -63,16 +62,16 @@ pub mod bi_dashboard_revisions {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub tenant_id: Option<i64>,
-        /// 所属仪表盘 ID。
+        /// Owning dashboard id.
         pub dashboard_id: Option<i64>,
-        /// 快照对应的仪表盘版本号（保存前的旧版本）。
+        /// The dashboard version this snapshot corresponds to (the pre-save old version).
         #[sea_orm(default_value = 0)]
         pub version: Option<u32>,
-        /// 保存前的名称快照（恢复时一并写回）。
+        /// The pre-save name snapshot (written back together on restore).
         pub name: Option<String>,
-        /// 保存前的仪表盘 JSON 快照（服务端不解析只透传）。
+        /// The pre-save dashboard JSON snapshot (pass-through only).
         pub payload: Option<String>,
-        /// 快照来源（SAVE=常规保存触发 RESTORE=恢复前留底）。
+        /// Snapshot source (SAVE = a regular save; RESTORE = the pre-restore keeper).
         #[sea_orm(default_value = "SAVE")]
         pub source: Option<String>,
         pub created_by: Option<i64>,

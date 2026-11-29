@@ -40,8 +40,9 @@ pub struct DictTypeService {
 }
 
 impl DictTypeService {
-    /// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-    /// 存量全量提交语义）。type_code 是业务引用锚，更新面不开放。
+    /// Field writes go through the update_mask whitelist gate (field-level
+    /// update semantics; no mask = the legacy full-commit). type_code is the
+    /// business reference anchor; the update face never opens it.
     fn apply_fields(
         a: &mut crate::data::sys_dict_types::ActiveModel,
         data: &DictType,
@@ -171,9 +172,10 @@ impl crate::proto::gen::services::DictTypeServiceHandlers for DictTypeService {
 mod tests {
     use super::*;
     use crate::testsupport::{ctx, test_state};
-    // QueryBy 的 oneof 子模块（service 文件体里全限定引用的同一形状）。
+    // The QueryBy oneof submodule (the same shape the service body references
+    // fully qualified).
     use crate::proto::dict::service::v1::get_dict_type_request::QueryBy;
-    // handler 方法挂在 trait 上——测试模块里显式引入。
+    // The handler methods hang off the trait — imported explicitly in the test module.
     use crate::proto::gen::services::DictTypeServiceHandlers as _;
 
     fn data(code: &str, name: &str) -> DictType {
@@ -184,8 +186,9 @@ mod tests {
         }
     }
 
-    /// 租户 CRUD 全链：create 落租户 7 → list 租户隔离 → update 改名
-    /// 失效 → delete 级联清空。is_enabled 缺省 true（create 的 or 兜底）。
+    /// The tenant CRUD chain: create lands tenant 7 → list isolates by
+    /// tenant → update renames and disables → delete cascades clear.
+    /// is_enabled defaults true (create's or-fallback).
     #[tokio::test]
     async fn tenant_scoped_crud_chain() {
         let state = test_state().await;
@@ -211,7 +214,7 @@ mod tests {
         .await
         .unwrap();
 
-        // 租户隔离：租户 7 见 2 行，租户 9 见 0 行。
+        // Tenant isolation: tenant 7 sees 2 rows, tenant 9 sees 0.
         let mine = svc
             .list(me.clone(), PagingRequest::default())
             .await
@@ -220,14 +223,14 @@ mod tests {
         let other = svc.list(ctx(9, 1), PagingRequest::default()).await.unwrap();
         assert_eq!(other.total, 0);
 
-        // 缺省兜底：is_enabled=true、sort_order=0、operator 记账。
+        // Defaults: is_enabled=true, sort_order=0, operator booked.
         let row = &mine.items[0];
         assert_eq!(row.is_enabled, Some(true));
         assert_eq!(row.sort_order, Some(0));
         assert_eq!(row.created_by, Some(1));
         assert_eq!(row.tenant_id, Some(7));
 
-        // 按 code 寻路走租户谓词。
+        // Code routing rides the tenant predicate.
         let got = svc
             .get(
                 me.clone(),
@@ -240,7 +243,7 @@ mod tests {
             .unwrap();
         assert_eq!(got.type_name, Some("应用类型".into()));
 
-        // update 改名 + 失效。
+        // Update renames + disables.
         let id = got.id.unwrap();
         svc.update(
             me.clone(),
@@ -270,7 +273,7 @@ mod tests {
         assert_eq!(got.is_enabled, Some(false));
         assert_eq!(got.updated_by, Some(1));
 
-        // delete 后 list 清空。
+        // After delete the list empties.
         svc.delete(me.clone(), DeleteDictTypeRequest { ids: vec![id] })
             .await
             .unwrap();
@@ -278,7 +281,7 @@ mod tests {
         assert_eq!(mine.total, 1, "only the untouched row remains");
     }
 
-    /// update 不存在的 id → NOT_FOUND（租户谓词下的字典文案）。
+    /// Update on a missing id → NOT_FOUND (the dictionary wording under the tenant predicate).
     #[tokio::test]
     async fn update_missing_row_maps_to_not_found() {
         let state = test_state().await;
@@ -298,7 +301,7 @@ mod tests {
         assert_eq!(err.message, "dict type not found");
     }
 
-    /// create 缺 data → BAD_REQUEST；无身份 ctx → UNAUTHORIZED。
+    /// create without data → BAD_REQUEST; an identity-less ctx → UNAUTHORIZED.
     #[tokio::test]
     async fn create_guards_request_shape() {
         let state = test_state().await;
@@ -322,7 +325,7 @@ mod tests {
         assert_eq!(err.reason, "UNAUTHORIZED");
     }
 
-    /// get 无 query_by → BAD_REQUEST。
+    /// get without query_by → BAD_REQUEST.
     #[tokio::test]
     async fn get_requires_query_by() {
         let state = test_state().await;
@@ -334,8 +337,9 @@ mod tests {
         assert_eq!(err.reason, "BAD_REQUEST");
     }
 
-    /// update_mask 白名单门：掩码只选 type_name 时，载荷多带的
-    /// is_enabled/sort_order 不许动——按契约送部分字段不再误写。
+    /// The update_mask whitelist gate: with only type_name selected, a
+    /// payload carrying is_enabled/sort_order must not move — a
+    /// contract-partial payload no longer miswrites.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -401,8 +405,9 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
+    /// semantics never regress).
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -431,7 +436,7 @@ mod tests {
             .unwrap()
             .expect("created row");
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(7, 1),
             UpdateDictTypeRequest {
@@ -457,7 +462,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             me,
             UpdateDictTypeRequest {

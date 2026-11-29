@@ -47,7 +47,7 @@ mod tests {
         LanguageRepo::new(db)
     }
 
-    /// get_by_id 命中与 404 文案（noun arm 的共享形状）。
+    /// get_by_id hits and the 404 wording (the noun arm's shared shape).
     #[tokio::test]
     async fn get_by_id_hit_and_not_found_wording() {
         let db = mem_db().await;
@@ -62,7 +62,7 @@ mod tests {
         assert_eq!(err.message, "language not found");
     }
 
-    /// delete_by_id 后行消失、find_id_by_code 编码寻路。
+    /// Rows vanish after delete_by_id; find_id_by_code still routes by code.
     #[tokio::test]
     async fn delete_by_id_and_code_lookup() {
         let db = mem_db().await;
@@ -78,12 +78,11 @@ mod tests {
 
         repo.delete_by_id(zh.id).await.unwrap();
         assert!(repo.get_by_id(zh.id).await.is_err());
-        // 编码寻路不受删除影响（独立谓词）。
+        // Code routing unaffected by the delete (independent predicates).
         assert_eq!(repo.find_id_by_code("zh-CN").await.unwrap(), None);
     }
 
-    /// paged_list：默认 page1/size10 全量在内、no_paging 返回全部且
-    /// total 折叠为行数。
+    /// paged_list: default page 1/size 10 holds everything, no_paging
     #[tokio::test]
     async fn paged_list_defaults_and_no_paging() {
         let db = mem_db().await;

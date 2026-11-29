@@ -1,22 +1,26 @@
-//! AI Agent 图执行引擎（M1）——从上游 ai_agent_engine.go 1:1 移植。
-//!
-//! 图 DSL、节点语义与校验规则要点：
-//!   - 上下文按节点 id 分命名空间（map[节点id]map[变量]字符串值）：knowledge 写
-//!     context/hits、llm 写 output、start 写运行入参。模板 `{{节点id.变量}}` 与
-//!     条件表达式都读这份上下文；
-//!   - 条件表达式走受限求值器（比较 + contains/len——见 [`eval_agent_condition`]；
-//!     上游用 expr-lang，其完整语法面在这里以受支持子集落地，超集报错）；
-//!   - LLM 与知识检索是注入的函数（Deps），服务装配真实现，单测注入桩，
-//!     引擎本体不触网。
+//! The AI Agent graph execution engine (M1) — a 1:1 port of the upstream
+//! ai_agent_engine.go. Key facts of the graph DSL, node semantics, and
+//! validation rules:
+//!   - Context is namespaced by node id (map[nodeId]map[var]string):
+//!     knowledge writes context/hits, llm writes output, start writes the
+//!     run inputs. The `{{nodeId.var}}` template and condition expressions
+//!     both read this context;
+//!   - Condition expressions go through the restricted evaluator
+//!     (comparisons + contains/len — see [`eval_agent_condition`]; the
+//!     upstream uses expr-lang, whose full grammar lands here as a
+//!     supported subset — anything beyond it errors);
+//!   - LLM and knowledge retrieval are injected functions (Deps): the
+//!     service assembles the real ones, unit tests inject stubs, and the
+//!     engine itself never touches the network.
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-/// 单次运行的节点执行步数上限（校验已保证无环；条件表达式意外状况的兜底）。
+/// The per-run node-step ceiling (validation already guarantees acyclicity; the safety net for condition-expression surprises).
 const AGENT_MAX_STEPS: usize = 50;
 
-/// 合法节点类型集。
+/// The legal node-type set.
 fn is_known_node_type(t: &str) -> bool {
     matches!(
         t,
@@ -24,7 +28,7 @@ fn is_known_node_type(t: &str) -> bool {
     )
 }
 
-/// 图节点。data 保持无类型 Value：五种节点各自的键在执行处按需取。
+/// A graph node. `data` stays an untyped Value: each of the five node kinds reads its keys at execution time.
 #[derive(Debug, Clone, Deserialize)]
 pub struct AgentGraphNode {
     pub id: String,
@@ -34,7 +38,7 @@ pub struct AgentGraphNode {
     pub data: serde_json::Value,
 }
 
-/// 图边。branch 仅 condition 出边使用（"true"/"false"）。
+/// A graph edge. `branch` is used only on condition out-edges ("true"/"false").
 #[derive(Debug, Clone, Deserialize)]
 pub struct AgentGraphEdge {
     #[serde(default)]
@@ -53,7 +57,7 @@ pub struct AgentGraph {
     pub edges: Vec<AgentGraphEdge>,
 }
 
-/// 单节点/单次运行的 token 用量。
+/// Token usage of one node / one run.
 #[derive(Debug, Clone, Copy, Default, serde::Serialize)]
 pub struct AgentUsage {
     pub prompt: u32,
@@ -69,7 +73,7 @@ impl AgentUsage {
     }
 }
 
-/// 一步执行的轨迹记录（落 sys_ai_agent_runs.trace JSON 数组）。
+/// One executed step's trace record (into the sys_ai_agent_runs.trace JSON array).
 #[derive(Debug, serde::Serialize)]
 pub struct AgentTraceStep {
     #[serde(rename = "nodeId")]
@@ -86,7 +90,7 @@ pub struct AgentTraceStep {
     pub error: String,
 }
 
-/// 解析图 DSL（JSON → 结构）。
+/// Parses the graph DSL (JSON → structure).
 pub fn parse_agent_graph(raw: &str) -> Result<AgentGraph, String> {
     if raw.trim().is_empty() {
         return Err("graph is empty".into());
@@ -107,7 +111,7 @@ fn valid_node_id(id: &str) -> bool {
     true
 }
 
-/// Run 前的静态校验；规则清单与上游 §2.3 一致。
+/// Pre-run static validation; the rule list matches the reference §2.3.
 pub fn validate_agent_graph(g: &AgentGraph) -> Result<(), String> {
     if g.nodes.is_empty() {
         return Err("graph has no nodes".into());
@@ -215,7 +219,7 @@ pub fn validate_agent_graph(g: &AgentGraph) -> Result<(), String> {
         }
     }
 
-    // 可达性：从 start 出发沿全部边走，所有节点必须可达。
+    // Reachability: walk all edges from start; every node must be reachable.
     let start = by_id.values().find(|n| n.node_type == "start").unwrap();
     let mut reachable = std::collections::HashSet::new();
     fn visit(
@@ -246,7 +250,7 @@ pub fn validate_agent_graph(g: &AgentGraph) -> Result<(), String> {
     Ok(())
 }
 
-/// data.map 的字符串取值。
+/// The data.map string getter.
 fn data_string(data: &serde_json::Value, key: &str) -> String {
     data.get(key)
         .and_then(|v| v.as_str())
@@ -254,7 +258,7 @@ fn data_string(data: &serde_json::Value, key: &str) -> String {
         .to_string()
 }
 
-/// data.map 的 u32 取值（JSON 数字或数字字符串）。
+/// The data.map u32 getter (a JSON number or numeric string).
 #[cfg(test)]
 pub fn data_u32(data: &serde_json::Value, key: &str) -> u32 {
     match data.get(key) {
@@ -264,8 +268,7 @@ pub fn data_u32(data: &serde_json::Value, key: &str) -> u32 {
     }
 }
 
-/// data.map 的 u64 取值（JSON 数字或数字字符串）——节点里的实体 ID
-/// （providerId/baseId）随契约批量扩宽走 int64。
+/// The data.map u64 getter (a JSON number or numeric string) — entity ids
 pub fn data_i64(data: &serde_json::Value, key: &str, def: i64) -> i64 {
     match data.get(key) {
         Some(serde_json::Value::Number(n)) => n.as_i64().filter(|v| *v > 0).unwrap_or(def),
@@ -273,14 +276,13 @@ pub fn data_i64(data: &serde_json::Value, key: &str, def: i64) -> i64 {
     }
 }
 
-/// 上游 LLM 节点 temperature 覆盖的取值器；工具循环以单轮直调等价落地后
-/// 该旋钮未接（llm.rs 的补全面无 temperature 参数），随多轮工具里程碑启用。
+/// The upstream LLM-node temperature getter; the tool loop landed as an
 #[allow(dead_code)]
 fn data_f64(data: &serde_json::Value, key: &str) -> Option<f64> {
     data.get(key).and_then(|v| v.as_f64())
 }
 
-/// data.map 的对象数组取值（inputVars 用）。
+/// The data.map object-array getter (used by inputVars).
 fn data_objects(data: &serde_json::Value, key: &str) -> Vec<serde_json::Value> {
     data.get(key)
         .and_then(|v| v.as_array())
@@ -288,8 +290,8 @@ fn data_objects(data: &serde_json::Value, key: &str) -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
-/// 单趟替换 `{{node.var}}`（每个值只被消费一次；未知占位符报错——拼错的名字
-/// 悄悄变空串，用户只会看到"模型没收到资料"，排障方向整个是反的）。
+/// Single-pass `{{node.var}}` substitution (each value consumed once;
+/// unknown placeholders error — a misspelled name silently becoming an
 fn render_agent_template(
     tpl: &str,
     vars: &BTreeMap<String, BTreeMap<String, String>>,
@@ -333,10 +335,11 @@ fn render_agent_template(
     Ok(out)
 }
 
-/// 受限条件求值器（上游 expr-lang 的常用子集）：
-///   - 比较式 `A op B`（== != > < >= <=；操作数为带引号字符串、数字或 `node.var` 引用）；
-///   - `contains(A, B)`（字符串包含）与 `len(A) op N`（命名空间值长度比较）。
-///   - 超出语法的表达式报错（而非默认 false）——静默 false 会把分支走向变成玄学。
+/// The restricted condition evaluator (the reference expr-lang's common
+/// subset):
+///   - comparisons `A op B` (== != > < >= <=; operands are quoted strings,
+///     numbers, or `node.var` references);
+///   - `contains(A, B)` (string containment) and `len(A) op N` (namespace
 fn eval_agent_condition(
     expression: &str,
     vars: &BTreeMap<String, BTreeMap<String, String>>,
@@ -447,7 +450,7 @@ fn find_top_level(text: &str, op: &str) -> Option<usize> {
             b'(' => depth += 1,
             b')' => depth -= 1,
             b'"' | b'\'' => {
-                // 跳过字符串字面量
+                // Skip string literals
                 let quote = bytes[i];
                 i += 1;
                 while i < bytes.len() && bytes[i] != quote {
@@ -489,14 +492,14 @@ fn apply_compare(a: f64, op: &str, b: f64) -> bool {
     }
 }
 
-/// 检索节点外呼：节点定义 + 渲染后的查询 →（拼好的上下文, 命中条数）。
+/// Knowledge-node outbound: node definition + rendered query → (assembled context, hit count).
 pub type SearchKnowledgeFn<'a> =
     Box<dyn Fn(&AgentGraphNode, &str) -> Result<(String, usize), String> + Send + 'a>;
-/// LLM 节点外呼：节点定义 + system/user 提示 →（答案, 用量）。
+/// LLM-node outbound: node definition + system/user prompts → (answer, usage).
 pub type RunLlmFn<'a> =
     Box<dyn Fn(&AgentGraphNode, &str, &str) -> Result<(String, AgentUsage), String> + Send + 'a>;
 
-/// script 节点外呼：节点定义 + 全图上下文 → 脚本产出（键值字符串命名空间）。
+/// Script-node outbound: node definition + the whole-graph context → the script's tables (key-value string namespaces).
 pub type RunScriptFn<'a> = Box<
     dyn Fn(
             &AgentGraphNode,
@@ -506,19 +509,19 @@ pub type RunScriptFn<'a> = Box<
         + 'a,
 >;
 
-/// 引擎的外呼依赖（服务装配真实现；测试注入桩）。
+/// The engine's outbound dependencies (the service assembles real ones; tests inject stubs).
 pub struct Deps<'a> {
-    /// 执行知识检索节点，返回拼好的上下文与命中条数。
+    /// Runs a knowledge-retrieval node; answers the assembled context and hit count.
     pub search_knowledge: SearchKnowledgeFn<'a>,
-    /// 执行 LLM 节点，返回最终答案与用量。
+    /// Runs an LLM node; answers the final answer and usage.
     pub run_llm: RunLlmFn<'a>,
-    /// 执行 script 节点：一次性隔离沙箱跑完返回产出。nil（None）＝script
-    /// 节点不可用并在执行处报错（上游 scriptRuntime 未装配同语义）。
+    /// Runs a script node: a one-shot isolated sandbox runs to completion
+    /// and answers the tables. `None` = the script node is unavailable and
     pub run_script: Option<RunScriptFn<'a>>,
 }
 
-/// 从 start 走图到 end，返回产出、轨迹与累计用量；任一节点执行失败即返回
-/// 错误（trace 保留到失败步为止，由调用方落 FAILED 运行行）。
+/// Walks the graph from start to end, answering the output, the trace and
+/// the accumulated usage; any node failure returns the error (the trace
 #[derive(Debug)]
 pub struct Execution {
     pub output: String,
@@ -544,7 +547,7 @@ pub fn execute_agent_graph(
         .values()
         .find(|n| n.node_type == "start")
         .ok_or("graph has no start node")?;
-    // 命名空间：节点 id → 变量集。start 的输入变量按声明必填校验。
+    // Namespaces: node id → variable set. start's input variables are validated as declared-required.
     let mut vars: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     for raw in data_objects(&start.data, "inputVars") {
         let name = raw.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -570,7 +573,7 @@ pub fn execute_agent_graph(
         let node = current;
         let mut step_usage = AgentUsage::default();
         let summary: String;
-        let branch_taken; // condition 节点的分支判定，选边用
+        let branch_taken; // the condition node's branch verdict, used to pick an edge
 
         match node.node_type.as_str() {
             "start" => {
@@ -637,8 +640,7 @@ pub fn execute_agent_graph(
                 branch_taken = "";
             }
             "script" => {
-                // source 是代码、不是模板——代码里的 {{...}} 是脚本自身语法，
-                // 绝不能过 render_agent_template（与 http 节点"字段值过模板"的关键差异）。
+                // source is code, not a template — `{{...}}` inside the code is
                 let Some(run_script) = &deps.run_script else {
                     return Err(step_error(
                         node,
@@ -703,7 +705,7 @@ pub fn execute_agent_graph(
             error: String::new(),
         });
 
-        // 选下一条边：condition 按 true/false 分支取，其余取唯一出边。
+        // Pick the next edge: condition branches by true/false, everything else takes the single out-edge.
         let edges = out.get(node.id.as_str()).map(Vec::as_slice).unwrap_or(&[]);
         let next = edges
             .iter()
@@ -724,28 +726,25 @@ fn truncate_runes(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
-// —— http 节点（docs/ai_agent_orchestration.md §2.1 节点集扩展，M2）——
-// 渲染 URL/headers/body → SSRF 校验（与 RenderPdf 同款私网/回环/元数据防线，
-// 判定面在 [`super::net_guard`]）→ 出站请求 → status/body/contentType 写入
-// 节点上下文。data 键：url(必填,模板)、method(默认 GET，白名单
-// GET/POST/PUT/DELETE/PATCH/HEAD)、headers(map 或 [{key,value}] 双形态，键值
-// 均可模板)、body(模板，POST/PUT/PATCH 有意义)、timeoutSeconds(默认 15，钳
-// [1,60])。
+// —— the http node (docs/ai_agent_orchestration.md §2.1 node-set extension, M2) ——
+// Render URL/headers/body → SSRF validation (the same private-network/
+// loopback/metadata defense as RenderPdf, adjudicated in
+// [`super::net_guard`]) → the outbound request → status/body/contentType
+// written into the node context. data keys: url (required, templated),
+// method (default GET, whitelisted to GET/POST/PUT/DELETE/PATCH/HEAD),
 
-/// 响应体读取上限（防巨型响应撑爆内存与上下文）。
+/// The response-body read ceiling (a giant response must not blow memory or the context).
 const AGENT_HTTP_MAX_BODY: usize = 64 << 10;
 
-/// 写入节点上下文的响应体上限——上下文会进 LLM 提示词模板，超大 body 对
-/// 下游模型是负担；超限截断并标注。
+/// The response-body ceiling written into the node context — the context
 const AGENT_HTTP_MAX_CONTEXT_BODY: usize = 8 << 10;
 
-/// 出站方法白名单：编排图的 HTTP 节点是"取数/回调"语义，不放行
-/// CONNECT/TRACE/OPTIONS 等不用于此语义的方法。
+/// The outbound method whitelist: an orchestration http node means
 fn agent_http_allowed_method(m: &str) -> bool {
     matches!(m, "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD")
 }
 
-/// Run 前静态校验（模板在执行期才渲染，这里只校验字面结构）。
+/// Pre-run static validation (templates render at execution time; only the literal structure is checked here).
 fn validate_agent_http_node(n: &AgentGraphNode) -> Result<(), String> {
     if data_string(&n.data, "url").trim().is_empty() {
         return Err(format!("http node {:?} missing url", n.id));
@@ -787,9 +786,8 @@ fn agent_http_timeout(n: &AgentGraphNode) -> Result<u64, String> {
     Ok(secs)
 }
 
-/// 渲染 → 校验 → 出站 → (status, body, contentType)。SSRF 防线与 RenderPdf
-/// 同源；重定向跟随由 HTTP 客户端默认行为承接（与上游 net/http 一致，重定向
-/// 后不复核——同一权衡）。
+/// Render → validate → outbound → (status, body, contentType). The SSRF
+/// line shares RenderPdf's source; redirect following rides the HTTP
 async fn run_agent_http_node(
     node: &AgentGraphNode,
     vars: &BTreeMap<String, BTreeMap<String, String>>,
@@ -820,8 +818,7 @@ async fn run_agent_http_node(
             .header("Content-Type", "application/json")
             .body(payload.clone());
     }
-    // headers：键值都可模板；画布存 [{key,value}] 数组，DSL 手写可能是
-    // map——两种形态都收。非法头名/头值 fail-closed 报错。
+    // headers: both keys and values are templated; the canvas stores a
     let header_err = |k: &str, e: String| format!("http node {:?}: header {k:?}: {e}", node.id);
     match node.data.get("headers") {
         Some(serde_json::Value::Object(map)) => {
@@ -869,7 +866,7 @@ async fn run_agent_http_node(
         .unwrap_or_default()
         .to_string();
 
-    // 有界读取：读到上限 +1 即停（防巨型响应撑爆内存），截断标注。
+    // Bounded read: stop at limit+1 (a giant response must not blow memory); truncate with a marker.
     let mut raw: Vec<u8> = Vec::new();
     let mut over = false;
     let mut resp = resp;
@@ -891,7 +888,7 @@ async fn run_agent_http_node(
         body.push_str("…(truncated at 64KB)");
     }
     if body.len() > AGENT_HTTP_MAX_CONTEXT_BODY {
-        // 上下文截断按字符边界回退，不劈开多字节字符
+        // Context truncation backs off to a character boundary — no splitting multi-byte characters
         let mut cut = AGENT_HTTP_MAX_CONTEXT_BODY;
         while cut > 0 && !body.is_char_boundary(cut) {
             cut -= 1;
@@ -902,7 +899,7 @@ async fn run_agent_http_node(
     Ok((status, body, content_type))
 }
 
-/// headers 的 map 形态里值可能是任意 JSON 标量——字符串化后交给模板渲染。
+/// In the headers map form a value may be any JSON scalar — stringified before template rendering.
 fn value_to_string(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => s.clone(),
@@ -928,16 +925,16 @@ mod tests {
 
     #[test]
     fn validation_enforces_shape_rules() {
-        // 正常最小图
+        // The normal minimal graph
         let g = graph(&[("n1", "start"), ("n2", "end")], &[("n1", "n2", "")]);
         assert!(validate_agent_graph(&g).is_ok());
-        // start 缺失
+        // start missing
         let g = graph(&[("n2", "end")], &[]);
         assert!(validate_agent_graph(&g).unwrap_err().contains("start"));
-        // end 缺失
+        // end missing
         let g = graph(&[("n1", "start")], &[]);
         assert!(validate_agent_graph(&g).unwrap_err().contains("end node"));
-        // condition 出边必须带 branch
+        // condition out-edges must carry a branch
         let g = graph(
             &[
                 ("n1", "start"),
@@ -948,10 +945,10 @@ mod tests {
             &[("n1", "n2", ""), ("n2", "n3", ""), ("n2", "n4", "")],
         );
         assert!(validate_agent_graph(&g).unwrap_err().contains("branch"));
-        // id 非法（数字开头）
+        // illegal id (starts with a digit)
         let g = graph(&[("1n", "start"), ("n2", "end")], &[("1n", "n2", "")]);
         assert!(validate_agent_graph(&g).unwrap_err().contains("invalid"));
-        // 不可达节点
+        // unreachable node
         let g = graph(
             &[("n1", "start"), ("n2", "end"), ("n3", "end")],
             &[("n1", "n2", "")],
@@ -972,7 +969,7 @@ mod tests {
             render_agent_template("结果：{{n1.output}}", &vars).unwrap(),
             "结果：答案"
         );
-        // 未知节点 / 缺点号 / 未知变量
+        // unknown node / missing dot / unknown variable
         assert!(render_agent_template("{{nx.output}}", &vars).is_err());
         assert!(render_agent_template("{{n1output}}", &vars).is_err());
         assert!(render_agent_template("{{n1.other}}", &vars).is_err());
@@ -994,7 +991,7 @@ mod tests {
         assert!(eval_agent_condition("contains(n1.output, \"通\")", &vars).unwrap());
         assert!(eval_agent_condition("len(n1.output) >= 1", &vars).unwrap());
         assert!(!eval_agent_condition("n1.hits > 5", &vars).unwrap());
-        // 超出子集：函数调用/算术
+        // Beyond the subset: function calls / arithmetic
         assert!(eval_agent_condition("n1.output + n1.hits > 1", &vars).is_err());
         assert!(eval_agent_condition("upper(n1.output) == \"X\"", &vars).is_err());
     }
@@ -1035,7 +1032,7 @@ mod tests {
         assert_eq!(exec.usage.total, 15);
         assert_eq!(exec.trace.len(), 3);
         assert_eq!(exec.trace[2].summary, "done");
-        // 缺必填输入变量
+        // A required input variable missing
         assert!(execute_agent_graph(&g, &BTreeMap::new(), &deps)
             .unwrap_err()
             .contains("missing required input variable"));
@@ -1043,7 +1040,7 @@ mod tests {
 
     #[test]
     fn engine_takes_condition_branches_by_expression() {
-        // 图：start → llm → condition(true→end-ok / false→end-bad)
+        // Graph: start → llm → condition(true→end-ok / false→end-bad)
         let mk = |expression: &str| {
             serde_json::from_value(serde_json::json!({
                 "nodes": [
@@ -1067,12 +1064,12 @@ mod tests {
             run_script: None,
             run_llm: Box::new(|_, _, _| Ok(("通过".into(), AgentUsage::default()))),
         };
-        // llm 输出"通过" → n1.output == "通过" 为真 → ok 支
+        // The llm output hits → n1.output == the hit text is true → the ok branch
         let g = mk("m.output == \"通过\"");
         validate_agent_graph(&g).unwrap();
         let exec = execute_agent_graph(&g, &BTreeMap::new(), &deps).unwrap();
         assert_eq!(exec.output, "pass");
-        // 假分支：条件不成立 → bad 支
+        // The false branch: the condition fails → the bad branch
         let g = mk("m.output == \"拒绝\"");
         let exec = execute_agent_graph(&g, &BTreeMap::new(), &deps).unwrap();
         assert_eq!(exec.output, "fail");
@@ -1096,8 +1093,7 @@ mod tests {
         let deps = Deps {
             run_script: None,
             search_knowledge: Box::new(|node, query| {
-                // data_u32 的字符串分支（"7"）与模板渲染（{{s.q}}→input 注入）
-                // 在 good 图验证；baseId 缺失按真实现报错（bad 图走此分支）。
+                // data_u32's string branch ("7") and template rendering
                 let base_id = super::data_u32(&node.data, "baseId");
                 if base_id == 0 {
                     return Err("knowledge node has no baseId configured".into());
@@ -1111,7 +1107,7 @@ mod tests {
         let input = BTreeMap::from([("q".to_string(), "登录异常".to_string())]);
         let exec = execute_agent_graph(&g, &input, &deps).unwrap();
         assert_eq!(exec.output, "2/片段A\n\n片段B");
-        // baseId 缺失 → knowledge 节点报错
+        // baseId missing → the knowledge node errors
         let bad = serde_json::from_value(serde_json::json!({
             "nodes": [
                 {"id": "s", "type": "start", "data": {}},
@@ -1147,7 +1143,7 @@ mod tests {
         assert_eq!(data_u32(&serde_json::json!({"k": 0}), "k"), 0);
         assert_eq!(data_u32(&serde_json::json!({}), "k"), 0);
         assert_eq!(data_i64(&serde_json::json!({"k": 5}), "k", 4), 5);
-        // 非正数走默认值（上游语义：>0 才采纳）
+        // Non-positive falls to the default (the reference: only >0 adopts)
         assert_eq!(data_i64(&serde_json::json!({"k": 0}), "k", 4), 4);
     }
 
@@ -1158,23 +1154,23 @@ mod tests {
             node_type: "http".into(),
             data,
         };
-        // 缺 url 拒绝
+        // Missing url rejected
         let err =
             validate_agent_http_node(&node(serde_json::json!({"method": "GET"}))).unwrap_err();
         assert!(err.contains("missing url"), "{err}");
-        // 方法白名单外拒绝
+        // Off the method whitelist rejected
         let err = validate_agent_http_node(&node(serde_json::json!({
             "url": "https://example.com", "method": "CONNECT"
         })))
         .unwrap_err();
         assert!(err.contains("disallowed method"), "{err}");
-        // method 小写归一化放行；缺省 method/timeout 合法
+        // Lowercase method normalizes through; default method/timeout legal
         validate_agent_http_node(&node(serde_json::json!({
             "url": "https://example.com", "method": "post"
         })))
         .unwrap();
         validate_agent_http_node(&node(serde_json::json!({"url": "https://example.com"}))).unwrap();
-        // timeout 越界 / 非数值拒绝
+        // Out-of-range / non-numeric timeout rejected
         for bad in ["120", "0", "abc"] {
             let err = validate_agent_http_node(&node(serde_json::json!({
                 "url": "https://example.com", "timeoutSeconds": bad
@@ -1182,7 +1178,7 @@ mod tests {
             .unwrap_err();
             assert!(err.contains("timeoutSeconds"), "{err}");
         }
-        // 数字形态的 timeoutSeconds（画布可能存数值而非字符串）
+        // Numeric timeoutSeconds (the canvas may store a number, not a string)
         validate_agent_http_node(&node(serde_json::json!({
             "url": "https://example.com", "timeoutSeconds": 30
         })))
@@ -1191,7 +1187,7 @@ mod tests {
 
     #[test]
     fn http_node_registered_in_graph_validation() {
-        // http 节点进入合法类型集：含 http 节点的图能过静态校验
+        // The http node joins the legal type set: a graph containing it passes static validation
         let g = AgentGraph {
             nodes: vec![
                 AgentGraphNode {
@@ -1230,7 +1226,7 @@ mod tests {
 
     #[test]
     fn http_node_context_truncation_is_char_safe() {
-        // 8KB 上下文截断：多字节字符不劈开（截点回退到字符边界）
+        // 8KB context truncation: multi-byte characters not split (the cut backs off to a boundary)
         let body = "汉".repeat(5000); // 15000 bytes > 8KB
         let mut cut = AGENT_HTTP_MAX_CONTEXT_BODY;
         while cut > 0 && !body.is_char_boundary(cut) {
@@ -1240,25 +1236,22 @@ mod tests {
     }
 }
 
-// —— script 节点（docs/ai_agent_orchestration.md §2.1 节点集扩展）——
-// 把全图上下文交给一次性隔离沙箱（脚本引擎，与脚本系统试运行同款依赖面）
-// 执行，脚本返回的表合并写回节点上下文。
+// —— the script node (docs/ai_agent_orchestration.md §2.1 node-set extension) ——
+// Hands the whole-graph context to a one-shot isolated sandbox (the script
+// engine, the same dependency face as the script system's TestRun); the
+// tables the script returns merge back into the node context.
 //
-// data 键：language("lua"|"javascript")、source(脚本源码)。
-// source 是代码、不是模板——代码里的 {{...}} 是脚本自身语法，
-// 绝不能过 render_agent_template（与 http 节点"字段值过模板"的关键差异）。
-// 超时沿用脚本引擎 VM 缺省 5s，节点不带 timeout 字段（TestRun 形态定死）。
+// data keys: language ("lua"|"javascript"), source (the script text).
 
-/// 脚本源码上限：script 节点语义是"小段数据加工"，不是承载完整应用的载体；
-/// 超限请在脚本系统建正式脚本（平台管理员面）。
+/// The script-source ceiling: a script node means "a small data-munging
 const AGENT_SCRIPT_MAX_SOURCE: usize = 32 << 10;
 
-/// 语言白名单：与脚本系统的两种引擎对齐。
+/// The language whitelist: aligned with the script system's two engines.
 fn agent_script_allowed_language(lang: &str) -> bool {
     matches!(lang, "lua" | "javascript")
 }
 
-/// Run 前静态校验（source 是代码，只校验字面结构）。
+/// Pre-run static validation (source is code; only the literal structure is checked).
 fn validate_agent_script_node(n: &AgentGraphNode) -> Result<(), String> {
     let lang = data_string(&n.data, "language").trim().to_ascii_lowercase();
     if !agent_script_allowed_language(&lang) {
@@ -1291,23 +1284,23 @@ mod script_node_tests {
             node_type: "script".into(),
             data,
         };
-        // 语言白名单外拒绝
+        // Off the language whitelist rejected
         let err = validate_agent_script_node(&node(serde_json::json!({
             "language": "python", "source": "print(1)"
         })))
         .unwrap_err();
         assert!(err.contains("unsupported language"), "{err}");
-        // 空 source 拒绝
+        // Empty source rejected
         let err =
             validate_agent_script_node(&node(serde_json::json!({"language": "lua"}))).unwrap_err();
         assert!(err.contains("empty source"), "{err}");
-        // 超 32KB 拒绝
+        // Over 32KB rejected
         let err = validate_agent_script_node(&node(serde_json::json!({
             "language": "lua", "source": "x".repeat(33 << 10)
         })))
         .unwrap_err();
         assert!(err.contains("exceeds"), "{err}");
-        // 大小写归一放行 + 缺 language 视为空 → 拒
+        // Case-normalized pass + missing language counts as empty → reject
         validate_agent_script_node(&node(serde_json::json!({
             "language": "LUA", "source": "return {a=1}"
         })))
@@ -1317,7 +1310,7 @@ mod script_node_tests {
 
     #[test]
     fn script_node_registered_in_graph_validation() {
-        // 含 script 节点的图能过静态校验
+        // A graph containing a script node passes static validation
         let g = AgentGraph {
             nodes: vec![
                 AgentGraphNode {
@@ -1356,9 +1349,7 @@ mod script_node_tests {
 
     #[test]
     fn script_node_unwired_runtime_errors_clearly() {
-        // run_script 未装配（None）：执行到 script 节点报"runtime not wired"
-        // 而不是静默跳过——图里摆了 script 节点却静默不执行，
-        // 用户只会看到"输出是空的"（上游 nil-runtime 同语义）。
+        // run_script not wired (None): executing a script node errors with
         let g = AgentGraph {
             nodes: vec![
                 AgentGraphNode {

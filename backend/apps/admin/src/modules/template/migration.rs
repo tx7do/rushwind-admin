@@ -1,4 +1,4 @@
-//! The module's own migration chain 鈥?independent of the admin
+//! The module's own migration chain — independent of the admin
 //! service's chain, so the two evolve without touching each other's
 //! history. Same facility as the admin schema bootstrap
 //! (`rushwind-storage-seaorm-migration`): the table DDL derives from
@@ -15,8 +15,8 @@ impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         // The chain starter: the module's tables. Later columns land as
         // follow-up vintages (the admin chain's hand-written column
-        // migrations 鈥?`impl MigrationName + MigrationTrait` with
-        // `execute_unprepared` DDL 鈥?are the shape to copy), never by
+        // migrations — `impl MigrationName + MigrationTrait` with
+        // `execute_unprepared` DDL — are the shape to copy), never by
         // editing this one.
         let init = EntityTables::new(
             "m20251110_000001_module_template_init",
@@ -27,10 +27,11 @@ impl MigratorTrait for Migrator {
         vec![Box::new(init)]
     }
 
-    // 独立追踪表：默认的 `seaql_migrations` 是 admin 主链的账本——两条链
-    // 共用一张表时，各自的"已应用集合"互为对方的缺失项，模板链在 admin
-    // 已迁移过的库上启动即报"applied but its file is missing"。按本文件
-    // 头部声明的链独立性，每个 fork 模块的迁移链记自己的账本。
+    // Its own tracking table: the default `seaql_migrations` is the admin
+    // main chain's ledger — two chains sharing one table make each chain's
+    // "applied set" the other's missing entries, and the template chain on a
+    // database already migrated by admin boots into "applied but its file is
+    // missing". Per the chain-independence declared in this file's header,
     fn migration_table_name() -> sea_orm::sea_query::DynIden {
         use sea_orm::sea_query::IntoIden;
         sea_orm::sea_query::Alias::new("seaql_migrations_module_template").into_iden()
@@ -48,15 +49,15 @@ pub async fn run(db: &sea_orm::DatabaseConnection) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// 模块链必须记自己的账本：默认的 `seaql_migrations` 是 admin 主链的
-    /// 追踪表，两条链共表时各自的已应用集合互为对方的缺失项——模板链在
-    /// admin 已迁移过的库上启动即报 "applied but its file is missing"
-    ///（真启动事故的回归钉）。
+    /// The module chain must keep its own ledger: the default
+    /// `seaql_migrations` is the admin main chain's tracking table; two
+    /// chains sharing one table make each chain's applied set the other's
+    /// missing entries — the template chain on an admin-migrated database
     #[test]
     fn module_chain_keeps_its_own_ledger_table() {
         let ledger = <Migrator as MigratorTrait>::migration_table_name().to_string();
         assert_eq!(ledger, "seaql_migrations_module_template");
-        // 链内迁移名一律带模块命名空间，与 admin 链的版本号零交集。
+        // In-chain migration names always carry the module namespace — zero intersection with the admin chain's version numbers.
         for m in Migrator::migrations() {
             assert!(
                 m.name().starts_with("m20251110_000001_module_template"),

@@ -112,10 +112,12 @@ impl crate::proto::gen::services::InternalMessageCategoryServiceHandlers
             .ok_or_else(|| not_found("message category"))?;
         let mut a: crate::admin::data::internal_message_categories::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-            // 存量 if-let-Some 全量提交语义不变）。name 是 NOT NULL 列走
-            // req 形态（None 永不写、无可清语义）；掩码选中 + 载荷 None =
-            // 显式清可空列；code 是发送/引用锚，更新面不开放（存量如此）。
+            // Field writes go through the update_mask whitelist gate (field-level
+            // update semantics; no mask = the legacy if-let-Some full-commit).
+            // name is a NOT NULL column on the req form (None never writes, no
+            // clear semantics); selected + None payload = explicit clear of the
+            // nullable columns; code is the send/reference anchor and the
+            // update face never opens it (legacy behavior).
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(req mask, a, name, data.name, |v: &String| v.clone());
             crate::set_masked!(opt mask, a, icon_url, data.icon_url, |v: &String| Some(
@@ -192,8 +194,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 即便带了 icon_url/sort_order 也不许动——部分提交不再误写未选中列。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying icon_url/sort_order must not
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -229,8 +231,8 @@ mod tests {
         assert_eq!(fresh.sort_order, Some(7), "unmasked sort_order untouched");
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -240,7 +242,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, 1, "分类").await;
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update(
             ctx(1, 9),
             crate::proto::internal_message::service::v1::UpdateInternalMessageCategoryRequest {
@@ -262,7 +264,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             ctx(1, 9),
             update_req(row.id, InternalMessageCategory::default(), &["icon_url"]),

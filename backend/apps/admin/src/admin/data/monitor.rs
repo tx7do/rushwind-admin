@@ -11,20 +11,20 @@ pub mod sys_monitor_alert_rules {
         pub name: String,
         /// enum(GO_GOROUTINES,GO_MEM_ALLOC_MB,DB_OPEN_CONNECTIONS,DB_PING_FAIL,REDIS_DB_SIZE).
         pub metric: Option<String>,
-        /// enum(GE,LE)；DB_PING_FAIL 忽略 op/threshold（布尔指标）。
+        /// enum(GE,LE); DB_PING_FAIL ignores op/threshold (a boolean metric).
         pub op: Option<String>,
         pub threshold: Option<f64>,
-        /// 重复告警冷却（分钟），默认 30。
+        /// Repeat-alert cooldown (minutes), default 30.
         #[sea_orm(default_value = 30)]
         pub cooldown_minutes: Option<u32>,
-        /// enum(EMAIL,SMS,WEBHOOK,INTERNAL) — 显式点对点，不经路由表。
+        /// enum(EMAIL,SMS,WEBHOOK,INTERNAL) — explicit point-to-point, bypassing the route table.
         pub channel: Option<String>,
-        /// EMAIL 收件地址 / WEBHOOK 回调 URL / SMS 手机号。
+        /// EMAIL recipient / WEBHOOK callback URL / SMS phone number.
         pub target: String,
         #[sea_orm(default_value = true)]
         pub is_enabled: Option<bool>,
         pub remark: Option<String>,
-        /// —— 以下为评估器回写状态（只读面） ——
+        /// —— evaluator-written state below (the read-only face) ——
         #[sea_orm(default_value = false)]
         pub last_firing: Option<bool>,
         pub last_value: Option<f64>,

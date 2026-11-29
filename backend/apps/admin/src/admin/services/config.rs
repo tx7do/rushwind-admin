@@ -134,8 +134,9 @@ impl crate::proto::gen::services::ConfigServiceHandlers for ConfigService {
         let value_type = data.value_type.and_then(value_type_to_str);
         match existing {
             None if req.allow_missing == Some(true) => {
-                // upsert-insert 分支按契约忽略 update_mask（proto 注释同款），
-                // 全量落列——门只管存量行的载荷写面。
+                // The upsert-insert branch ignores update_mask per the contract
+                // (the proto comment says the same) and writes every column —
+                // the gate only governs the payload write face of existing rows.
                 crate::data::sys_configs::ActiveModel {
                     name: Set(data.name.unwrap_or_else(|| key.clone())),
                     key: Set(key),
@@ -153,10 +154,11 @@ impl crate::proto::gen::services::ConfigServiceHandlers for ConfigService {
             }
             Some(row) => {
                 let mut a: crate::data::sys_configs::ActiveModel = row.into();
-                // 字段写入过 update_mask 白名单门（字段级更新语义，无掩码即
-                // 存量全量提交语义）。key 是读取锚、is_built_in 是内置标记，
-                // 更新面都不开放；value_type 的 INVALID(0) 映射 None 不写列
-                // （存量跳过语义），掩码显式选中时才随 None 清列。
+                // Field writes pass the update_mask whitelist gate (field-level
+                // update semantics; no mask = the legacy full-commit). key is
+                // the read anchor and is_built_in the built-in marker — the
+                // update face opens neither; value_type's INVALID(0) maps to
+                // None and skips the column (the legacy skip semantics); a
                 crate::set_masked!(req mask, a, name, data.name, |v: &String| v.clone());
                 crate::set_masked!(opt mask, a, value, data.value, |v: &String| Some(
                     v.clone()
@@ -208,7 +210,7 @@ impl crate::proto::gen::services::ConfigServiceHandlers for ConfigService {
 mod tests {
     use super::*;
     use crate::testsupport::{ctx, test_state};
-    // handler 方法挂在 trait 上——测试模块里显式引入。
+    // The handler methods hang off the trait — imported explicitly in the test module.
     use crate::proto::gen::services::ConfigServiceHandlers as _;
 
     fn data(name: &str, key: &str, value: Option<String>) -> Config {
@@ -230,8 +232,8 @@ mod tests {
             .expect("config row")
     }
 
-    /// update_mask 白名单门：掩码只选 value 时，载荷多带的
-    /// name/value_type 不许动——按契约送部分字段不再误写。
+    /// The update_mask whitelist gate: with only value selected, a payload
+    /// carrying name/value_type must not move — a contract-partial payload
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -282,8 +284,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -302,7 +304,7 @@ mod tests {
         .unwrap();
         let row = first_row(db).await;
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdateConfigRequest {
@@ -321,7 +323,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             me,
             UpdateConfigRequest {

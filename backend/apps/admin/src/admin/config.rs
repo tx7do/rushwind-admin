@@ -30,9 +30,10 @@ pub struct Config {
     pub jwt_public_key: Option<String>,
     pub access_token_expires_secs: i64,
     pub refresh_token_expires_secs: i64,
-    /// 渐进式验证码阈值（issue #1）：同一 (client_ip, username) 登录失败
-    /// 达此次数后，后续登录要求验证码（缺失/错误即 CAPTCHA_REQUIRED /
-    /// CAPTCHA_INVALID）。默认 3，锁定阈值（5）之下。
+    /// The progressive-captcha threshold (issue #1): after this many login
+    /// failures for one (client_ip, username), later logins require a
+    /// captcha (missing/wrong answers CAPTCHA_REQUIRED / CAPTCHA_INVALID).
+    /// Default 3, below the lockout threshold (5).
     pub captcha_required_failures: i64,
     /// The authz engine selector (auth.yaml `authz.type`) — the gate's
     /// authorization-stage choice. `None` = the stage is ABSENT (no
@@ -430,10 +431,12 @@ mod tests {
     use std::env::{remove_var, set_var};
     use std::path::Path;
 
-    /// 配置目录解析：显式 override 权威（指错目录=报错，绝不静默回落到
-    /// 别的候选——运维改 A 目录却跑 B 目录是事故面）；未设时按候选链
-    /// 取第一个带 data.yaml 者，含 cargo 开发布局（exe 向上找
-    /// apps/admin/configs）。
+    /// The config-directory resolution: the explicit override is
+    /// authoritative (a wrong path errors out — never a silent fall-through
+    /// to another candidate; an operator editing directory A while the
+    /// process reads B is an incident face); unset, the first candidate
+    /// carrying data.yaml wins, including the cargo dev layout (the exe
+    /// walks up to find apps/admin/configs).
     #[test]
     fn config_dir_resolution_prefers_override_and_walks_the_dev_layout() {
         let root = std::env::temp_dir().join(format!(
@@ -506,9 +509,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// auth.yaml `authz.type` → 引擎档：缺节/`zanzibar` = 阶段缺席，
-    /// `""`/`noop`/未知拼写 = noop（参照 switch 的 default 臂），
-    /// casbin/opa 各归其档。
+    /// auth.yaml `authz.type` → the engine kind: a missing section /
+    /// `zanzibar` = the stage absent; `""`/`noop`/unknown spellings = noop
+    /// (the reference switch's default arm); casbin/opa map to their own
+    /// kinds.
     #[test]
     fn authz_section_maps_to_engine_kinds() {
         // The full auth.yaml document shape (`authn:` sibling included),

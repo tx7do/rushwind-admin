@@ -14,11 +14,11 @@ use crate::admin::data;
 
 pub struct Migrator;
 
-/// 九个实体派生迁移（表清单 = 实体目录），按依赖序参数化 backend。
-/// `Migrator` 把它们与手写 DDL 迁移按原序穿插跑在 Postgres 上；sqlite
-/// 测试面单独跑这份清单——实体表本就携带当前全量列，init 之后的裸
-/// SQL 列/索引迁移（postgres 专属 DDL：`ADD COLUMN IF NOT EXISTS` /
-/// `ALTER TYPE` / pgvector）在测试面没有对应物也不需要。
+/// Nine entity-derived migrations (table list = the entity catalog),
+/// backend-parameterized in dependency order. `Migrator` interleaves them
+/// with the handwritten DDL migrations on Postgres in the original order;
+/// the sqlite test face runs this list alone — entity tables already carry
+/// the full current columns, and the init-following bare-SQL column/index
 struct EntityMigrations {
     init: EntityTablesMigration,
     notification: EntityTablesMigration,
@@ -117,8 +117,8 @@ impl EntityMigrations {
         let ai_agent_revisions = EntityTables::new("m20251105_000015_ai_agent_revisions", backend)
             .table::<data::sys_ai_agent_revisions::Entity>()
             .build();
-        // 用户-组织/岗位关联表：实体晚于 init 落库（存量环境按新迁移补建，
-        // fresh 库依序全跑）。
+        // User-org/position relation tables: the entities landed after init
+        // (existing environments rebuild via the new migration; fresh runs all).
         let user_relations = EntityTables::new("m20261126_000001_user_relations", backend)
             .table::<data::sys_user_org_units::Entity>()
             .table::<data::sys_user_positions::Entity>()
@@ -137,8 +137,8 @@ impl EntityMigrations {
         }
     }
 
-    /// 清单扁平化（迁移序）。消费方是两个 sqlite 测试面（单元测试的
-    /// 受限形态与集成测试的 pub 形态）——prod 的 Migrator 直接按字段取用。
+    /// The list flattened in migration order. Consumers are the two sqlite
+    /// test faces (the unit-test gated form and the integration pub form) —
     fn into_vec(self) -> Vec<EntityTablesMigration> {
         vec![
             self.init,
@@ -199,14 +199,14 @@ impl MigratorTrait for Migrator {
     }
 }
 
-/// sqlite 测试面：只跑实体派生清单（表列 = 当前实体全量），走
-/// sea-orm-migration 同一套追踪表 + up/幂等机制。
+/// The sqlite test face: runs the entity-derived list only (columns = the
+/// current entity set) through sea-orm-migration's same tracked
 #[cfg(test)]
 pub(crate) struct SqliteTestMigrator;
 
-/// 同一清单的集成测试可达形态：`#[cfg(test)]` 项对 tests/ 下的集成
-/// 测试不可见（那只随 lib 单元测试构建），全路由级集成测试从这个
-/// 非 cfg 门入口建库。
+/// The integration-reachable form of the same list: `#[cfg(test)]` items
+/// are invisible to tests/ integration tests (those build only with lib
+/// unit tests), so full-route integration tests build their database
 pub struct SqliteIntegrationMigrator;
 
 impl MigratorTrait for SqliteIntegrationMigrator {
@@ -219,7 +219,7 @@ impl MigratorTrait for SqliteIntegrationMigrator {
     }
 }
 
-/// 为集成测试建全量实体表（文件形 sqlite 连接即池共享同一库）。
+/// Builds the full entity schema for integration tests (a file-shaped
 pub async fn sqlite_integration_schema(db: &sea_orm::DatabaseConnection) {
     SqliteIntegrationMigrator::up(db, None)
         .await
@@ -237,8 +237,8 @@ impl MigratorTrait for SqliteTestMigrator {
     }
 }
 
-/// 上游 N/C 契约给渠道表补的 WEBHOOK 出站四列(PG 加列不带默认回填,存量行 NULL
-/// 的语义即"加列之前只有 CUSTOM 一种行为",与上游注释一致)。
+/// The WEBHOOK outbound four columns the reference N/C contract added to
+/// the channel tables (PG adds columns without backfill; legacy NULL rows
 struct ChannelWebhookColumns;
 
 impl MigrationName for ChannelWebhookColumns {
@@ -268,9 +268,9 @@ impl MigrationTrait for ChannelWebhookColumns {
     }
 }
 
-/// ce8ab49 vintage 给渠道表补的 EXT settings 整包列与 SMS 出站列、发件人
-/// 显示名列（PG 加列不带默认回填，存量行 NULL 的语义即"该面加列之前不存在"，
-/// 与 webhook 四列的先例一致）。
+/// The ce8ab49 vintage EXT settings block + SMS outbound columns and
+/// sender display-name columns added to the channel tables (PG adds
+/// columns without backfill; legacy NULL rows mean "this face did not
 struct ChannelSettingsSmsColumns;
 
 impl MigrationName for ChannelSettingsSmsColumns {
@@ -306,8 +306,8 @@ impl MigrationTrait for ChannelSettingsSmsColumns {
 }
 
 /// Applies pending migrations. Called before seeding on startup.
-/// 逐步应用（每次一个迁移）：失败时日志带出"上一个成功的迁移名"，不然
-/// PG 只报一句事务内行号的 Query Error，定位不到是哪个迁移的哪条 DDL。
+/// Applies one migration per step: on failure the log carries the last
+/// successful migration name — otherwise PG reports only an in-transaction
 pub async fn run(db: &sea_orm::DatabaseConnection) -> Result<(), String> {
     let total = <Migrator as MigratorTrait>::migrations().len() as u32;
     let mut last_applied = String::from("<start>");
@@ -343,7 +343,7 @@ pub async fn run(db: &sea_orm::DatabaseConnection) -> Result<(), String> {
     Ok(())
 }
 
-/// ce8ab49 vintage 的角色权限继承给 sys_roles 补的父角色列（NULL = 根角色）。
+/// The parent-role column ce8ab49's role-inheritance wave added to
 struct RoleParentColumn;
 
 impl MigrationName for RoleParentColumn {
@@ -370,8 +370,8 @@ impl MigrationTrait for RoleParentColumn {
     }
 }
 
-/// 按角色设定默认首页（issue #12）给 sys_roles 补的路由列（NULL = 系统
-/// 默认首页；多角色用户由 /me 链按 sort_order 取第一个非空者）。
+/// The home-route column the per-role default landing wave (issue #12)
+/// added to sys_roles (NULL = the system default landing; multi-role users
 struct RoleHomePathColumn;
 
 impl MigrationName for RoleHomePathColumn {
@@ -398,8 +398,8 @@ impl MigrationTrait for RoleHomePathColumn {
     }
 }
 
-/// ce8ab49 vintage 给 sys_users 补的偏好语言列（事务性邮件按此渲染，
-/// 空 = 按请求 Accept-Language）。
+/// The preferred-language column ce8ab49 added to sys_users (transactional
+/// email renders by it; empty = follow the request's Accept-Language).
 struct UserLocaleColumn;
 
 impl MigrationName for UserLocaleColumn {
@@ -426,12 +426,12 @@ impl MigrationTrait for UserLocaleColumn {
     }
 }
 
-/// RAG 向量列启动补建（幂等）：`CREATE EXTENSION IF NOT EXISTS vector` +
-/// `sys_ai_chunks.embedding vector(1536)` 定维列。扩展需要超级用户；任一步
-/// 失败**不阻断迁移链**（RAG 功能降级，其余不受影响）——与上游
-/// MigrateVectorColumn 的"失败只记日志"语义一致。历史非定维/异维度列的
-/// 整列重建（向量清空 + 重索引）超出本迁移面：embedding 模型换维时手工
-/// DROP 该列后重启即可再次补建。
+/// RAG vector column bootstrapping (idempotent): `CREATE EXTENSION IF NOT
+/// EXISTS vector` + the fixed-dimension `sys_ai_chunks.embedding
+/// vector(1536)`. The extension needs a superuser; any failure does NOT
+/// block the migration chain (RAG degrades, everything else stands) — the
+/// reference MigrateVectorColumn's log-only-failure semantics. Rebuilding
+/// a legacy non-fixed/different-dimension column in place (vectors wiped
 struct AiChunkVectorColumn;
 
 impl MigrationName for AiChunkVectorColumn {
@@ -444,10 +444,10 @@ impl MigrationName for AiChunkVectorColumn {
 impl MigrationTrait for AiChunkVectorColumn {
     async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
         let conn = manager.get_connection();
-        // 迁移跑在事务里：PG 事务内任一语句报错即 abort 整个事务且无法吞掉
-        // 继续——"CREATE EXTENSION 失败后照常补列"在这个执行模型下不成立。
-        // 因此扩展缺席（无超级用户）时整体安静跳过：RAG 降级，迁移链与
-        // 服务照常；扩展在场时两条 DDL 幂等补建。
+        // Migrations run inside a transaction: any failing statement aborts
+        // the whole PG transaction with no way to swallow and continue —
+        // "CREATE EXTENSION failed, still add the column" does not hold in
+        // this execution model. So when the extension is absent (no
         let has_vector = conn
             .query_one_raw(sea_orm::Statement::from_string(
                 manager.get_database_backend(),
@@ -472,10 +472,10 @@ impl MigrationTrait for AiChunkVectorColumn {
     }
 }
 
-/// 菜单语义搜索索引表（与上游 buildSearchIndexSQL 同构；embedding 定维
-/// 1536——混维向量会让 <=> 在查询期整体报错，定维把失败提前到写入期）。
-/// 建表依赖 vector 扩展（前一迁移）；扩展缺席时本迁移静默跳过——语义
-/// 检索面降级，SemanticSearch 以空索引回答。
+/// The menu semantic-search index table (isomorphic to the reference
+/// buildSearchIndexSQL; the embedding dimension is fixed at 1536 — mixed
+/// dimensions make `<=>` fail whole-query at read time; fixing the
+/// dimension moves the failure to write time). The table needs the vector
 struct AiSearchIndexTable;
 
 impl MigrationName for AiSearchIndexTable {
@@ -487,8 +487,8 @@ impl MigrationName for AiSearchIndexTable {
 #[async_trait::async_trait]
 impl MigrationTrait for AiSearchIndexTable {
     async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
-        // 同上：vector 类型缺席（扩展未装）时建表必报错且事务不可续——
-        // 整体跳过，语义检索面降级为空索引。
+        // Same as above: without the vector type (extension missing) the
+        // table build errors out and the transaction cannot continue — skip
         let has_vector = manager
             .get_connection()
             .query_one_raw(sea_orm::Statement::from_string(
@@ -522,13 +522,12 @@ impl MigrationTrait for AiSearchIndexTable {
     }
 }
 
-/// 语义检索索引表的时间列归一（时钟统一 UTC 轮的历史一页）：建表期
-/// DDL 曾把 created_at 声明成 TIMESTAMPTZ，而彼时全库实体列族是 naive
-/// timestamp，这张手写表被拉回 naive 对齐列族。该方向已被 2026-11-28
-/// 轮整体反转（存储列族现为 timestamptz，本表的 naive 值由
-/// `m20261128_000001_timestamptz_columns` 幂等翻回 timestamptz 并修
-/// 默认值）；迁移留史不改——fresh 库此表按建表 DDL 落 naive 后由该
-/// 迁移统一翻转。存量库按 information_schema 门控跳过，可重复执行。
+/// The semantic-search index table's time-column normalization (a page
+/// from the UTC clock-unification history): the build-time DDL declared
+/// created_at TIMESTAMPTZ while the entity column family was then naive
+/// timestamp, and this handwritten table was pulled back to naive for
+/// family alignment. That direction was reversed wholesale in the
+/// 2026-11-28 wave (the stored family is now timestamptz; this table's
 struct AiSearchIndexUtcTime;
 
 impl MigrationName for AiSearchIndexUtcTime {
@@ -570,9 +569,8 @@ impl MigrationTrait for AiSearchIndexUtcTime {
     }
 }
 
-/// 版本快照表的两条索引（上游 uidx_bi_revisions_dash_version /
-/// idx_bi_revisions_dash_created）：一张仪表盘一个版本号只留一份快照
-/// （保存/恢复去重），历史列表按仪表盘拉取、新快照在前。
+/// The version-snapshot table's two indexes (the reference
+/// uidx_bi_revisions_dash_version / idx_bi_revisions_dash_created): one
 struct BiRevisionIndexes;
 
 impl MigrationName for BiRevisionIndexes {
@@ -601,11 +599,10 @@ impl MigrationTrait for BiRevisionIndexes {
     }
 }
 
-/// 授权绑定身份迁移（上游 7eb7f9f0 同语义）：绑定键从 api_id 迁到
-/// (path, method) 端点快照。①预去重 sys_apis（同 (path,method) 保留最小
-/// id——旧唯一键 (module,path,method,scope) 下同端点可重复，新唯一索引
-/// 会被脏数据卡死建链）；②绑定表加快照列；③按 api_id→sys_apis 回填；
-/// ④sys_apis 建 (path,method) 唯一索引。全部幂等，可重复执行。
+/// The authorization-binding identity migration (upstream 7eb7f9f0
+/// semantics): the binding key moves from api_id to the (path, method)
+/// endpoint snapshot. Dedupe sys_apis first (same (path,method) keeps the
+/// smallest id — the old unique key (module,path,method,scope) allowed
 struct ApiEndpointIdentity;
 
 impl MigrationName for ApiEndpointIdentity {
@@ -619,8 +616,8 @@ impl MigrationTrait for ApiEndpointIdentity {
     async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
         let conn = manager.get_connection();
         conn.execute_unprepared(
-            // 预去重：NULL/空身份行不是任何端点，不参与去重（GROUP BY 会把
-            // NULL 归成一组，直接对全表 NOT IN 会把它们误删——上游同注释）
+            // Dedupe first: NULL/empty identity rows are not any endpoint and
+            // stay out (GROUP BY lumps NULLs together; a whole-table NOT IN
             "DELETE FROM sys_apis \
              WHERE path IS NOT NULL AND path <> '' AND method IS NOT NULL AND method <> '' \
              AND id NOT IN ( \
@@ -658,8 +655,8 @@ impl MigrationTrait for ApiEndpointIdentity {
     }
 }
 
-/// 菜单授权绑定键迁移（上游 836334e3 同语义）：menu_id → 全路径快照。
-/// 回填按父链递归 CTE 拼全路径（与派生口径一致：parent_path + path 直连）。
+/// The menu authorization-binding key migration (upstream 836334e3
+/// semantics): menu_id → full-path snapshot. Backfill assembles full
 struct PermissionMenuFullPath;
 
 impl MigrationName for PermissionMenuFullPath {
@@ -705,8 +702,8 @@ impl MigrationTrait for PermissionMenuFullPath {
     }
 }
 
-/// Agent 版本快照表的索引（上游 schema 索引同构）：历史列表按应用拉取、
-/// 新快照在前。
+/// The agent version-snapshot table's indexes (isomorphic to the
+/// reference schema indexes): history lists by app, newest first.
 struct AiAgentRevisionIndexes;
 
 impl MigrationName for AiAgentRevisionIndexes {
@@ -733,10 +730,10 @@ impl MigrationTrait for AiAgentRevisionIndexes {
     }
 }
 
-/// 权限分组自然键迁移（issue #9）：`code` 列承载同步 MERGE 的对齐锚。
-/// 存量行统一回填 'g'||id 作升级标记——同步后「未被引用的 g 码行」即旧
-/// 派生组（英文键名时代）与手工空组，收敛删除；种子组被 sys:* 权限引用，
-/// 岿然不动。NULL/空码 = 手工组（同步永不触碰）。
+/// The permission-group natural-key migration (issue #9): the `code`
+/// column carries the sync MERGE alignment anchor. Existing rows backfill
+/// 'g'||id as an upgrade marker — after a sync, "unreferenced g-code rows"
+/// are exactly the legacy derived groups (the English-key era) plus manual
 struct PermissionGroupCode;
 
 impl MigrationName for PermissionGroupCode {
@@ -764,10 +761,10 @@ impl MigrationTrait for PermissionGroupCode {
     }
 }
 
-/// b5b336d9 的 ID 全链升级：实体标识位 u32→u64，Postgres 列型 int/serial
-/// → bigint/bigserial。实体驱动的建表在新库上天然 bigint；本迁移把存量库
-/// 的同名列加宽（int→bigint 是纯加宽，值域无损；serial 的 nextval 默认值
-/// 与 int8 序列不受影响）。对已是 bigint 的列是 no-op 重校验，新库重放安全。
+/// b5b336d9's id upgrade chain: entity identity fields u32→u64, Postgres
+/// column types int/serial → bigint/bigserial. Entity-driven table builds
+/// are born bigint on fresh databases; this migration widens the same
+/// named columns on existing ones (int→bigint is a pure widening, lossless
 struct IdWidenU64;
 
 impl MigrationName for IdWidenU64 {
@@ -776,8 +773,8 @@ impl MigrationName for IdWidenU64 {
     }
 }
 
-/// (table, id-ish columns) — 从实体定义导出（与 crate::admin::data 的 u64 字段
-/// 一一对应；度量/序号列不在列）。
+/// (table, id-ish columns) — exported from the entity definitions (one-to-one
+/// with crate::admin::data's u64 fields; metric/ordinal columns excluded).
 const ID_WIDEN_TABLES: &[(&str, &[&str])] = &[
     (
         "sys_ai_providers",
@@ -1178,20 +1175,18 @@ impl MigrationTrait for IdWidenU64 {
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
-        // 加宽不回退：u64 契约是前进方向。
+        // No down-path for the widening: the u64 contract is the forward direction.
         Ok(())
     }
 }
 
-/// 存储列翻转 naive timestamp → timestamptz（2026-11-28，时钟统一 UTC
-/// 轮的存储层修订）：列类型本身携带瞬间与偏移，是程序层写错时的
-/// tz 级冗余防线——naive 列一旦写错无法还原真实时间。实体列族已整体
-/// 改 `DateTimeWithTimeZone`，本迁移把存量库仍为 naive 的列全部拉齐：
-/// `USING col AT TIME ZONE 'UTC'` 把 UTC 墙钟解释为瞬间，与既有读取
-/// 约定逐字节同瞬间，wire 面零漂移。naive 风味默认值（`NOW() AT TIME
-/// ZONE 'UTC'`）一并改 `now()`。information_schema 驱动、可重复执行：
-/// fresh 库实体表生而 timestamptz，本迁移零命中幂等通过。教义：今后
-/// 新增时间列一律 timestamptz（§4.5）。
+/// The stored-column flip naive timestamp → timestamptz (2026-11-28, the
+/// UTC clock-unification wave's storage revision): the column type itself
+/// carries the instant and its offset — the tz-level redundancy line when
+/// the app layer writes a wrong local time; a naive column cannot recover
+/// the real time once wrong. The entity column family has moved wholesale
+/// to `DateTimeWithTimeZone`; this migration aligns every still-naive
+/// column on existing databases: `USING col AT TIME ZONE 'UTC'` reads the
 struct TimestamptzColumns;
 
 impl MigrationName for TimestamptzColumns {
@@ -1226,8 +1221,8 @@ impl MigrationTrait for TimestamptzColumns {
                  USING \"{column}\" AT TIME ZONE 'UTC'"
             ))
             .await?;
-            // naive 风味默认值翻列后会话时区隐转，统一换 now()（本身
-            // 返回 timestamptz，与会话时区脱钩）。
+            // Naive-flavored defaults would follow the session timezone after
+            // the flip; unified to now() (itself timestamptz, session-free).
             if default
                 .as_deref()
                 .is_some_and(|d| d.contains("AT TIME ZONE"))
@@ -1242,7 +1237,7 @@ impl MigrationTrait for TimestamptzColumns {
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
-        // 翻转不回退：timestamptz 是前进方向（naive 侧无防线可言）。
+        // No down-path for the flip: timestamptz is the forward direction (naive has no defense line).
         Ok(())
     }
 }
@@ -1252,9 +1247,8 @@ mod tests {
     use super::*;
     use crate::testsupport::mem_db;
 
-    /// sqlite 测试面：十个实体派生迁移依序 up 成功，且 keyset 表全部在场。
-    /// 实体表本就是当前全量列的来源——这一测同时验证 35 张表在 sqlite
-    /// 类型面自洽（Unsigned→signed、Enum→text、Json→text 的框架映射）。
+    /// The sqlite test face: the ten entity-derived migrations up in order,
+    /// and every keyset table present. Entity tables are the source of the
     #[tokio::test]
     async fn sqlite_entity_migrations_up_in_order() {
         let db = mem_db().await;
@@ -1272,8 +1266,8 @@ mod tests {
             "the init migration carries the entity catalog"
         );
 
-        // 每个迁移期的代表表（清单十段各抽一；表名以实体声明为准——
-        // notification/monitor/bi-revision 段不带 sys_ 前缀）。
+        // One representative table per migration segment (one from each of
+        // the list's ten; names follow the entity declarations — the
         for table in [
             "sys_users",
             "sys_notification_rules",
@@ -1298,7 +1292,7 @@ mod tests {
         }
     }
 
-    /// 重复 up 幂等：追踪表挡住重放，不重跑也不报错。
+    /// Repeated up is idempotent: the tracking table blocks replays — no rerun, no error.
     #[tokio::test]
     async fn sqlite_entity_migrations_reup_is_noop() {
         let db = mem_db().await;

@@ -96,9 +96,9 @@ fn org_proto(r: crate::admin::data::sys_org_units::Model) -> OrgUnit {
     }
 }
 
-/// 响应名面回填（参照 enrichRelations：LeaderName/ContactUserName 按
-/// username 回填；树面沿 children 递归——PopulateTree 同语义）。查询
-/// 失败静默放行（参照 `_ = s.enrichRelations(...)` 的 best-effort）。
+/// The response-name backfill (the reference enrichRelations:
+/// LeaderName/ContactUserName by username; the tree face recurses through
+/// children — the PopulateTree semantics). A failed query passes silently
 async fn bind_user_names(state: &AppState, items: &mut [OrgUnit]) {
     let ids: std::collections::BTreeSet<i64> = items
         .iter()
@@ -136,10 +136,10 @@ pub struct OrgUnitService {
 }
 
 impl OrgUnitService {
-    /// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-    /// 存量全量提交语义）。business_scopes/permission_tags 保留引用同款
-    /// nil-branch（空列表清列、非空列表不随 update 落库），只把清列通道
-    /// 关进掩码门。
+    /// Field writes go through the update_mask whitelist gate (field-level
+    /// update semantics; no mask = the legacy full-commit).
+    /// business_scopes/permission_tags keep the reference's nil-branch (an
+    /// empty list clears the column; a non-empty list never rides an
     fn apply_fields(
         a: &mut crate::data::sys_org_units::ActiveModel,
         data: &OrgUnit,
@@ -213,8 +213,8 @@ impl OrgUnitService {
             *v
         ));
         // Absent scope/tag lists clear the columns (the reference's
-        // nil-branch; present lists never ride an update)——掩码未选中时
-        // 清列通道同样关闭。
+        // nil-branch; present lists never ride an update) — with the mask
+        // unselected, the clear channel is closed too.
         if data.business_scopes.is_empty() && mask.touches("business_scopes") {
             a.business_scopes = Set(None);
         }
@@ -350,8 +350,8 @@ impl crate::proto::gen::services::OrgUnitServiceHandlers for OrgUnitService {
         let mut a: crate::admin::data::sys_org_units::ActiveModel = row.into();
         let mut parent_present = false;
         if let Some(data) = &req.data {
-            // 环检测前置（树形加固）：父级改到自身或自己的后代即成环，
-            // 物化路径失真、子树删除打转——写前拒绝。
+            // Cycle detection first (the tree hardening): reparenting to self
+            // or a descendant corrupts the materialized path and spins subtree
             if let Some(parent) = data.parent_id.filter(|v| *v != 0 && *v != req.id) {
                 if repo.descendant_ids(req.id).await?.contains(&parent) {
                     return Err(status_error(
@@ -360,9 +360,9 @@ impl crate::proto::gen::services::OrgUnitServiceHandlers for OrgUnitService {
                     ));
                 }
             }
-            // update_mask 白名单门（字段级更新语义）：无掩码 = 存量全量
-            // 提交语义；有掩码只有选中字段可动。父级未被掩码选中时不动
-            // parent，子树 relocate 也不跑（掩码外字段不产生副作用）。
+            // The update_mask whitelist gate (field-level update semantics):
+            // no mask = the legacy full-commit; with a mask only selected
+            // fields move. A parent outside the mask leaves parent_id alone
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             parent_present = data.parent_id.is_some() && mask.touches("parent_id");
             Self::apply_fields(&mut a, data, &mask);
@@ -523,8 +523,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门：掩码只选 name 时，载荷里多带的 code/remark
-    /// 不许落列——开放 API 按契约送部分字段不再误写。
+    /// The update_mask whitelist gate: with only name selected, extra
+    /// payload code/remark must not land — an open API sending a partial
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -565,8 +565,9 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（可空列清值通道）；NOT NULL 列
-    /// （name）同样选中时跳过不清；无掩码 None 仍是"不动"。
+    /// Selected + None payload = explicit clear (the nullable clear channel);
+    /// a NOT NULL column (name) selected at the same time skips the clear;
+    /// without a mask None still means "leave it".
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -576,7 +577,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "平台一组", "D02", "待清备注").await;
 
-        // 无掩码：None 不动列（全量提交语义不回退）。
+        // No mask: None leaves the column alone (full-commit semantics never regress).
         svc.update(
             ctx(0, 1),
             UpdateOrgUnitRequest {
@@ -599,8 +600,8 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中 name + remark、载荷全 None：可空 remark 清列，NOT NULL
-        // name 原样保留。
+        // name + remark selected, payload all None: the nullable remark clears,
+        // the NOT NULL name stays.
         svc.update(
             ctx(0, 1),
             update_req(row.id, OrgUnit::default(), &["name", "remark"]),
@@ -615,8 +616,8 @@ mod tests {
         assert_eq!(fresh.name, "改名", "NOT NULL column never clears");
     }
 
-    /// 名称回填（参照 enrichRelations）：LeaderName/ContactUserName 按
-    /// username 回填——此前恒 None。
+    /// The name backfill (the reference enrichRelations):
+    /// LeaderName/ContactUserName by username — previously hard-coded None.
     #[tokio::test]
     async fn get_backfills_leader_and_contact_names() {
         let state = test_state().await;

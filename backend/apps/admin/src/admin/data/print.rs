@@ -10,15 +10,15 @@ pub mod print_templates {
         pub id: i64,
         pub tenant_id: Option<i64>,
         pub name: String,
-        /// 编码（业务侧引用锚）。
+        /// Code (the business-side reference anchor).
         pub code: String,
-        /// 资源键（模板在存储侧的资源定位）。
+        /// Resource key (the template's storage-side location).
         pub resource_key: Option<String>,
-        /// 模板 JSON（设计器 schema 原文；服务端不解析只透传，与 BI 同口径）。
+        /// Template JSON (the designer schema verbatim; pass-through only, same doctrine as BI).
         pub payload: Option<String>,
         #[sea_orm(default_value = false)]
         pub is_built_in: Option<bool>,
-        /// 纸张尺寸名（A4/A5/Letter…；渲染端解析为毫米宽高）。
+        /// Paper size name (A4/A5/Letter…; the renderer resolves it to mm width/height).
         pub paper_size: Option<String>,
         /// enum(PORTRAIT,LANDSCAPE).
         pub orientation: Option<String>,

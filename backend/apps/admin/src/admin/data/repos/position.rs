@@ -79,7 +79,7 @@ mod tests {
         }
     }
 
-    /// tenant viewer 只见本租；平台（tid=0）与 system 全见。
+    /// A tenant viewer sees only its own; platform (tid=0) and system see all.
     #[tokio::test]
     async fn tenant_predicate_follows_the_viewer() {
         let db = mem_db().await;
@@ -97,14 +97,13 @@ mod tests {
         assert_eq!(sys.len(), 3, "system viewer is wide");
     }
 
-    /// 租户视角的 id 寻址读写受租户谓词约束：跨租读 404、跨租删不动，
-    /// 平台视角可删任意行。
+    /// Tenant-view id-addressed reads/writes are predicate-bound: cross-tenant
     #[tokio::test]
     async fn id_addressed_reads_and_writes_carry_the_scope() {
         let db = mem_db().await;
         schema(&db).await;
         seed_rows(&db).await;
-        let foreign_id = 3; // sales-a（租户 9，第三条插入）
+        let foreign_id = 3; // sales-a (tenant 9, third insert)
 
         let mine = PositionRepo::new(&db, viewer(7));
         let err = mine.get_by_id(foreign_id).await.unwrap_err();
@@ -130,8 +129,7 @@ mod tests {
         );
     }
 
-    /// paged_list：page/page_size 切片、total 与谓词一致、offset/limit
-    /// 显式出现时优先于 page 切片。
+    /// paged_list: page/page_size slicing, total consistent with the
     #[tokio::test]
     async fn paged_list_slices_and_counts() {
         let db = mem_db().await;
@@ -180,8 +178,7 @@ mod tests {
         repo.paged_list(req).await.unwrap().0[0].id
     }
 
-    /// sqlite 装配面烟测：seed + 条件查询跑通（本仓 sqlite 测试面的
-    /// 装配等价性由 migration 测试钉住，这里只验谓词组合不炸）。
+    /// The sqlite assembly smoke: seed + conditional query run through (the
     #[tokio::test]
     async fn sqlite_backend_is_assembled() {
         let db = mem_db().await;
@@ -192,8 +189,7 @@ mod tests {
         assert_eq!(repo.list().await.unwrap().len(), 3);
     }
 
-    /// 软删（deleted_at 非空）行对宏的两臂读面统一不可见：list、
-    /// paged_list、get_by_id 都不再返回（回收站读面是未来的独立特性）。
+    /// Soft-deleted (non-null deleted_at) rows are uniformly invisible to
     #[tokio::test]
     async fn soft_deleted_rows_are_invisible() {
         let db = mem_db().await;

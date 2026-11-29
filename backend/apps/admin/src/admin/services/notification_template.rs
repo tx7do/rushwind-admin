@@ -1,12 +1,16 @@
-//! NotificationTemplateService — 通知模板管理（平台全局）：CRUD + 试渲染。
-//! 渲染内核 [`render_template`] 同时是发送链路 template_code 路径的复用点，
-//! 两处共享同一套占位符语义。
+//! NotificationTemplateService — notification template management (platform
+//! global): CRUD + trial rendering. The render core [`render_template`] is
+//! also the reuse point of the send chain's template_code path; both share
+//! one placeholder semantics.
 //!
-//! 占位符语义（与上游逐字一致）：
-//!   - 未识别占位符 → 400 带占位符名：静默渲染空串会让"变量名拼错"漏到
-//!     对端才现形，排查方向整个是反的；
-//!   - `{{` 未闭合 → 按正文原样保留（模板正文里出现 JSON 片段是合法需求）；
-//!   - 值不做任何转义：模板产物是纯文本（邮件正文/站内信正文），不是 JSON。
+//! Placeholder semantics (verbatim with the reference):
+//!   - an unrecognized placeholder → 400 naming it: silently rendering an
+//!     empty string would let a misspelled variable name surface at the peer
+//!     and invert the troubleshooting direction;
+//!   - an unclosed `{{` → kept verbatim (a JSON fragment inside a template
+//!     body is a legitimate need);
+//!   - values are never escaped: template output is plain text (email
+//!     bodies / in-app message bodies), not JSON.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -42,9 +46,9 @@ fn template_proto(
     }
 }
 
-/// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即存量
-/// if-let-Some 全量提交语义不变）。全部可空列走 opt 形态：掩码选中 +
-/// 载荷 None = 显式清列；无掩码 None 不动列。
+/// Field writes go through the update_mask whitelist gate (field-level
+/// update semantics; no mask = the legacy if-let-Some full-commit). All
+/// nullable columns ride the opt form: selected + None payload = explicit
 fn apply_fields(
     a: &mut crate::data::sys_notification_templates::ActiveModel,
     data: &NotificationTemplate,
@@ -78,7 +82,7 @@ pub struct NotificationTemplateService {
 impl crate::proto::gen::services::NotificationTemplateServiceHandlers
     for NotificationTemplateService
 {
-    /// 模板列表（分页，contains 搜索）。
+    /// The template list (paged, contains search).
     async fn list_notification_template(
         &self,
         _ctx: rushwind_http_binding::ctx::RequestContext,
@@ -92,7 +96,7 @@ impl crate::proto::gen::services::NotificationTemplateServiceHandlers
         })
     }
 
-    /// 模板详情：id 优先，其次按 code（发送方的引用锚）。
+    /// Template detail: id first, then code (the sender's reference anchor).
     async fn get_notification_template(
         &self,
         _ctx: rushwind_http_binding::ctx::RequestContext,
@@ -116,8 +120,8 @@ impl crate::proto::gen::services::NotificationTemplateServiceHandlers
         Err(status_error("BAD_REQUEST", "id or code is required"))
     }
 
-    /// 新建模板。code 全局唯一（发送方引用锚），冲突 409。
-    /// 不做"空变量集试渲染"：模板带占位符是它的本义，值在发送时才给。
+    /// Creates a template. code is globally unique (the sender's reference
+    /// anchor); a conflict answers 409. No "empty-variable-set trial render":
     async fn create_notification_template(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -149,10 +153,10 @@ impl crate::proto::gen::services::NotificationTemplateServiceHandlers
         Ok(template_proto(inserted))
     }
 
-    /// 更新模板（请求体 {data:{...}, updateMask?}）：字段写入统一过
-    /// update_mask 白名单门——有掩码只有选中字段允许动（Some 写值、None
-    /// 显式清列），无掩码即存量全量提交语义。code 唯一性冲突校验保留
-    /// 原位（门只管"载荷字段→列"的写面）。
+    /// Updates a template (the body {data:{...}, updateMask?}): field writes
+    /// pass the update_mask whitelist gate — with a mask only selected
+    /// fields move (Some writes, None clears); no mask = the legacy
+    /// full-commit. The code-uniqueness conflict check stays in place (the
     async fn update_notification_template(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -177,7 +181,7 @@ impl crate::proto::gen::services::NotificationTemplateServiceHandlers
         Ok(Empty {})
     }
 
-    /// 删除模板。
+    /// Deletes a template.
     async fn delete_notification_template(
         &self,
         _ctx: rushwind_http_binding::ctx::RequestContext,
@@ -189,8 +193,8 @@ impl crate::proto::gen::services::NotificationTemplateServiceHandlers
         Ok(Empty {})
     }
 
-    /// 试渲染：变量集给了什么就渲染什么，模板引用了变量集之外的占位符
-    /// → 400 带占位符名（管理页预览用，不产生投递）。
+    /// Trial render: whatever variables were given is what renders; the
+    /// template referencing a placeholder outside the set → 400 naming it
     async fn render_notification_template(
         &self,
         _ctx: rushwind_http_binding::ctx::RequestContext,
@@ -209,8 +213,8 @@ impl crate::proto::gen::services::NotificationTemplateServiceHandlers
     }
 }
 
-/// 渲染 `{{var}}` 占位模板：单趟扫描，占位符名去变量集查值。
-/// 空变量集仍检查"是否引用了占位符"（建/改模板时的语法试渲染即此路径）。
+/// Renders a `{{var}}` placeholder template: a single scan, each placeholder
+/// name looked up in the variable set. An empty set still checks "does it
 pub fn render_template(template: &str, vars: &BTreeMap<String, String>) -> Result<String, String> {
     if template.is_empty() {
         return Ok(String::new());
@@ -237,14 +241,14 @@ pub fn render_template(template: &str, vars: &BTreeMap<String, String>) -> Resul
         };
         let after = &rest[start..];
         let Some(end_rel) = after.find("}}") else {
-            // 未闭合的 {{ 按原文保留
+            // An unclosed {{ stays verbatim
             out.push_str(rest);
             break;
         };
         let name = after[2..end_rel].trim();
         out.push_str(&rest[..start]);
         if name.is_empty() {
-            // {{ }} 空占位按原文保留
+            // An empty {{ }} placeholder stays verbatim
             out.push_str(&after[..end_rel + 2]);
         } else {
             let value = vars
@@ -309,8 +313,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 即便带了 remark/is_enabled 也不许动——部分提交不再误写未选中列。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying remark/is_enabled must not
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -350,8 +354,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -361,7 +365,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "模板", "tpl_demo").await;
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update_notification_template(
             ctx(0, 9),
             UpdateNotificationTemplateRequest {
@@ -382,7 +386,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update_notification_template(
             ctx(0, 9),
             update_req(row.id, NotificationTemplate::default(), &["remark"]),
@@ -403,7 +407,7 @@ mod tests {
             render_template("你好 {{user}}，验证码 {{code}}", &v).unwrap(),
             "你好 杨，验证码 4821"
         );
-        // 同一占位符多次出现
+        // The same placeholder appearing multiple times
         assert_eq!(render_template("{{user}}/{{user}}", &v).unwrap(), "杨/杨");
     }
 
@@ -415,23 +419,23 @@ mod tests {
             err.contains("{{b}}"),
             "error must name the placeholder: {err}"
         );
-        // 空变量集同样报错（语法试渲染路径）
+        // An empty variable set errors too (the syntax-trial-render path)
         assert!(render_template("x {{b}} y", &vars(&[])).is_err());
     }
 
     #[test]
     fn render_keeps_unclosed_and_empty_placeholders() {
         let v = vars(&[("a", "1")]);
-        // 未闭合 {{ 按原文保留（模板正文含 JSON 片段是合法需求；正文里
-        // 找不到成对 }} 时整段原样输出）
+        // Unclosed {{ stays verbatim (a JSON fragment in the body is a legal
+        // need; without a matching }} the whole segment outputs verbatim)
         assert_eq!(
             render_template("json {\"k\": \"{{a\"", &v).unwrap(),
             "json {\"k\": \"{{a\""
         );
         assert_eq!(render_template("x {{a y", &v).unwrap(), "x {{a y");
-        // {{ }} 空占位按原文保留
+        // An empty {{ }} placeholder stays verbatim
         assert_eq!(render_template("{{ }} rest", &v).unwrap(), "{{ }} rest");
-        // 空模板 → 空串
+        // An empty template → an empty string
         assert_eq!(render_template("", &v).unwrap(), "");
     }
 }

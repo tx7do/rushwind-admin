@@ -24,13 +24,12 @@ pub mod sys_notification_channels {
         /// enum(CUSTOM,NONE,DINGTALK,FEISHU,WECOM).
         pub webhook_sign_style: Option<String>,
         pub webhook_payload_template: Option<String>,
-        /// 扩展渠道（EXT_*）的配置整包（settings JSON）。敏感字段加密落库随
-        /// 出站投递里程碑，存储态暂为 schema 校验后的明文。
+        /// The EXT_* extended channels' full settings package (settings JSON).
         pub settings: Option<String>,
-        /// 短信服务商：enum(ALIYUN,TENCENT).
+        /// SMS provider: enum(ALIYUN,TENCENT).
         pub sms_provider: Option<String>,
         pub sms_access_key_id: Option<String>,
-        /// 敏感：回显只给 has 布尔（与 smtp_password/webhook_secret 同则）。
+        /// Sensitive: the echo carries only the has boolean (same rule as smtp_password/webhook_secret).
         pub sms_access_secret: Option<String>,
         pub sms_sign_name: Option<String>,
         pub sms_template_code: Option<String>,

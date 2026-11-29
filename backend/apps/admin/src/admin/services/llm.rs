@@ -1,8 +1,10 @@
-//! LLM 适配器 — OpenAI 兼容 HTTP 面（/chat/completions + /embeddings），
-//! reqwest 直调；provider 行携带 base_url（云）/local_host+port（本地）与
-//! 解密后的 api_key。与上游 go-openai SDK 调用同语义：非 200 读 body 前
-//! 512 字节入错误、超时按 provider.timeout_seconds（默认 60）、
-//! usage 的 prompt/completion tokens 回传给调用方挂账。
+//! The LLM adapter — the OpenAI-compatible HTTP face (/chat/completions +
+//! /embeddings) via plain reqwest; the provider row carries base_url (cloud)
+//! or local_host+port (local) and the decrypted api_key. Same semantics as
+//! the reference go-openai SDK calls: a non-200 reads the first 512 bytes
+//! of body into the error, timeouts follow provider.timeout_seconds
+//! (default 60), and the usage's prompt/completion tokens return to the
+//! caller for booking.
 
 use crate::admin::data::sys_ai_providers::Model as ProviderRow;
 
@@ -28,7 +30,7 @@ fn base_of(row: &ProviderRow) -> String {
     {
         return url.trim_end_matches('/').to_string();
     }
-    // 本地模型（Ollama 等）：http://host:port
+    // Local models (Ollama et al): http://host:port
     format!(
         "http://{}:{}",
         row.local_host.as_deref().unwrap_or("127.0.0.1"),
@@ -54,7 +56,7 @@ fn client(row: &ProviderRow) -> reqwest::Client {
         .unwrap_or_default()
 }
 
-/// OpenAI 兼容 /chat/completions（非流式；本服务面无 SSE 需求）。
+/// OpenAI-compatible /chat/completions (non-streaming; no SSE need on this service face).
 pub async fn chat_completion(
     row: &ProviderRow,
     messages: Vec<ChatMessage>,
@@ -131,16 +133,18 @@ pub async fn chat_completion(
     })
 }
 
-/// AI_TOKENS 月度配额闸（checkAiTokenQuota 同语义，chat/content/generate
-/// 共用）：平台租户（0）不限；套餐未配置 AI_TOKENS 维度不限；当月累计
-/// tokens ≥ 上限即拒。月起点取本地时区（与台账 month_summary 同口径）。
+/// The monthly AI_TOKENS quota gate (the checkAiTokenQuota semantics,
+/// shared by chat/content/generate): the platform tenant (0) is unlimited;
+/// a plan without the AI_TOKENS dimension is unlimited; the month's
+/// accumulated tokens ≥ the ceiling denies. The month starts in the local
+/// timezone (the ledger month_summary's same doctrine).
 pub async fn check_token_quota(
     db: &sea_orm::DatabaseConnection,
     tenant_id: i64,
 ) -> Result<(), crate::admin::state::StatusError> {
     use chrono::Datelike as _;
     if tenant_id == 0 {
-        return Ok(()); // 平台用户不限（运营侧自用）
+        return Ok(()); // platform users unlimited (operator-side own use)
     }
     let repo = crate::admin::data::repos::AiUsageLogRepo::new(db);
     let Some(limit) = repo.tenant_token_quota_limit(tenant_id).await? else {
@@ -167,8 +171,9 @@ pub async fn check_token_quota(
     Ok(())
 }
 
-/// OpenAI 兼容 /embeddings：批量向量化（知识库入库与查询检索共用；
-/// RAG 通道随 3.10c 接 pgvector，本件先落适配面）。
+/// OpenAI-compatible /embeddings: batch vectorization (shared by knowledge
+/// ingestion and query retrieval; the RAG channel joins pgvector in 3.10c —
+/// this piece lands the adapter face first).
 #[allow(dead_code)]
 pub async fn embeddings(
     row: &ProviderRow,

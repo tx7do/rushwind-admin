@@ -230,8 +230,10 @@ async fn trail(state: &Arc<AppState>) -> Vec<admin::data::sys_policy_evaluation_
         .expect("trail rows")
 }
 
-/// opa 档：持有绑定端点的角色放行（200），未持有的角色 403
-/// `unauthorized access`，每次尝试留痕。
+/// The opa kind: a role holding the bound endpoint passes (200), an
+/// unbound role answers 403 `unauthorized access`, one trail row per
+/// attempt.
+/// `unauthorized access`, one trail row per attempt.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn opa_knob_permits_the_bound_role_and_denies_the_rest() {
     let state = harness_state(Some(AuthzKind::Opa)).await;
@@ -263,7 +265,7 @@ async fn opa_knob_permits_the_bound_role_and_denies_the_rest() {
     stop.signal();
 }
 
-/// noop 档（部署默认）：未绑定端点的角色同样放行——旋钮的差异面。
+/// The noop kind (the deployment default): an unbound role passes too — the knob's difference face.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn noop_knob_permits_the_unbound_role() {
     let state = harness_state(Some(AuthzKind::Noop)).await;
@@ -282,8 +284,9 @@ async fn noop_knob_permits_the_unbound_role() {
     stop.signal();
 }
 
-/// 引擎缺席（authz 节缺失 / zanzibar）：阶段不挂载——请求照过，
-/// 轨迹零行。
+/// The engine absent (authz section missing / zanzibar): the stage does
+/// not mount — the request passes and leaves no trail.
+/// the request passes and leaves no trail.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn absent_knob_drops_the_stage() {
     let state = harness_state(None).await;

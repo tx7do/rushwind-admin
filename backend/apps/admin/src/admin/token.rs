@@ -209,9 +209,8 @@ impl TokenStore {
         refresh_token: &str,
     ) -> Result<(), String> {
         let mut conn = self.redis.clone();
-        // SET ... EX 语句形（非 SETEX 命令）：mini-redis 测试面只认
-        // get/publish/set/subscribe，SETEX 是 unknown command——语义等价
-        // 的 SET+EX 两端通吃（真实 redis 行为不变）。
+        // SET ... EX statement form (not the SETEX command): the mini-redis
+        // test face only knows get/publish/set/subscribe — SETEX is an
         redis::pipe()
             .cmd("SET")
             .arg(at_key(CLIENT_TYPE_ADMIN, uid, jti))
@@ -534,7 +533,7 @@ mod claims_roundtrip {
         assert_eq!(back.is_platform_admin, Some(true));
         assert_eq!(back.jti, "jti-1");
 
-        // 刷新载荷只带 uid/jti/iat/exp（精简形态，from_claims 需 sub 不适用）
+        // The refresh payload carries only uid/jti/iat/exp (the lean form; from_claims needs sub and does not apply)
         let refresh = payload.to_refresh_claims(1_800_086_400);
         assert_eq!(refresh["uid"], 1);
         assert_eq!(refresh["jti"], "jti-1");

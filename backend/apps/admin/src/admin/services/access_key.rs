@@ -151,10 +151,7 @@ impl AccessKeyServiceHandlers for AccessKeyService {
         let mut active: crate::admin::data::sys_access_keys::ActiveModel =
             repo.get_by_id(req.id).await?.into();
         if let Some(data) = &req.data {
-            // 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-            // 存量 if-let-Some 全量提交语义不变）。name 是 NOT NULL 列走
-            // req 形态（None 永不写、无可清语义）；掩码选中 + 载荷 None =
-            // 显式清可空列；无掩码 None 不动列。
+            // Field writes go through the update_mask whitelist gate (field-level
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(req mask, active, name, data.name, |v: &String| v.clone());
             crate::set_masked!(opt mask, active, expires_at, data.expires_at, |v: &pbjson_types::Timestamp| {
@@ -335,8 +332,7 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 即便带了 status/expires_at 也不许动——部分提交不再误写未选中列。
+    /// The update_mask whitelist gate (field-level update semantics): with
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -378,8 +374,7 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -388,7 +383,7 @@ mod tests {
         };
         let db = &state.db;
         let row = plant(db, 1, "凭证").await;
-        // 预置过期时间，清值才有对象。
+        // A preset expiry gives the clear something to clear.
         keys::ActiveModel {
             id: Set(row.id),
             expires_at: Set(Some(crate::data::now())),
@@ -398,7 +393,7 @@ mod tests {
         .await
         .unwrap();
 
-        // 无掩码：None 不动列。
+        // No mask: a None leaves the column alone.
         svc.update(
             ctx(1, 9),
             UpdateAccessKeyRequest {
@@ -419,7 +414,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             ctx(1, 9),
             update_req(row.id, AccessKey::default(), &["expires_at"]),

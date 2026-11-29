@@ -117,8 +117,7 @@ impl<'a> TenantRepo<'a> {
             .map_err(db_err)
     }
 
-    /// 回收站列表：停车行（deleted_at 非空），删除时间降序（issue #3）。
-    /// 与 paged_list 的 alive 域互斥，同一行的两副面孔各走各的门。
+    /// The recycle-bin list: parked rows (deleted_at set), deletion time
     pub async fn paged_deleted(
         &self,
         req: &crate::proto::pagination::PagingRequest,
@@ -167,8 +166,7 @@ mod tests {
         ids
     }
 
-    /// 删除是停车（deleted_at + OFF）不是消失：停车行对全部读面不可见，
-    /// 且腾出 code/name 让重建同名租户通过 exists 闸（issue #6b）。
+    /// Delete parks the row (deleted_at + OFF) rather than erasing it:
     #[tokio::test]
     async fn parked_tenants_leave_every_read_face() {
         let db = mem_db().await;
@@ -197,9 +195,8 @@ mod tests {
         assert!(repo.exists_any("", "globex").await.unwrap());
     }
 
-    /// 回收站列表面（issue #3）：停车行在 paged_deleted 可见（删除时间
-    /// 降序），alive 行不可见——两副面孔互斥；unfiltered find 是回收站
-    /// 操作的寻址面。
+    /// The recycle-bin list face (issue #3): parked rows visible in
+    /// paged_deleted (deletion time descending), alive rows invisible —
     #[tokio::test]
     async fn trash_face_shows_only_parked_rows() {
         let db = mem_db().await;

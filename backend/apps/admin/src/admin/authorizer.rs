@@ -515,9 +515,10 @@ impl AccessAuthorizer {
         method: &str,
     ) -> (i64, i64) {
         let db = &self.db;
-        // 绑定按端点身份快照裁决（上游 7eb7f9f0 同语义）：与路由闸的
-        // (path, method) 键同形，免疫 sys_apis 行删除重建与 id 洗牌——
-        // api_id 列仅历史兼容。
+        // Bindings adjudicate on the endpoint-identity snapshot (upstream
+        // 7eb7f9f0 semantics), the same (path, method) key the route gate
+        // uses — immune to sys_apis delete-rebuild cycles and id shuffles;
+        // the api_id column remains for historical compatibility only.
         let Some(link) = sys_permission_apis::Entity::find()
             .filter(sys_permission_apis::Column::EndpointPath.eq(path))
             .filter(sys_permission_apis::Column::EndpointMethod.eq(method.to_uppercase()))
@@ -661,7 +662,7 @@ fn evaluation_context(
 mod tests {
     use super::*;
 
-    /// casbin 内建匹配器逐条钉扎（v2.135.0 语义，含路径模板形态）。
+    /// Pins each casbin builtin matcher (v2.135.0 semantics, including the route-template shape).
     #[test]
     fn casbin_matchers_follow_the_builtin_semantics() {
         // keyMatch: equality without `*`; the first `*` splits into a
@@ -689,9 +690,11 @@ mod tests {
         assert!(!regex_match("GET", "("));
     }
 
-    /// Go RE2 的括号语义（实测钉扎）：无效重复 `{…}` 一律当字面量，
-    /// 有效重复（`{n}`/`{n,}`/`{n,m}`）照旧生效，字符类内括号不转义。
-    /// 路由模板 `{id}` 全靠这条——参照的策略模式里它必须是字面量。
+    /// Go RE2's brace semantics (pinned by probes): an invalid repetition
+    /// `{…}` is LITERAL text; valid repetitions (`{n}`/`{n,}`/`{n,m}`)
+    /// keep their meaning; braces inside character classes stay untouched.
+    /// The `{id}` route templates depend on this — the policy patterns must
+    /// treat them as literals.
     #[test]
     fn go_brace_semantics_keep_invalid_repetitions_literal() {
         // The ten probed cases against Go's regexp, verbatim.
@@ -718,9 +721,10 @@ mod tests {
         assert!(regex_match("{", "\\{"));
     }
 
-    /// casbin 引擎档：sub 相等 + keyMatch2 + 方法正则/ANY + 域子句。
-    /// 域子句的现实形状一并钉扎：请求域恒 `*`、策略域是租户 id，
-    /// `keyMatch("*", "0")` 恒假——只有域为 `*` 的策略行能命中。
+    /// The casbin kind: sub equality + keyMatch2 + method regex/ANY + the
+    /// domain clause. The clause's real shape is pinned too: the request
+    /// domain is always `*` while policy domains are tenant ids, so
+    /// `keyMatch("*", "0")` never fires — only `*`-domain policy lines hit.
     #[test]
     fn casbin_enforce_judges_subject_path_method_and_domain() {
         let policies = AuthzPolicies {
@@ -785,8 +789,9 @@ mod tests {
         ));
     }
 
-    /// opa 引擎档：内装 rbac.rego 的 `authorized_pair` 归约——主体名下
-    /// 存在 (pattern, method) 双精确相等的授予即允许；无域、无通配。
+    /// The opa kind: the shipped rbac.rego's `authorized_pair` reduction —
+    /// allowed when the subject holds a grant equal on BOTH (pattern,
+    /// method); no domain, no wildcards.
     #[test]
     fn opa_enforce_requires_exact_pair_equality() {
         let mut policies = AuthzPolicies::default();
@@ -830,7 +835,7 @@ mod tests {
         ));
     }
 
-    /// deny-all 兜底引擎：恒 Err（fail-closed，错误随每次拒绝可观测）。
+    /// The deny-all fallback engine: always Err (fail-closed, the error observable on every denial).
     #[test]
     fn deny_all_answers_the_fail_closed_error() {
         assert_eq!(
@@ -840,7 +845,7 @@ mod tests {
         assert_eq!(PolicyAuthorizer::new(None).engine_name(), DENY_ALL_NAME);
     }
 
-    /// noop 引擎档：恒允许（ trails 照写——闸门环的唯一行为差异面）。
+    /// The noop kind: always permits (the trail still writes — the gate loop's only behavioral difference).
     #[test]
     fn noop_permits_every_subject() {
         assert_eq!(

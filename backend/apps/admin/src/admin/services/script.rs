@@ -68,8 +68,8 @@ pub struct ScriptService {
 }
 
 impl ScriptService {
-    /// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-    /// 存量全量提交语义）。language 在更新面不开放（建后不改）。
+    /// Field writes go through the update_mask whitelist gate (field-level
+    /// update semantics; no mask = the legacy full-commit). language never
     fn apply_fields(
         a: &mut crate::data::sys_scripts::ActiveModel,
         data: &Script,
@@ -181,8 +181,8 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
         if let Some(data) = &req.data {
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             Self::apply_fields(&mut a, data, &mask);
-            // 版本随源码变更递增：只在掩码选中 source 且载荷有值时触发
-            // （掩码外携带或载荷缺席都不 bump——门只放行选中的写面）。
+            // The version increments with source changes: only when the mask
+            // selects source and the payload carries a value (outside-the-mask
             version_bump = mask.touches("source") && data.source.is_some();
         }
         crate::stamp_update!(a, payload.user_id);
@@ -305,7 +305,7 @@ impl crate::proto::gen::services::ScriptLogServiceHandlers for ScriptLogService 
 mod tests {
     use super::*;
     use crate::testsupport::{ctx, test_state};
-    // handler 方法挂在 trait 上——测试模块里显式引入。
+    // The handler methods hang off the trait — imported explicitly in the test module.
     use crate::proto::gen::services::ScriptServiceHandlers as _;
 
     async fn first_row(db: &sea_orm::DatabaseConnection) -> crate::data::sys_scripts::Model {
@@ -316,8 +316,8 @@ mod tests {
             .expect("script row")
     }
 
-    /// update_mask 白名单门：掩码只选 name 时，载荷多带的 source/priority
-    /// 不许动，版本也不随被挡下的 source 递增。
+    /// The update_mask whitelist gate: with only name selected, extra payload
+    /// source/priority must not move, and the version does not increment for
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -387,8 +387,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -413,7 +413,7 @@ mod tests {
         .unwrap();
         let row = first_row(db).await;
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdateScriptRequest {
@@ -435,7 +435,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列（source 清列不触发版本递增）。
+        // Selected: None clears the column (a cleared source does not bump the version).
         svc.update(
             me,
             UpdateScriptRequest {

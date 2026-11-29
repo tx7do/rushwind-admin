@@ -12,17 +12,18 @@ use crate::proto::online_session::service::v1::{
     RevokeMyOnlineSessionRequest, RevokeMyOnlineSessionResponse,
 };
 
-/// 归属谓词（C5）：平台管理员看全域，租户成员只看本租户——抽成纯函数
-/// 以便测试面钉死（mini-redis 无 SCAN，列表通道在测试面恒空，谓词只能
-/// 单测）。
+/// The ownership predicate (C5): platform admins see everything, tenant
+/// members only their own — extracted as a pure function so the test face
+/// can pin it (mini-redis has no SCAN; the list channel is always empty
 fn session_visible(meta: &SessionMeta, platform: bool, tenant_id: i64) -> bool {
     platform || meta.tenant_id == tenant_id
 }
 
 fn session_proto(jti: &str, uid: i64, meta: &SessionMeta, current_uid: i64) -> OnlineSession {
-    // Redis 会话面是本仓仅存的 naive 时间形态：会话元数据里存的
-    // login_at 是 UTC 墙钟字符串（无时区冗余可言，非 DB 列），写入侧
-    // 未动以免在途会话解析断裂；按 UTC 解释为瞬间出站。
+    // The Redis session face is this repo's last naive time shape: the
+    // login_at in session metadata is a UTC wall-clock string (no timezone
+    // redundancy to gain; not a DB column), and the write side stayed
+    // untouched to avoid breaking in-flight session parses; read back as an
     let login_at = chrono::NaiveDateTime::parse_from_str(&meta.login_at, "%Y-%m-%d %H:%M:%S%.f")
         .or_else(|_| chrono::NaiveDateTime::parse_from_str(&meta.login_at, "%Y-%m-%d %H:%M:%S"))
         .ok()
@@ -53,9 +54,9 @@ impl crate::proto::gen::services::OnlineSessionServiceHandlers for OnlineSession
         req: ListOnlineSessionRequest,
     ) -> Result<ListOnlineSessionResponse, StatusError> {
         let me = crate::admin::state::operator_of(&ctx)?;
-        // 归属闸：平台管理员看全域会话，租户成员只看本租户——原实现
-        // 无租户过滤也无平台闸，任意登录用户可枚举全平台会话（jti/
-        // 用户名/IP/UA）。
+        // The ownership gate: platform admins see all sessions, tenant members
+        // only their own — the original had neither a tenant filter nor a
+        // platform gate, so any logged-in user could enumerate the whole
         let platform = me.is_platform_admin == Some(true);
         let sessions = self.state.tokens.list_all_sessions().await;
         let keyword = req.keyword.clone().unwrap_or_default().to_lowercase();
@@ -102,9 +103,10 @@ impl crate::proto::gen::services::OnlineSessionServiceHandlers for OnlineSession
                 "user_id required",
             ));
         }
-        // 归属闸：原实现不校验调用者（_ctx 未用），任意登录用户可强踢
-        // 任意账号（含平台管理员）。平台管理员放行；租户成员仅限目标
-        // 会话属于本租户——目标无会话时幂等返回（无可踢，效果等价）。
+        // The ownership gate: the original never checked the caller (_ctx
+        // unused), so any logged-in user could force-logout any account —
+        // platform admins included. Platform admins pass; a tenant member is
+        // limited to target sessions of their own tenant — a target with no
         if me.is_platform_admin != Some(true) {
             let sessions = self.state.tokens.list_user_sessions(uid).await;
             if !sessions.is_empty()
@@ -193,24 +195,25 @@ mod tests {
         }
     }
 
-    /// 归属闸（C5）：台账可见性谓词——租户成员只看本租户会话，平台管理
-    /// 员看全域。mini-redis 测试面无 SCAN（list_all_sessions 恒空），
-    /// 列表通道走不通，谓词按纯函数钉死。
+    /// The ownership gate (C5): the ledger's visibility predicate — tenant
+    /// members see only their own sessions, platform admins everything.
+    /// The mini-redis test face has no SCAN (list_all_sessions is always
+    /// empty), so the list channel cannot run; the predicate pins as a pure
     #[test]
     fn list_visibility_is_tenant_scoped_for_members_and_global_for_platform() {
         let alice = meta(7, "alice");
         let bob = meta(8, "bob");
-        // 租户 7 成员：本租户可见，外租户不可见。
+        // A tenant-7 member: own tenant visible, foreign tenants not.
         assert!(session_visible(&alice, false, 7));
         assert!(!session_visible(&bob, false, 7));
-        // 平台管理员：全域可见。
+        // A platform admin: everything visible.
         assert!(session_visible(&alice, true, 0));
         assert!(session_visible(&bob, true, 0));
     }
 
-    /// 归属闸（C5）：租户成员的台账在测试面上不泄露外租户会话——
-    /// mini-redis 无 SCAN，list_all_sessions 恒空，total 恒 0（泄露面
-    /// 与空集重合）；真实的跨租户过滤由谓词测试与真 redis 环境覆盖。
+    /// The ownership gate (C5): a tenant member's ledger leaks no foreign
+    /// sessions on the test face — mini-redis has no SCAN, so
+    /// list_all_sessions is always empty and total always 0 (the leak face
     #[tokio::test]
     async fn list_stays_empty_for_tenant_members_on_the_test_face() {
         let state = test_state().await;
@@ -236,15 +239,15 @@ mod tests {
         assert_eq!(resp.total, 0, "foreign-tenant session must not surface");
     }
 
-    /// 归属闸（C5）：租户成员强踢外租户 uid 被拒；无会话目标幂等放行
-    /// （mini-redis 测试面 SCAN 为空 → 幂等分支；SCAN 拒绝态需真 redis）。
+    /// The ownership gate (C5): a tenant member force-logging-out a foreign
+    /// uid is denied; a session-less target passes idempotently (the
     #[tokio::test]
     async fn force_logout_is_idempotent_without_sessions() {
         let state = test_state().await;
         let svc = OnlineSessionService {
             state: state.clone(),
         };
-        // 无会话：幂等 Ok（校验也过了 operator_of 归属闸本身）。
+        // No session: idempotent Ok (the check also passed the operator_of ownership gate itself).
         svc.force_logout_session(
             ctx(7, 101),
             ForceLogoutSessionRequest {

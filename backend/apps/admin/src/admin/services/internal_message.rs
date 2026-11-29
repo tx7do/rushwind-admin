@@ -45,7 +45,7 @@ fn message_proto(r: crate::admin::data::internal_messages::Model) -> InternalMes
     }
 }
 
-/// 分类名回填（参照 enrichRelations 的 CategoryName 面；best-effort）。
+/// Category-name backfill (the reference enrichRelations CategoryName face; best-effort).
 async fn bind_category_names(state: &AppState, items: &mut [InternalMessage]) {
     let ids: std::collections::BTreeSet<i64> = items.iter().filter_map(|m| m.category_id).collect();
     if ids.is_empty() {
@@ -152,9 +152,10 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
             .ok_or_else(|| not_found("internal message"))?;
         let mut a: crate::admin::data::internal_messages::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-            // 存量 if-let-Some 全量提交语义不变）。掩码选中 + 载荷 None =
-            // 显式清可空列；无掩码 None 不动列。
+            // Field writes go through the update_mask whitelist gate (field-level
+            // update semantics; no mask = the legacy if-let-Some full-commit).
+            // Selected + None payload = explicit clear of the nullable columns;
+            // an unmasked None leaves the column alone.
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(opt mask, a, title, data.title, |v: &String| Some(
                 v.clone()
@@ -345,8 +346,9 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 title 时，载荷里
-    /// 即便带了 content 也不许动——部分提交不再误写未选中列。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only title selected, a payload carrying content must not move — a
+    /// partial submission no longer miswrites unselected columns.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -380,8 +382,9 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
+    /// semantics never regress).
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -391,7 +394,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, 1, "标题", "正文").await;
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update_message(
             ctx(1, 9),
             UpdateInternalMessageRequest {
@@ -413,7 +416,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update_message(
             ctx(1, 9),
             update_req(row.id, InternalMessage::default(), &["content"]),
@@ -427,7 +430,7 @@ mod tests {
         );
     }
 
-    /// 分类名回填（参照 enrichRelations 的 CategoryName 面）——此前恒 None。
+    /// Category-name backfill (the reference enrichRelations CategoryName face) — previously hard-coded None.
     #[tokio::test]
     async fn get_message_backfills_category_name() {
         let state = test_state().await;

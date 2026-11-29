@@ -33,9 +33,8 @@ pub struct NewUser<'a> {
     pub status: &'a str,
 }
 
-/// 分页 query 里的关系键过滤（org_unit_id(s)/position_id(s)/role_id(s)）。
-/// 这些键不是 sys_users 的列——直接落通用过滤管线会拼出不存在列的 SQL；
-/// 摘出后按各关系面解析用户 id 集，跨面求交集再钉成 id IN 谓词。
+/// Relation-key filters in the paged query (org_unit_id(s)/position_id(s)/
+/// role_id(s)). These keys are not sys_users columns — letting them into
 #[derive(Default)]
 pub(crate) struct RelationFilter {
     org_unit_ids: Vec<i64>,
@@ -49,8 +48,10 @@ impl RelationFilter {
     }
 }
 
-/// 从 query JSON 摘除关系键并收集其值（键名 snake 归一，camel 拼写同收；
-/// 值按查询值语法切分后取整数段，杂段忽略）。余键原样写回 query。
+/// Strips relation keys from the query JSON and collects their values
+/// (key names snake-normalized, camel spellings included; values split by
+/// the query-value grammar, junk segments ignored). Remaining keys go
+/// back into the query verbatim.
 pub(crate) fn extract_relation_filter(query: &mut Option<String>) -> RelationFilter {
     let mut rel = RelationFilter::default();
     let Some(q) = query.as_deref() else {
@@ -115,7 +116,7 @@ impl<'a> UserRepo<'a> {
     }
 
     /// Paged listing within one explicit tenant, newest first:
-    /// returns (rows, total). 关系键过滤在进通用管线前摘除解析。
+    /// returns (rows, total). Relation-key filters are stripped and parsed before the generic pipeline.
     pub async fn paged_list(
         &self,
         tenant_id: i64,
@@ -136,8 +137,7 @@ impl<'a> UserRepo<'a> {
         crate::admin::paging::fetch_paged(self.db, base, &params).await
     }
 
-    /// 关系面 → 用户 id 集：面内并集（命中任一 id 即中），面间交集。
-    /// 有关系过滤但交集为空时上层直接回空页。
+    /// Relation face → user id sets: union within a face (any id hits),
     pub(crate) async fn resolve_relation_user_ids(
         &self,
         rel: &RelationFilter,
@@ -502,9 +502,8 @@ impl<'a> UserRepo<'a> {
 mod tests {
     use super::*;
 
-    /// 关系键摘除：snake/camel 拼写同收（键名经 to_snake_case 归一），
-    /// 值按查询值语法切分取整数段（杂段忽略），余键原样保留在 query 里
-    /// 交给通用过滤管线。
+    /// Relation-key stripping: snake/camel spellings both collected (key
+    /// names via to_snake_case), values split by the query-value grammar
     #[test]
     fn relation_keys_extracted_and_stripped_from_query() {
         let mut query =
@@ -522,7 +521,7 @@ mod tests {
         assert!(!kept.contains("role_ids"), "relation key stripped: {kept}");
     }
 
-    /// 无 query / 非对象形态（框架管线自己的解析路径处理）原样放行。
+    /// No query / non-object shapes pass through untouched (the framework pipeline's own parse path handles them).
     #[test]
     fn absent_or_unshaped_query_yields_empty_filter() {
         let mut none = None;

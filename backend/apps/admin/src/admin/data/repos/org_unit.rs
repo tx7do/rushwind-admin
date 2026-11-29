@@ -72,9 +72,8 @@ impl<'a> OrgUnitRepo<'a> {
     /// The subtree id set under one root (root included) — the
     /// reference's recursive parent-chain walk. The scan itself is
     /// tenant-blind; the delete that consumes it carries the scope.
-    /// 子树收集（树形加固，上游 collectTreeIDs 同语义）：内存走查 +
-    /// visited 防护——旧递归 CTE 在存量环脏数据上会打转挂死（UNION ALL
-    /// 无收敛），环防护让删除正常收敛。
+    /// Subtree collection (the tree-hardening, the reference collectTreeIDs
+    /// semantics): an in-memory walk + a visited guard — the old recursive
     pub async fn descendant_ids(&self, root: i64) -> Result<Vec<i64>, StatusError> {
         let rows = crate::admin::data::sys_org_units::Entity::find()
             .all(self.db)

@@ -1,12 +1,15 @@
-//! AiKnowledgeBaseService — 知识库 CRUD + 文档入库（切片 → embedding →
-//! 落库）+ 余弦检索（pgvector 原生 SQL）。
+//! AiKnowledgeBaseService — knowledge-base CRUD + document ingestion
+//! (chunk → embed → store) + cosine retrieval (pgvector native SQL).
 //!
-//! 向量列不在 SeaORM 模型内（上游 ent 同约束）：启动迁移幂等补建
+//! The vector column is not in the SeaORM models (the upstream ent has the
+//! same constraint): the startup migration builds it idempotently via
 //! `CREATE EXTENSION IF NOT EXISTS vector` + `ALTER TABLE sys_ai_chunks ADD
-//! COLUMN IF NOT EXISTS embedding vector(1536)`（扩展需超级用户；失败仅
-//! RAG 降级，不阻断服务）。检索/写入走原生 SQL（`embedding <=> $vec`）。
-//! 切片 500 字符、重叠 50（上游 ragChunkRunes/ragChunkOverlap 同值）。
-//! embedding 消耗与 chat 同口径记入用量流水；记量失败不阻断向量化。
+//! COLUMN IF NOT EXISTS embedding vector(1536)` (the extension needs a
+//! superuser; failure only degrades RAG, the service stands). Retrieval
+//! and writes use native SQL (`embedding <=> $vec`). Chunks are 500
+//! characters with overlap 50 (the reference ragChunkRunes/ragChunkOverlap
+//! values). Embedding usage books into the ledger like chat; a failed
+//! booking does not block vectorization.
 
 use std::sync::Arc;
 
@@ -67,7 +70,7 @@ fn doc_proto(r: crate::admin::data::sys_ai_docs::Model) -> AiDoc {
     }
 }
 
-/// 按字符切片，带重叠保证跨片语义连续。
+/// Slices by characters with overlap, keeping semantics continuous across chunks.
 pub fn split_into_chunks(content: &str, size: usize, overlap: usize) -> Vec<String> {
     let chars: Vec<char> = content.chars().collect();
     if chars.is_empty() {
@@ -90,7 +93,7 @@ pub fn split_into_chunks(content: &str, size: usize, overlap: usize) -> Vec<Stri
     out
 }
 
-/// f32 向量 → pgvector 字面量 `[0.1,0.2,...]`。
+/// f32 vector → the pgvector literal `[0.1,0.2,...]`.
 fn vec_literal(v: &[f32]) -> String {
     let items: Vec<String> = v.iter().map(|x| format!("{x}")).collect();
     format!("[{}]", items.join(","))
@@ -118,7 +121,7 @@ impl AiKnowledgeBaseService {
             .ok_or_else(|| not_found("ai knowledge base"))
     }
 
-    /// 知识库的 embedding 通道：base.provider_id 的 provider 行。
+    /// The knowledge base's embedding channel: the provider row of base.provider_id.
     async fn provider_for_base(
         &self,
         base: &crate::admin::data::sys_ai_knowledge_bases::Model,
@@ -136,8 +139,9 @@ impl AiKnowledgeBaseService {
             .ok_or_else(|| not_found("ai provider"))
     }
 
-    /// 批量向量化（返回与 texts 对齐的字面量），消耗按 chat 同口径入台账；
-    /// 记量失败不阻断向量化（与上游注释一致）。
+    /// Batch vectorization (answers literals aligned with texts); usage books
+    /// into the ledger like chat; a failed booking does not block
+    /// vectorization (the reference comment's posture).
     async fn embed_texts(
         &self,
         provider: &crate::admin::data::sys_ai_providers::Model,
@@ -172,7 +176,7 @@ impl AiKnowledgeBaseService {
                 conversation_id: Set(None),
                 user_id: Set(Some(user_id)),
                 model_name: Set(Some(model)),
-                // embeddings 端点的 usage 计入 prompt_tokens；total 同值。
+                // The embeddings endpoint's usage lands in prompt_tokens; total matches.
                 prompt_tokens: Set(Some(0)),
                 completion_tokens: Set(Some(0)),
                 total_tokens: Set(Some(0)),
@@ -184,8 +188,9 @@ impl AiKnowledgeBaseService {
         Ok(vectors.iter().map(|v| vec_literal(v)).collect())
     }
 
-    /// 文档入库：切片 → 向量化 → 落库（docs 行 READY/FAILED 终态；失败不
-    /// 污染整个请求语义——错误信息保留在文档行）。
+    /// Document ingestion: chunk → vectorize → store (docs rows reach the
+    /// READY/FAILED terminal states; a failure does not poison the request —
+    /// the error text stays on the document row).
     async fn ingest_doc(
         &self,
         tenant_id: i64,
@@ -235,7 +240,7 @@ impl AiKnowledgeBaseService {
                 a.chunk_count = Set(Some(chunks.len() as u32));
             }
             Err(e) => {
-                // 一次 embedding 故障不让整个请求 500：文档行标 FAILED 保留原因。
+                // One embedding failure never 500s the whole request: the doc row marks FAILED with the reason.
                 a.status = Set(Some("FAILED".into()));
                 a.error_message = Set(Some(e.message.clone()));
             }
@@ -252,7 +257,7 @@ fn doc_id_of(a: &crate::admin::data::sys_ai_docs::ActiveModel) -> i64 {
     }
 }
 
-/// 切片批量落库（原生 SQL：pgvector 列不在实体模型内）。
+/// Batch chunk inserts (native SQL: the pgvector column is outside the entity models).
 async fn insert_chunks(
     db: &sea_orm::DatabaseConnection,
     tenant_id: i64,
@@ -293,8 +298,8 @@ async fn insert_chunks(
     Ok(())
 }
 
-/// RAG 检索核心（chat/agent/content 共用）：query 向量化 → pgvector 余弦
-/// 检索 → 命中内容列表（按分数序）。
+/// The RAG retrieval core (shared by chat/agent/content): vectorize the
+/// query → pgvector cosine → the hit contents ordered by score.
 pub async fn search_knowledge_base(
     state: &Arc<AppState>,
     tenant_id: i64,
@@ -406,9 +411,10 @@ impl crate::proto::gen::services::AiKnowledgeBaseServiceHandlers for AiKnowledge
         let data = require_data(req.data)?;
         let row = self.base_scoped(&ctx, req.id).await?;
         let mut a: crate::data::sys_ai_knowledge_bases::ActiveModel = row.into();
-        // 字段级更新：写入统一过 update_mask 白名单门（无掩码即存量
-        // 全量提交语义）。换 provider/模型不自动重建已入库向量（嵌入索引
-        // 随文档入库时生成）——存量语义原样保留。
+        // Field-level update: writes go through the update_mask whitelist gate
+        // (no mask = the legacy full-commit). Switching provider/model does not
+        // rebuild the already-ingested vectors (the embedding index is made at
+        // ingestion time) — the legacy semantics verbatim.
         let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
         crate::set_masked!(req mask, a, name, data.name, |v: &String| v.clone());
         crate::set_masked!(opt mask, a, description, data.description, |v: &String| Some(
@@ -436,7 +442,7 @@ impl crate::proto::gen::services::AiKnowledgeBaseServiceHandlers for AiKnowledge
             crate::proto::ai::service::v1::delete_ai_knowledge_base_request::QueryBy
         );
         self.base_scoped(&ctx, id).await?;
-        // 级联清文档与切片（含向量列行——原生 SQL）。
+        // Cascade-clear documents and chunks (including vector-column rows — native SQL).
         use sea_orm::ConnectionTrait;
         let _ = self
             .state
@@ -457,7 +463,7 @@ impl crate::proto::gen::services::AiKnowledgeBaseServiceHandlers for AiKnowledge
         Ok(Empty {})
     }
 
-    /// 文本内联入库（UploadDocFile 走文件域上传面，随文件域增量接入）。
+    /// Inline text ingestion (UploadDocFile rides the file-domain upload face; lands with the file-domain increment).
     async fn upload_doc(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -486,8 +492,9 @@ impl crate::proto::gen::services::AiKnowledgeBaseServiceHandlers for AiKnowledge
         })
     }
 
-    /// 文件面入库：本仓文件域的 multipart 通道随文件域增量接入；现以
-    /// 干净 NOT_IMPLEMENTED 声明边界（proto 生成面已挂载，不会 404）。
+    /// File-face ingestion: this repo's file-domain multipart channel lands
+    /// with the file-domain increment; a clean NOT_IMPLEMENTED boundary for
+    /// now (the proto surface is mounted, no 404).
     async fn upload_doc_file(
         &self,
         _ctx: rushwind_http_binding::ctx::RequestContext,
@@ -585,14 +592,14 @@ mod tests {
     fn chunking_walks_with_overlap_and_last_tail() {
         let content = "x".repeat(1200);
         let chunks = split_into_chunks(&content, 500, 50);
-        // 步长 450：0..500, 450..950, 900..1200（尾片短于 size）
+        // Step 450: 0..500, 450..950, 900..1200 (the tail chunk shorter than size)
         assert_eq!(chunks.len(), 3);
         assert_eq!(chunks[2].len(), 300);
-        // 重叠区内容一致
+        // Overlap regions match
         assert_eq!(chunks[0][450..], chunks[1][..50]);
-        // 空内容
+        // Empty content
         assert!(split_into_chunks("", 500, 50).is_empty());
-        // size<=overlap 不死循环
+        // size<=overlap does not spin
         assert!(!split_into_chunks(&"y".repeat(100), 10, 10).is_empty());
     }
 
@@ -602,7 +609,7 @@ mod tests {
         assert_eq!(vec_literal(&[]), "[]");
     }
 
-    // ---- update_mask 门控（sqlite 内存库走真 handler） ----
+    // ---- the update_mask gate (sqlite in-memory db through the real handlers) ----
 
     use crate::data::sys_ai_knowledge_bases as bases;
     use crate::proto::gen::services::AiKnowledgeBaseServiceHandlers as _;
@@ -643,9 +650,10 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 带的 embedding_model/provider_id 都不许动——嵌入配置不被部分更新
-    /// 的表单顺带改掉。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying embedding_model/provider_id
+    /// must not move — embedding config is not a partial-update form's
+    /// side effect.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -686,8 +694,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -698,7 +706,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db).await;
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdateAiKnowledgeBaseRequest {
@@ -720,7 +728,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             me,
             update_req(row.id, AiKnowledgeBase::default(), &["description"]),
@@ -741,13 +749,13 @@ mod chunking_edges {
 
     #[test]
     fn cjk_content_chunks_by_chars_not_bytes() {
-        // 中文按字符切（500 上限是字符数不是字节数——UTF-8 每字 3 字节）
+        // Chinese slices by characters (the 500 cap counts characters, not bytes — UTF-8 is 3 bytes per char)
         let content = "审".repeat(1200);
         let chunks = split_into_chunks(&content, 500, 50);
         assert_eq!(chunks.len(), 3);
         assert_eq!(chunks[0].chars().count(), 500);
         assert_eq!(chunks[2].chars().count(), 300);
-        // 重叠区字符一致
+        // Overlap-region characters match
         assert_eq!(
             chunks[0].chars().skip(450).collect::<String>(),
             chunks[1].chars().take(50).collect::<String>()
@@ -756,19 +764,19 @@ mod chunking_edges {
 
     #[test]
     fn tiny_size_still_advances_and_terminates() {
-        // size=1 无重叠：逐字符切片
+        // size=1, no overlap: per-character chunks
         let chunks = split_into_chunks("abc", 1, 0);
         assert_eq!(chunks, vec!["a", "b", "c"]);
-        // overlap >= size：步长钳到 1，不死循环（防御路径）。
-        // 5 字符、窗 3、步 1：i=0,1,2 各出一片 "yyy"，i=2 时 end 触尾即停。
+        // overlap >= size clamps the step to 1 — no spin (the defensive path).
+        // 5 chars, window 3, step 1: i=0,1,2 each yield "yyy"; at i=2 end hits
         let chunks = split_into_chunks(&"y".repeat(5), 3, 3);
         assert_eq!(chunks, vec!["yyy", "yyy", "yyy"]);
     }
 
     #[test]
     fn whitespace_only_content_yields_no_chunks() {
-        // 纯空白内容不出切片（trim 过滤）——上游"content produced no chunks"
-        // 的 FAILED 文档路径由它触发。
+        // Whitespace-only content produces no chunks (trim-filtered) — the
+        // reference's FAILED-document path fires from here.
         assert!(split_into_chunks("   \n\t  ", 500, 50).is_empty());
     }
 }

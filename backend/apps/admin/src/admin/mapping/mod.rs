@@ -127,9 +127,8 @@ pub use platform::{config_value_type_of, file_provider_of};
 mod tests {
     use super::*;
 
-    /// 每张表与其服务的 proto 枚举全名的绑定关系——表本体从描述符池
-    /// 派生，这里的成对名单是测试的输入面：写错全名会让全值扫描全部
-    /// 落 None 而炸出。
+    /// The table ↔ served proto enum full-name binding — the table bodies
+    /// derive from the descriptor pool; this pairing list feeds the tests:
     fn served_enums() -> Vec<(&'static str, &'static str)> {
         vec![
             (
@@ -250,10 +249,10 @@ mod tests {
         ]
     }
 
-    /// 全值扫描：每张表必须把所服务枚举的每一个取值双向解析成功——
-    /// 全名拼错（枚举不存在）或漏配都在这里炸出。断言走真实表函数
-    /// （[`forward_of`]/[`reverse_of`]），表文件里的绑错全名无法被
-    /// 绕过——错误全名让该表所有取值落 None，这里第一个值就炸。
+    /// The full-value sweep: every table must resolve EVERY value of its
+    /// served enum in both directions — a misspelled full name (enum does
+    /// not exist) or a missing pairing explodes here. Assertions run the
+    /// real table functions ([`forward_of`]/[`reverse_of`]); a table file
     #[test]
     fn tables_resolve_every_proto_value_both_ways() {
         let pool = crate::pool();
@@ -261,8 +260,7 @@ mod tests {
             let ed = pool
                 .get_enum_by_name(ty)
                 .unwrap_or_else(|| panic!("enum not in pool: {table} -> {ty}"));
-            // 哨兵号 -1：双向表回 Some(None)（函数存在但拒绝），单向表回
-            // None（无反向函数）——以此分辨断言面。
+            // Sentinel -1: two-way tables answer Some(None) (the function
             let has_reverse = reverse_of(table, -1).is_some();
             for v in ed.values() {
                 assert_eq!(
@@ -283,8 +281,8 @@ mod tests {
         }
     }
 
-    /// 每张表的**函数本体**按表名调度——扫描测试的执行面；表文件里
-    /// 的全名绑定在此处集中对拍。
+    /// Each table's function BODY dispatched by table name — the sweep
+    /// test's execution face; the full-name bindings in table files
     fn forward_of(table: &str, lit: &str) -> Option<i32> {
         match table {
             "login_audit_action_of" => login_audit_action_of(lit),
@@ -331,7 +329,7 @@ mod tests {
         }
     }
 
-    /// 反向函数调度：`None` 外层 = 该表是单向表（无反向函数）。
+    /// The reverse-function dispatch: an outer `None` = a one-way table (no reverse function).
     fn reverse_of(table: &str, num: i32) -> Option<Option<&'static str>> {
         match table {
             "login_policy_type_of" => Some(login_policy_type_str(num)),
@@ -360,8 +358,7 @@ mod tests {
         }
     }
 
-    /// 此前手写表整体错位一格的取值（去掉 UNSPECIFIED 后从 1 数）按
-    /// proto 编号重新钉死——漂移回归的第一现场。
+    /// The values of the old hand-written table that sat one whole slot off
     #[test]
     fn previously_drifted_tables_pin_the_proto_numbers() {
         assert_eq!(login_audit_action_of("LOGIN"), Some(1));
@@ -406,7 +403,7 @@ mod tests {
         assert_eq!(notification_channel_kind_of("EXT"), Some(5));
     }
 
-    /// 非取值名照旧落 None——域内兜底仍在调用侧。
+    /// Non-value names still answer None — the in-domain fallback stays at the call site.
     #[test]
     fn unknown_values_still_reject() {
         assert_eq!(role_scope_of("WHATEVER"), None);

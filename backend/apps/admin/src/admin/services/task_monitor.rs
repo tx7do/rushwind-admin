@@ -1,12 +1,14 @@
-//! TaskMonitorService — 系统级常驻任务巡检（只读队列投影，无副作用）。
+//! TaskMonitorService — system-level resident-task inspection (a read-only
+//! queue projection, no side effects).
 //!
-//! 上游读 asynq SchedulerEntries + Inspector；本仓对应面是
-//! `rushwind_apalis_jobs` 表（rushwind-apalis-postgres 存储态）与
-//! apalis::cron_jobs 的调度注册表。状态投影：running→active、
-//! pending(attempts=0)→pending、pending(attempts>0)→retry（重试回队列）、
-//! killed→archived（死信）。最近失败明细 = retry+archived 两类行按时间
-//! 倒序合并截断（与上游"retry+archived 合并"语义同形）。调度表尚不存在
-//! （worker 未起过）时全部读空，不视为错误。
+//! The reference reads asynq SchedulerEntries + Inspector; this repo's
+//! counterpart faces are the `rushwind_apalis_jobs` table (the
+//! rushwind-apalis-postgres stored state) and apalis::cron_jobs' scheduling
+//! registry. Status projection: running→active, pending(attempts=0)→pending,
+//! pending(attempts>0)→retry (back in queue), killed→archived (dead letter).
+//! The recent-failure detail = retry + archived rows merged by time
+//! descending and truncated (the reference's "retry+archived merge"
+//! semantics). A missing scheduling table (the worker never started) reads
 
 use std::sync::Arc;
 
@@ -19,7 +21,7 @@ use crate::proto::task::service::v1::{
     SystemTaskScheduleEntry, SystemTaskStateSummary,
 };
 
-/// 最近失败明细每任务类型保留条数（"截断"语义；上游截到常量 5）。
+/// The recent-failure detail's per-type retention (the "truncate" semantics; the reference truncates at the constant 5).
 const RECENT_FAILURES_CAP: usize = 5;
 
 const QUEUE_NAME: &str = "default";
@@ -32,13 +34,13 @@ fn ts(t: DateTimeWithTimeZone) -> Option<pbjson_types::Timestamp> {
     crate::admin::state::datetime_to_ts(t)
 }
 
-/// 下一次触发点：从 now 起逐分钟前扫（调度粒度即分钟；最长扫一天）。
+/// The next fire point: scanning back minute-by-minute from now (scheduling granularity is minutes; at most a day).
 fn next_enqueue(
     spec: &rushwind_transport_cron::CronSpec,
     now: chrono::NaiveDateTime,
 ) -> chrono::NaiveDateTime {
-    // 入队点是 cron 整分点：起点 floor 掉秒（now=10:30:15 → 从 10:31:00 起扫），
-    // 否则返回值会带着 now 的秒尾。
+    // The enqueue point is a cron minute boundary: the start floors off the
+    // seconds (now=10:30:15 → scanning from 10:31:00), otherwise the answer
     use chrono::Timelike as _;
     let minute = now.with_second(0).unwrap_or(now);
     let mut t = minute + chrono::Duration::minutes(1);
@@ -61,7 +63,7 @@ async fn queue_table_exists(db: &DatabaseConnection) -> bool {
 
 #[async_trait::async_trait]
 impl crate::proto::gen::services::TaskMonitorServiceHandlers for TaskMonitorService {
-    /// 一站式巡检：调度条目 + 各任务类型的队列状态与失败明细。
+    /// One-stop inspection: scheduling entries + per-type queue states and failure details.
     async fn inspect_system_tasks(
         &self,
         _ctx: rushwind_http_binding::ctx::RequestContext,
@@ -69,7 +71,7 @@ impl crate::proto::gen::services::TaskMonitorServiceHandlers for TaskMonitorServ
     ) -> Result<InspectSystemTasksResponse, StatusError> {
         let now = crate::admin::data::now();
 
-        // 调度条目：注册表 + 每类型最近一次入队时间（队列行 MAX(created_at)）。
+        // Scheduling entries: the registry + each type's latest enqueue time (the queue rows' MAX(created_at)).
         let mut schedules = Vec::new();
         for (name, spec_str) in crate::admin::server::apalis::schedule_registry() {
             let spec = rushwind_transport_cron::CronSpec::parse(spec_str)
@@ -84,7 +86,7 @@ impl crate::proto::gen::services::TaskMonitorServiceHandlers for TaskMonitorServ
             });
         }
 
-        // 队列表未建（worker 从未起过）→ 全空面，不视为错误。
+        // The queue table not yet built (the worker never started) → an all-empty face, not an error.
         if !queue_table_exists(&self.state.db).await {
             return Ok(InspectSystemTasksResponse {
                 queue: QUEUE_NAME.into(),
@@ -93,16 +95,16 @@ impl crate::proto::gen::services::TaskMonitorServiceHandlers for TaskMonitorServ
             });
         }
 
-        // 每类型最近入队时间（prev）。
+        // Each type's latest enqueue time (prev).
         let prev_rows = self
             .query(
                 "SELECT payload::jsonb->>'type' AS task_type, MAX(created_at) AS last_at \
                  FROM rushwind_apalis_jobs GROUP BY 1",
             )
             .await?;
-        // 队列表时间列生而 TIMESTAMPTZ（框架建表 DDL）——解码必须用
-        // timestamptz 类型，naive 类型会被 sqlx 的 OID 兼容检查拒掉
-        //（此前 naive 解码一直被 .ok() 吞成 None，巡检时间戳恒空）。
+        // The queue table's time columns are born TIMESTAMPTZ (the framework
+        // build DDL) — decoding must use the timestamptz type; a naive type is
+        // rejected by sqlx's OID compatibility check (previously the naive
         let mut prev: Vec<(String, Option<DateTimeWithTimeZone>)> = Vec::new();
         for row in &prev_rows {
             let name: String = row.try_get("", "task_type").unwrap_or_default();
@@ -115,7 +117,7 @@ impl crate::proto::gen::services::TaskMonitorServiceHandlers for TaskMonitorServ
             }
         }
 
-        // 状态摘要：按类型 × 投影桶计数。
+        // The status summary: counts per type × projection bucket.
         let count_rows = self
             .query(
                 "SELECT payload::jsonb->>'type' AS task_type, \
@@ -158,7 +160,7 @@ impl crate::proto::gen::services::TaskMonitorServiceHandlers for TaskMonitorServ
             }
         }
 
-        // 最近失败明细：retry + archived 行按失败时间倒序，每类型截断。
+        // The recent-failure detail: retry + archived rows by failure time descending, truncated per type.
         let fail_rows = self
             .query(
                 "SELECT payload::jsonb->>'type' AS task_type, \
@@ -195,7 +197,7 @@ impl crate::proto::gen::services::TaskMonitorServiceHandlers for TaskMonitorServ
                     .and_then(ts),
                 retried: row.try_get::<i32>("", "attempts").unwrap_or(0).max(0) as u32,
                 max_retry: row.try_get::<i32>("", "max_attempts").unwrap_or(0).max(0) as u32,
-                // 下次重试时间（archived 无）
+                // The next retry time (archived has none)
                 next_process_at: if is_archived {
                     None
                 } else {
@@ -229,7 +231,7 @@ impl crate::proto::gen::services::TaskMonitorServiceHandlers for TaskMonitorServ
 }
 
 impl TaskMonitorService {
-    /// 原生只读查询（巡检面全部走 SQL 投影，不建 SeaORM 实体）。
+    /// Native read-only queries (the inspection face is all SQL projection; no SeaORM entities are built).
     async fn query(&self, sql: &str) -> Result<Vec<sea_orm::QueryResult>, StatusError> {
         self.state
             .db
@@ -254,7 +256,7 @@ mod tests {
             .unwrap()
             .and_hms_opt(10, 30, 15)
             .unwrap();
-        // 每点整：从 10:30 前扫到 11:00
+        // Every hour: scan back from 10:30 to 11:00
         let next = next_enqueue(&hourly, now);
         assert_eq!(
             next,
@@ -263,7 +265,7 @@ mod tests {
                 .and_hms_opt(11, 0, 0)
                 .unwrap()
         );
-        // 当前分钟本身匹配 → 下一分钟起算仍指向下一个匹配点（10:31→11:00）
+        // The current minute itself matches → counting from the next minute still points at the next match (10:31→11:00)
         let now2 = chrono::NaiveDate::from_ymd_opt(2026, 11, 6)
             .unwrap()
             .and_hms_opt(10, 0, 20)
@@ -276,8 +278,8 @@ mod tests {
                 .and_hms_opt(11, 0, 0)
                 .unwrap()
         );
-        // 每分钟通配：下一整分点（now=10:30:15 → 10:31:00，差 45s 而非 60s——
-        // floor 修复后返回值永远落在整分上，不再携带 now 的秒尾）
+        // The per-minute wildcard: the next minute boundary (now=10:30:15 →
+        // 10:31:00, 45s away rather than 60s — after the floor fix the answer
         let every = rushwind_transport_cron::CronSpec::parse("* * * * *").unwrap();
         let next3 = next_enqueue(&every, now);
         assert_eq!(

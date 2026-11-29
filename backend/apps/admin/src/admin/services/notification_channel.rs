@@ -1,8 +1,9 @@
-//! NotificationChannelService — SMTP/webhook/SMS/EXT 渠道 CRUD + 测试发送 +
-//! 扩展渠道 schema 注册表面。
+//! NotificationChannelService — SMTP/webhook/SMS/EXT channel CRUD + test
+//! sends + the extended-channel schema registry face.
 //!
-//! 出站投递（SMTP/WEBHOOK/SMS/EXT sender + 台账）仍随出站里程碑；SendTest
-//! 现阶段按上游 Precheck 语义做"配置在场"校验（不拨号）。
+//! Outbound delivery (SMTP/WEBHOOK/SMS/EXT senders + the ledger) still
+//! lands with the outbound milestone; SendTest currently checks
+//! "configuration present" per the reference Precheck semantics (no dial).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -22,12 +23,12 @@ use pbjson_types::Empty;
 
 use super::channel_schemas;
 
-/// 类型是否属于扩展渠道（settings 整包面；老三样 EMAIL/WEBHOOK/SMS 之外）。
+/// Whether the type is an extended channel (the settings-package face; beyond the original EMAIL/WEBHOOK/SMS trio).
 pub(crate) fn is_ext_type(type_name: &str) -> bool {
     !matches!(type_name, "EMAIL" | "WEBHOOK" | "SMS")
 }
 
-/// 按类型名取 schema（schema 注册表 39 条线性扫，量小不值得建索引）。
+/// The schema for a type name (a linear scan over the 39-entry registry — too small to index).
 fn schema_by_type(type_name: &str) -> Option<ChannelSchema> {
     channel_schemas::schemas()
         .into_iter()
@@ -72,7 +73,7 @@ fn channel_proto(r: crate::admin::data::sys_notification_channels::Model) -> Not
             .as_deref()
             .map(|s| mapping::notification_sign_style_of(s).unwrap_or(0)),
         webhook_payload_template: r.webhook_payload_template,
-        // 回显脱敏：settings 里 sensitive 字段恒空串（前端"留空 = 不修改"）。
+        // Echo redaction: sensitive settings fields are always empty strings (the frontend's "empty = keep").
         settings: Some(sanitize_settings_for_dto(&type_name, r.settings.as_deref())),
         sms_provider: r
             .sms_provider
@@ -96,9 +97,9 @@ pub struct NotificationChannelService {
     pub state: Arc<AppState>,
 }
 
-/// settings 写入规范化：明文 JSON 按 schema 校验必填（值取字符串形态，
-/// 数字/布尔按上游 settingsMap.str 的宽松读法归一）。敏感字段加密随出站
-/// 投递里程碑，存储态暂为校验后的明文——回显侧已按 sensitive 脱敏兜底。
+/// settings write normalization: the plaintext JSON validates required
+/// fields per schema (values in string form; numbers/booleans normalize per
+/// the reference settingsMap.str lenient reading). Sensitive-field
 fn normalize_settings_for_store(type_name: &str, plaintext: &str) -> Result<String, StatusError> {
     let Some(schema) = schema_by_type(type_name) else {
         return Err(status_error(
@@ -131,8 +132,8 @@ fn normalize_settings_for_store(type_name: &str, plaintext: &str) -> Result<Stri
         .map_err(|_| status_error("BAD_REQUEST", "settings is not valid JSON"))
 }
 
-/// 读回显脱敏：settings 里 sensitive 字段值恒为空串；非 JSON 存储态原样返回
-/// （老数据防御）。非扩展渠道无 settings 面，返回空串。
+/// Read-echo redaction: sensitive settings values are always empty strings;
+/// a non-JSON stored state returns verbatim (legacy-data defense).
 fn sanitize_settings_for_dto(type_name: &str, store: Option<&str>) -> String {
     let Some(store) = store.filter(|s| !s.is_empty()) else {
         return String::new();
@@ -151,8 +152,7 @@ fn sanitize_settings_for_dto(type_name: &str, store: Option<&str>) -> String {
     serde_json::to_string(&raw).unwrap_or_default()
 }
 
-/// settings 更新合并：sensitive 字段留空 = 保留已存值；随后按 schema 校验。
-/// 存储态与传入态都按"脱敏视角"处理——调用方给的是回显形态。
+/// settings update merge: an empty sensitive field = keep the stored value;
 fn merge_settings_for_update(
     type_name: &str,
     stored: Option<&str>,
@@ -176,7 +176,7 @@ fn merge_settings_for_update(
         };
         let empty_plain = matches!(v, serde_json::Value::String(s) if s.trim().is_empty());
         if f.sensitive && empty_plain {
-            continue; // 留空 = 保留已存密文/明文
+            continue; // left empty = keep the stored ciphertext/plaintext
         }
         merged.insert(f.name.clone(), v.clone());
     }
@@ -185,12 +185,12 @@ fn merge_settings_for_update(
     normalize_settings_for_store(type_name, &merged_str)
 }
 
-/// 更新载荷的字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码
-/// 即存量 if-let-Some 全量提交语义不变）。name 是 NOT NULL 列走 req 形态
-/// （None 永不写、无可清语义）；`enabled` 的列名是 status（wire 名 ≠ 列名）
-/// 走 opt_named；掩码选中 + 载荷 None = 显式清可空列。settings 域（敏感
-/// 留空保留的合并语义 + 点路径不存在——wire 上是单串 JSON）在 update 内
-/// 单独过门。
+/// The update payload's field writes go through the update_mask whitelist
+/// gate (field-level update semantics; no mask = the legacy if-let-Some
+/// full-commit). name is a NOT NULL column on the req form (None never
+/// writes, no clear semantics); `enabled`'s column is status (wire name ≠
+/// column name) and rides opt_named; selected + None payload = explicit
+/// clear of the nullable columns. The settings domain (the sensitive-empty
 fn apply_fields(
     a: &mut crate::data::sys_notification_channels::ActiveModel,
     data: &NotificationChannel,
@@ -296,7 +296,7 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
             Some(s) => Some(normalize_settings_for_store(type_name, s)?),
             None => {
                 if is_ext_type(type_name) {
-                    // 扩展渠道行必须带配置整包，否则 Precheck/出站无从谈起。
+                    // An extended-channel row must carry the full settings package, or Precheck/outbound have nothing to run on.
                     return Err(status_error("BAD_REQUEST", "settings is empty"));
                 }
                 None
@@ -331,7 +331,7 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
                 .and_then(mapping::notification_sms_provider_str)
                 .map(|s| s.to_string())),
             sms_access_key_id: Set(data.sms_access_key_id),
-            sms_access_secret: Set(None), // has 布尔回显；明文写入口随出站里程碑
+            sms_access_secret: Set(None), // the has boolean echoes; the plaintext write lands with the outbound milestone
             sms_sign_name: Set(data.sms_sign_name),
             sms_template_code: Set(data.sms_template_code),
             sms_app_id: Set(data.sms_app_id),
@@ -360,13 +360,13 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
         let type_name = row.type_column.clone().unwrap_or_default();
         let mut a: crate::admin::data::sys_notification_channels::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // 字段写入统一过 update_mask 白名单门（无掩码即存量全量提交语义）。
+            // Field writes go through the update_mask whitelist gate (no mask = the legacy full-commit).
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             apply_fields(&mut a, data, &mask);
-            // settings 域单独过门：掩码选中且载荷带非空 JSON → 走敏感留空
-            // 保留的合并写（合并本身仍按 schema 校验，非扩展渠道照样拒绝）；
-            // 掩码整域选中 + 载荷缺/空 → 显式清列（settings 在 wire 上是
-            // 单串 JSON，无点路径子段）；无掩码时缺/空 = 不动（存量语义）。
+            // The settings domain passes its own gate: selected + a non-empty
+            // JSON payload → the sensitive-empty-keep merge write (the merge
+            // itself still validates per schema; non-EXT channels reject as
+            // usual); the whole domain selected + missing/empty payload →
             if mask.touches("settings") {
                 match data.settings.as_deref().filter(|s| !s.is_empty()) {
                     Some(v) => {
@@ -408,7 +408,7 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: SendTestEmailRequest,
     ) -> Result<Empty, StatusError> {
-        // 两代测试入口之一：强制 EMAIL 口径走同一套 投递+台账 语义。
+        // One of the two test entries: forced onto the EMAIL doctrine, the same delivery+ledger semantics.
         self.send_test_impl(ctx, req.id, req.recipient, Some("EMAIL"))
             .await
     }
@@ -426,7 +426,7 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
         _ctx: rushwind_http_binding::ctx::RequestContext,
         _req: Empty,
     ) -> Result<ListChannelSchemasResponse, StatusError> {
-        // 扩展渠道 schema 注册表（39 个，前端动态表单数据源）。
+        // The extended-channel schema registry (39 entries; the frontend dynamic form's data source).
         Ok(ListChannelSchemasResponse {
             items: channel_schemas::schemas(),
         })
@@ -434,10 +434,10 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
 }
 
 impl NotificationChannelService {
-    /// 两代测试入口的共同实现（上游 sendTest 同语义）：id/recipient 必填 →
-    /// 平台管理员闸 → 按类型装配测试投递（EMAIL 测试文案 / SMS 真验证码 /
-    /// WEBHOOK 从规则页测 / EXT 按 schema 判 target）→ deliver_once 落台账，
-    /// 失败把回执原文带回调用方。
+    /// The two test entries' shared implementation (the reference sendTest
+    /// semantics): id/recipient required → the platform-admin gate →
+    /// assemble the test delivery per type (EMAIL test copy / SMS a real
+    /// verification code / WEBHOOK from the rules page / EXT target judged by
     async fn send_test_impl(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -472,7 +472,7 @@ impl NotificationChannelService {
             }
             None => row.type_column.clone().unwrap_or_default(),
         };
-        // 按类型装配测试投递（上游 sendTest 分派同构）。
+        // Assemble the test delivery per type (isomorphic to the reference sendTest dispatch).
         let mut params: BTreeMap<String, String> = BTreeMap::new();
         let (event_type, title, content, extra_param) = match type_name.as_str() {
             "EMAIL" => (
@@ -486,8 +486,7 @@ impl NotificationChannelService {
                 None,
             ),
             "SMS" => {
-                // 短信没有"发一封空信"的形态：测试就是发一条真验证码；
-                // 显式点名渠道，测试不依赖路由表。
+                // SMS has no "send an empty letter" form: the test sends a real
                 let code: String = (0..6)
                     .map(|_| char::from(b'0' + rand::random::<u8>() % 10))
                     .collect();
@@ -505,8 +504,7 @@ impl NotificationChannelService {
                 ));
             }
             other if is_ext_type(other) => {
-                // EXT 渠道：按 schema 判定是否要求 target；出站适配器是
-                // 声明边界（sender 内明确报缺），台账照样落行留痕。
+                // EXT channels: the schema decides whether target is required; the
                 if let Some(schema) = schema_by_type(other) {
                     if schema.needs_target && recipient.trim().is_empty() {
                         return Err(status_error(
@@ -608,9 +606,9 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 即便带了 smtp_host/smtp_port 也不许动；enabled 的列名是 status，
-    /// 照样过门。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying smtp_host/smtp_port must not
+    /// move; enabled's column is status, gated as usual.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -652,8 +650,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -663,7 +661,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "渠道").await;
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update_notification_channel(
             ctx(0, 9),
             UpdateNotificationChannelRequest {
@@ -685,7 +683,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update_notification_channel(
             ctx(0, 9),
             update_req(row.id, NotificationChannel::default(), &["smtp_host"]),
@@ -701,15 +699,15 @@ mod tests {
 
     #[test]
     fn settings_write_requires_schema_required_fields() {
-        // WECOM_APP：corpId/corpSecret/agentId 必填
+        // WECOM_APP: corpId/corpSecret/agentId required
         let ok = r#"{"corpId":"wwe8","corpSecret":"s3cret","agentId":1000002}"#;
         assert!(normalize_settings_for_store("WECOM_APP", ok).is_ok());
         let missing = r#"{"corpId":"wwe8"}"#;
         let err = normalize_settings_for_store("WECOM_APP", missing).unwrap_err();
         assert!(err.message.contains("required"), "{err:?}");
-        // 非 EXT 渠道不允许 settings
+        // Non-EXT channels do not allow settings
         assert!(normalize_settings_for_store("EMAIL", ok).is_err());
-        // 坏 JSON
+        // Broken JSON
         assert!(normalize_settings_for_store("WECOM_APP", "{not json").is_err());
     }
 
@@ -720,7 +718,7 @@ mod tests {
         assert!(dto.contains("wwe8"));
         assert!(!dto.contains("s3cret"), "sensitive must mask: {dto}");
         assert!(dto.contains("\"corpSecret\":\"\""));
-        // 非 EXT / 空存储 → 空串
+        // Non-EXT / empty storage → empty string
         assert_eq!(sanitize_settings_for_dto("EMAIL", Some(store)), "");
         assert_eq!(sanitize_settings_for_dto("WECOM_APP", Some("")), "");
     }
@@ -728,7 +726,7 @@ mod tests {
     #[test]
     fn settings_update_merge_keeps_stored_secret_on_empty() {
         let stored = r#"{"corpId":"wwe8","corpSecret":"s3cret","agentId":1000002}"#;
-        // 回显形态回传（corpSecret 空串）→ 保留已存
+        // Echo form round-trips (corpSecret empty) → keep the stored value
         let incoming = r#"{"corpId":"wwe9","corpSecret":"","agentId":1000003}"#;
         let merged = merge_settings_for_update("WECOM_APP", Some(stored), incoming).unwrap();
         assert!(merged.contains("\"corpId\":\"wwe9\""));
@@ -737,7 +735,7 @@ mod tests {
             "stored secret must survive: {merged}"
         );
         assert!(merged.contains("1000003"));
-        // 非空新值 → 覆盖
+        // A non-empty new value → overwrite
         let incoming2 = r#"{"corpSecret":"new-secret"}"#;
         let merged2 = merge_settings_for_update("WECOM_APP", Some(stored), incoming2).unwrap();
         assert!(merged2.contains("new-secret"));
@@ -748,14 +746,14 @@ mod tests {
     fn registry_has_all_39_schemas_with_proto_codes() {
         let all = channel_schemas::schemas();
         assert_eq!(all.len(), 39);
-        // 每条 schema 的类型名都能映射回 proto Type 枚举码，且是 EXT 面
+        // Every schema's type name maps back to a proto Type enum code, and lands in the EXT face
         for s in &all {
             let code = mapping::notification_channel_type_of(&s.r#type)
                 .unwrap_or_else(|| panic!("schema type {} missing proto code", s.r#type));
             assert!(code >= 100, "{s:?} should be an EXT code");
             assert!(!s.label.is_empty());
         }
-        // 抽查一条声明保真（IM 首条）
+        // Spot-check one declaration for fidelity (the first IM entry)
         let wecom = all.iter().find(|s| s.r#type == "WECOM_APP").unwrap();
         assert_eq!(wecom.group, "IM");
         assert_eq!(wecom.label, "企业微信应用消息");

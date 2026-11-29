@@ -5,8 +5,7 @@ enum_map!(notification_event_type_of + notification_event_type_str => "notificat
 
 enum_map!(notification_channel_kind_of + notification_channel_kind_str => "notification.service.v1.Channel");
 
-// 渠道表 type 列 ↔ proto Type 枚举（老三样 + 全部 EXT_* 扩展名，EXT 名称即
-// ent 列值，编码由描述符池按 notification_channel.proto 的 enum Type 给出）。
+// Channel-table type column ↔ the proto Type enum (the original three plus
 enum_map!(notification_channel_type_of + notification_channel_type_str => "notification_channel.service.v1.NotificationChannel.Type");
 
 enum_map!(notification_delivery_status_of => "notification.service.v1.DeliveryStatus");

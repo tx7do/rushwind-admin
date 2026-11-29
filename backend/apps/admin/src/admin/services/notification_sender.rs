@@ -1,14 +1,20 @@
-//! 出站投递 sender 层（上游 data/channel 同构）：按渠道分发的"怎么发"，
-//! sys_notification_channels 表是"用什么账号发"。
+//! The outbound-delivery sender layer (isomorphic to the reference
+//! data/channel): the "how to send" dispatched per channel, while the
+//! sys_notification_channels table is "which account to send with".
 //!
-//! 判据只有一条：渠道有没有"真的试过"。配置类错误（没配/没启用/类型不对/
-//! 地址不合法）＝一条都没发出去 → [`Outcome::Skipped`]；其余（认证被拒、
-//! 连接超时、对端 5xx）＝拨过号了 → [`Outcome::Failed`]。台账据此落
-//! SKIPPED / FAILED，找回密码的回话文案就靠这个区分。
+//! One criterion only: did the channel genuinely TRY. Configuration-class
+//! errors (unconfigured / disabled / wrong type / bad address) = nothing
+//! went out → [`Outcome::Skipped`]; everything else (auth rejected,
+//! connect timeout, peer 5xx) = we dialed → [`Outcome::Failed`]. The
+//! ledger records SKIPPED / FAILED accordingly — the forgot-password reply
+//! wording depends on this split.
 //!
-//! 渠道选择策略收在 [`resolve_channel`] 一处：显式 channel_id 则用该条
-//! （配置页的测试投递），否则取第一个启用的同类型渠道（系统发起的投递）。
-//! EXT_* 扩展渠道是声明边界：schema 必填预检已过、投递面随独立里程碑接入。
+//! Channel selection lives in one place, [`resolve_channel`]: an explicit
+//! channel_id uses that row (the config page's test send), otherwise the
+//! first enabled same-type channel (system-initiated deliveries).
+//! EXT_* extended channels are a declared boundary: the schema required-
+//! field precheck has passed; the delivery face lands in a dedicated
+//! milestone.
 
 use std::collections::BTreeMap;
 
@@ -17,37 +23,37 @@ use sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
 use crate::admin::data::sys_notification_channels as chan;
 use crate::admin::state::StatusError;
 
-/// 一次投递意图（不含模板/参数渲染——正文由调用方给出）。
+/// One delivery intent (no template/parameter rendering — the body comes from the caller).
 pub struct SendRequest {
-    /// 投递目标：EMAIL 收件地址 / WEBHOOK URL / SMS 手机号。
+    /// The delivery target: an EMAIL address / WEBHOOK URL / SMS phone number.
     pub target: String,
     pub title: String,
     pub content: String,
-    /// 显式渠道配置 ID；0 = 由渠道策略自选（第一个启用的同类型渠道）。
+    /// An explicit channel-config id; 0 = channel policy picks (the first enabled same-type channel).
     pub channel_id: i64,
     pub event_type: String,
-    /// 渠道原生参数：SMS 只消费 params["code"]（服务商审核模板的验证码占位值）。
+    /// Channel-native params: SMS consumes only params["code"] (the provider-template's code placeholder).
     pub params: BTreeMap<String, String>,
 }
 
-/// 投递结论：台账的写法由它决定（SENT / FAILED / SKIPPED）。
+/// The delivery verdict: it decides how the ledger records (SENT / FAILED / SKIPPED).
 pub enum Outcome {
     Sent {
         channel_id: i64,
     },
-    /// 拨过号了才走这里；channel_id 在账号已选出时带回（排障先知道走的哪条配置）。
+    /// Only a dialed attempt lands here; channel_id comes back once the account is chosen (troubleshooting knows which config ran).
     Failed {
         channel_id: Option<i64>,
         error: String,
     },
-    /// 一次都没联系对端（配置类原因）。
+    /// The peer was never contacted (a configuration-class reason).
     Skipped {
         error: String,
     },
 }
 
 impl Outcome {
-    /// 台账 status 列的值。
+    /// The ledger status column's value.
     pub fn status(&self) -> &'static str {
         match self {
             Outcome::Sent { .. } => "SENT",
@@ -77,8 +83,7 @@ fn failed(channel_id: Option<i64>, error: impl Into<String>) -> Outcome {
     }
 }
 
-/// 解析实际使用的渠道配置：显式 ID 优先并校验类型与启用状态；0 取第一个
-/// 启用的同类型渠道。一切"渠道用不了"都归 Skipped 语义。
+/// Resolves the channel config actually used: an explicit id wins with type
 async fn resolve_channel(
     db: &sea_orm::DatabaseConnection,
     type_name: &str,
@@ -110,16 +115,16 @@ async fn resolve_channel(
     Ok(row)
 }
 
-/// 分发入口：按渠道类型投递一次。
+/// The dispatch entry: one delivery per channel type.
 pub async fn send(db: &sea_orm::DatabaseConnection, type_name: &str, req: &SendRequest) -> Outcome {
     match type_name {
         "EMAIL" => send_email(db, req).await,
         "WEBHOOK" => send_webhook(db, req).await,
         "SMS" => send_sms(db, req).await,
         other if crate::admin::services::notification_channel::is_ext_type(other) => {
-            // 声明边界：EXT 39 适配器（wecom/dingtalk/feishu 应用消息、
-            // telegram、matrix……各有独立协议与 token 流）随独立里程碑接入；
-            // schema 必填预检已过，这里明确报缺而不是静默吞掉。
+            // Declared boundary: the 39 EXT adapters (wecom/dingtalk/feishu app
+            // messages, telegram, matrix… each with its own protocol and token
+            // flow) land in a dedicated milestone; the schema required-field
             failed(
                 Some(req.channel_id),
                 "ext channel outbound adapters ride their own milestone; settings precheck passed, delivery not wired yet",
@@ -129,7 +134,7 @@ pub async fn send(db: &sea_orm::DatabaseConnection, type_name: &str, req: &SendR
     }
 }
 
-// —— EMAIL（SMTP） ——
+// —— EMAIL (SMTP) ——
 
 async fn send_email(db: &sea_orm::DatabaseConnection, req: &SendRequest) -> Outcome {
     if req.target.trim().is_empty() {
@@ -164,7 +169,7 @@ async fn send_email(db: &sea_orm::DatabaseConnection, req: &SendRequest) -> Outc
     let from_mailbox: Mailbox = match from.parse() {
         Ok(m) => m,
         Err(_) => {
-            // 裸地址形态：补 display name 再解析一次
+            // Bare-address form: add the display name and parse again
             match format!("{from_name} <{from}>").parse() {
                 Ok(m) => m,
                 Err(e) => return skipped(format!("channel [{}] smtp from invalid: {e}", row.id)),
@@ -186,7 +191,7 @@ async fn send_email(db: &sea_orm::DatabaseConnection, req: &SendRequest) -> Outc
     };
 
     use lettre::transport::smtp::client::Tls;
-    // NONE 之外的形态都要 TlsParameters（证书域按 host）
+    // Every form but NONE needs TlsParameters (the certificate domain follows the host)
     let tls_params = match lettre::transport::smtp::client::TlsParameters::new(host.clone()) {
         Ok(p) => p,
         Err(e) => return skipped(format!("channel [{}] tls parameters: {e}", row.id)),
@@ -231,8 +236,7 @@ async fn send_email(db: &sea_orm::DatabaseConnection, req: &SendRequest) -> Outc
 
 // —— WEBHOOK ——
 
-/// CUSTOM/NONE 风格且未配模板时的默认出站 JSON 形状：字段名与顺序都是存量
-/// 对端已在验的东西——业务侧与对端的契约，形状留在本仓（上游 webhookPayload 同构）。
+/// The default outbound JSON shape for CUSTOM/NONE styles without a
 fn default_payload_json(req: &SendRequest) -> serde_json::Value {
     let mut map = serde_json::Map::new();
     map.insert(
@@ -245,7 +249,7 @@ fn default_payload_json(req: &SendRequest) -> serde_json::Value {
         serde_json::Value::String(req.content.clone()),
     );
     if req.params.contains_key("recipient_user_id") || req.params.contains_key("related_id") {
-        // 由 Params 显式携带时才出现（omitempty 语义）
+        // Appears only when Params carries it explicitly (the omitempty semantics)
     }
     if let Some(uid) = req.params.get("recipient_user_id") {
         if let Ok(v) = uid.parse::<u32>() {
@@ -268,9 +272,9 @@ fn rfc3339_now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-/// 出站风格（resolveStyle 同判）：空串按 CUSTOM（NULL 的语义就是"加列之前
-/// 只有 CUSTOM 一种行为"）；认不出的值报错——拼错风格静默按自有方案发出去，
-/// 对端只表现为"签名不对"，排查方向整个是反的。
+/// The outbound style (the resolveStyle judgment): an empty string reads as
+/// CUSTOM (NULL's meaning is "before the column was added, CUSTOM was the
+/// only behavior"); an unrecognizable value errors — a misspelled style
 fn resolve_style(raw: &str) -> Result<&'static str, String> {
     match raw {
         "" => Ok("CUSTOM"),
@@ -285,7 +289,7 @@ fn resolve_style(raw: &str) -> Result<&'static str, String> {
     }
 }
 
-/// 该风格用哪个 body 字段判"对端真的收下了"（三家都会在 HTTP 200 里报失败）。
+/// Which body field of this style proves "the peer really took it" (all three report failures inside HTTP 200).
 fn verdict_field(style: &str) -> Option<&'static str> {
     match style {
         "DINGTALK" | "WECOM" => Some("errcode"),
@@ -294,7 +298,7 @@ fn verdict_field(style: &str) -> Option<&'static str> {
     }
 }
 
-/// 钉钉：base64(hmac_sha256(key=secret, data="<ms>\n<secret>"))。
+/// DingTalk: base64(hmac_sha256(key=secret, data="<ms>\n<secret>")).
 fn sign_dingtalk(secret: &str, timestamp: &str) -> String {
     use hmac::Mac;
     let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes())
@@ -304,11 +308,11 @@ fn sign_dingtalk(secret: &str, timestamp: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes())
 }
 
-/// 飞书：base64(hmac_sha256(key="<s>\n<secret>", data=空))——与钉钉的
-/// key/data 分工恰好相反，两条向量测试各钉一条防记反。
+/// Feishu: base64(hmac_sha256(key="<s>\n<secret>", data=empty)) — the
+/// key/data split is exactly DingTalk's reversed; two vector tests pin one
 fn sign_feishu(secret: &str, timestamp: &str) -> String {
     use hmac::Mac;
-    // key 即待签串、无更新数据（飞书协议形）——mac 不经 update 直取 finalize
+    // The key is the signed string and there is no update data (the Feishu protocol shape) — mac finalizes without update
     let mac =
         hmac::Hmac::<sha2::Sha256>::new_from_slice(format!("{timestamp}\n{secret}").as_bytes())
             .expect("hmac accepts any key length");
@@ -316,7 +320,7 @@ fn sign_feishu(secret: &str, timestamp: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes())
 }
 
-/// CUSTOM：hex(hmac_sha256(secret, "<ts>.<body>"))，时间戳折进签名。
+/// CUSTOM: hex(hmac_sha256(secret, "<ts>.<body>")), the timestamp folded into the signature.
 fn sign_custom_body(secret: &str, timestamp: &str, body: &[u8]) -> String {
     use hmac::Mac;
     let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes())
@@ -327,8 +331,8 @@ fn sign_custom_body(secret: &str, timestamp: &str, body: &[u8]) -> String {
     hex::encode(mac.finalize().into_bytes())
 }
 
-/// 占位符渲染：值一律按 JSON 字符串内容转义、不加引号——放在引号里的
-/// {{title}} 与不放在引号里的 {{timestamp}} 都能用，引号归模板作者。
+/// Placeholder rendering: values always escape as JSON string content
+/// without quotes — a quoted {{title}} and an unquoted {{timestamp}} both
 fn render_template(template: &str, vars: &BTreeMap<String, String>) -> String {
     let mut out = template.to_string();
     for (k, v) in vars {
@@ -344,12 +348,12 @@ fn json_escape(s: &str) -> String {
         .to_string()
 }
 
-/// 一次出站请求的渲染结果：发什么、签名放哪、用什么判成败。
+/// One outbound request's render result: what to send, where the signature goes, how success is judged.
 struct Outbound {
     body: Vec<u8>,
-    /// CUSTOM 风格的签名头；空则不带。
+    /// The CUSTOM-style signature header; empty = not sent.
     timestamp_header: Option<(String, String)>,
-    /// 钉钉拼 URL 的签名参数；None 表示不改地址。
+    /// DingTalk's URL-signature params; None = leave the address alone.
     query: Option<Vec<(String, String)>>,
 }
 
@@ -365,7 +369,7 @@ fn build_outbound(
         chrono::Utc::now().timestamp().to_string()
     };
 
-    // bodySign 只在"签名不依赖正文"的风格里有值；有值才作为 {{sign}} 暴露。
+    // bodySign only has a value in styles whose signature does not depend on the body; with one, it exposes as {{sign}}.
     let mut body_sign = String::new();
     let mut outbound = Outbound {
         body: Vec::new(),
@@ -388,10 +392,10 @@ fn build_outbound(
             }
         }
         "CUSTOM" => {
-            // 头里的时间戳先定下来：它不进正文，也就不可能形成循环。
+            // The timestamp in the header settles first: it never enters the body, so no cycle can form.
             outbound.timestamp_header = Some((timestamp.clone(), String::new()));
         }
-        _ => {} // NONE / WECOM：无签名（企微的凭据在 URL 的 key 上）
+        _ => {} // NONE / WECOM: no signature (WECOM carries its credential in the URL key)
     }
 
     let mut vars: BTreeMap<String, String> = BTreeMap::new();
@@ -427,7 +431,7 @@ fn build_outbound(
     };
     outbound.body = body;
 
-    // 飞书把签名当正文字段：模板渲染之后并进顶层对象。
+    // Feishu takes the signature as a body field: merged into the top-level object after template rendering.
     if style == "FEISHU" && !secret.is_empty() {
         let mut map: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(
             &outbound.body,
@@ -508,8 +512,7 @@ async fn send_webhook(db: &sea_orm::DatabaseConnection, req: &SendRequest) -> Ou
             row.id
         ));
     }
-    // 地址取自 SendRequest.Target（不是渠道行的 webhook_url）：台账的 target
-    // 列回答"这条到底发去了哪里"；webhook_url 的作用域是登记值 + 预检门槛。
+    // The address comes from SendRequest.Target (not the channel row's
     let style = match resolve_style(&row.webhook_sign_style.clone().unwrap_or_default()) {
         Ok(s) => s.to_string(),
         Err(e) => return skipped(format!("channel [{}] {e}", row.id)),
@@ -528,8 +531,8 @@ async fn send_webhook(db: &sea_orm::DatabaseConnection, req: &SendRequest) -> Ou
         Err(e) => return skipped(format!("channel [{}] {e}", row.id)),
     };
 
-    // SSRF 防线（拨号前判定）：私网/回环/元数据/内网后缀拒绝——SKIPPED 语义
-    // （一次都没联系对端）。NOTIFICATION_WEBHOOK_ALLOW_PRIVATE=1 显式放行本机联调。
+    // The SSRF line (judged before dialing): private/loopback/metadata/intranet
+    // suffixes deny — SKIPPED semantics (the peer was never contacted).
     if std::env::var("NOTIFICATION_WEBHOOK_ALLOW_PRIVATE").as_deref() != Ok("1") {
         if let Err(e) = super::net_guard::validate_outbound_url(&req.target) {
             return skipped(format!(
@@ -539,8 +542,8 @@ async fn send_webhook(db: &sea_orm::DatabaseConnection, req: &SendRequest) -> Ou
         }
     }
 
-    // 钉钉把签名拼在 URL query 上：保留对端原本要看的 access_token 等参数，
-    // 只追加两个键——先定最终地址再构造请求。
+    // DingTalk appends the signature onto the URL query: keep the params the
+    // peer expects (access_token et al) and add just two keys — settle the
     let mut endpoint = match reqwest::Url::parse(req.target.trim()) {
         Ok(u) => u,
         Err(e) => return failed(Some(row.id as i64), format!("webhook url parse: {e}")),
@@ -584,7 +587,7 @@ async fn finish_webhook(
             )
         }
     };
-    // 读满一个足够装下"对端那句结论"的量（4KB 上限，与上游 webhookAnswerBytes 同参）。
+    // Read up to a size that holds "the peer's verdict" (a 4KB cap, the reference webhookAnswerBytes parameter).
     let mut snippet = Vec::new();
     while let Ok(Some(chunk)) = resp.chunk().await {
         snippet.extend_from_slice(&chunk);
@@ -603,11 +606,11 @@ async fn finish_webhook(
             ),
         );
     }
-    // 2xx 之后才轮到 body 说话：钉钉/飞书/企微在拦下消息时给的仍然是 200。
+    // Only after 2xx does the body get a say: DingTalk/Feishu/WECOM answer 200 even when rejecting the message.
     if let Some(verdict) = verdict_field(style) {
         let answer: serde_json::Value = match serde_json::from_slice(&snippet) {
             Ok(v) => v,
-            Err(_) => return Outcome::Sent { channel_id }, // 非 JSON：对端已用 2xx 表态，猜它的意思不如承认看不出
+            Err(_) => return Outcome::Sent { channel_id }, // non-JSON: the peer already answered 2xx — guessing its meaning is worse than admitting the read failed
         };
         let code = answer.get(verdict).and_then(|v| v.as_i64()).unwrap_or(0);
         if code != 0 {
@@ -625,10 +628,9 @@ async fn finish_webhook(
     Outcome::Sent { channel_id }
 }
 
-// —— SMS（阿里云 / 腾讯云） ——
+// —— SMS (Aliyun / Tencent Cloud) ——
 
-/// 手机号归一（NormalizePhoneNumber 同判）：剥离空格/连字符/括号，+86 前缀
-/// 摘除；主体 5-20 位纯数字。返回 (裸号, E.164)。
+/// Phone normalization (the NormalizePhoneNumber judgment): strip
 fn normalize_phone(raw: &str) -> Result<(String, String), String> {
     let cleaned: String = raw
         .chars()
@@ -650,8 +652,8 @@ fn normalize_phone(raw: &str) -> Result<(String, String), String> {
     Ok((cleaned.clone(), format!("+{cleaned}")))
 }
 
-/// 阿里云规范百分号编码（RFC3986）：空格用 %20（不是 +）、星号转义、
-/// 波浪号不转义——QueryEscape 三处都与规范不同，逐条修回来。
+/// Aliyun's strict percent-encoding (RFC3986): spaces as %20 (not +), escaped asterisks,
+/// The tilde is not escaped — all three QueryEscape spots differ from the spec; each fixed back.
 fn aliyun_percent_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -665,8 +667,7 @@ fn aliyun_percent_encode(s: &str) -> String {
     out
 }
 
-/// 阿里云 RPC 风格签名（HMAC-SHA1）：stringToSign = "POST&%2F&" +
-/// percentEncode(按参数名排序的 canonical query)，密钥是 AccessKeySecret+"&"。
+/// The Aliyun RPC-style signature (HMAC-SHA1): stringToSign = "POST&%2F&" +
 fn sign_aliyun_rpc(params: &BTreeMap<String, String>, access_secret: &str) -> String {
     use hmac::Mac;
     let canonical: Vec<String> = params
@@ -685,8 +686,7 @@ fn sign_aliyun_rpc(params: &BTreeMap<String, String>, access_secret: &str) -> St
     base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes())
 }
 
-/// TC3-HMAC-SHA256 请求签名：四段派生（date → service → tc3_request →
-/// stringToSign），Credential 里必须带 AccessKeyId。
+/// The TC3-HMAC-SHA256 request signature: the four-stage derivation (date →
 fn sign_tencent_tc3(
     access_key_id: &str,
     access_secret: &str,
@@ -726,8 +726,8 @@ async fn send_sms(db: &sea_orm::DatabaseConnection, req: &SendRequest) -> Outcom
     if req.target.trim().is_empty() {
         return failed(Some(req.channel_id), "sms target is empty");
     }
-    // 没带 code 的投递在选账号之前就拒绝：这是路由/调用方的问题，不是渠道
-    // 配置问题，记 FAILED——不该混进 SKIPPED 让管理员白查一遍配置。
+    // A delivery without a code rejects before account selection: that is a
+    // routing/caller problem, not a channel-config problem — record FAILED,
     let Some(code) = req.params.get("code").filter(|c| !c.is_empty()) else {
         return failed(
             Some(req.channel_id),
@@ -784,7 +784,7 @@ async fn send_sms(db: &sea_orm::DatabaseConnection, req: &SendRequest) -> Outcom
     }
 }
 
-/// SMS 出站配置（上游 sms.Config 同构，channel_id 兼作台账回执）。
+/// The SMS outbound config (isomorphic to the reference sms.Config; channel_id doubles as the ledger receipt).
 struct SmsConfig<'a> {
     channel_id: i64,
     phone: &'a str,
@@ -793,7 +793,7 @@ struct SmsConfig<'a> {
     sign_name: &'a str,
     template_code: &'a str,
     region: &'a str,
-    /// TENCENT 专用（SmsSdkAppId）。
+    /// TENCENT-only (SmsSdkAppId).
     app_id: &'a str,
     code: &'a str,
 }
@@ -997,7 +997,7 @@ async fn send_sms_tencent(cfg: &SmsConfig<'_>) -> Outcome {
             ),
         );
     };
-    // 腾讯云单号 Code=="Ok"（这个 Ok 大小写与阿里云不同）才是发出去了。
+    // A Tencent single-number Code=="Ok" (this Ok's casing differs from Aliyun's) is what "sent" means.
     let status_code = status.get("Code").and_then(|v| v.as_str()).unwrap_or("");
     if status_code != "Ok" {
         let message = status
@@ -1012,9 +1012,9 @@ async fn send_sms_tencent(cfg: &SmsConfig<'_>) -> Outcome {
     Outcome::Sent { channel_id }
 }
 
-/// 一次"落台账-投递-回写"的完整同步投递（上游 deliver 同构）：台账先落
-/// SENDING 行，投递一次（attempts=1），按结论回写。回写失败**不回错**给业务
-/// 侧——信已出去，台账停在 SENDING 由清扫定案；写失败留痕可观测。
+/// One complete synchronous "book-delivery-write-back" delivery (the
+/// reference deliver shape): the ledger lands a SENDING row first, delivers
+/// once (attempts=1), writes back by verdict. A failed write-back does NOT
 pub async fn deliver_once(
     db: &sea_orm::DatabaseConnection,
     channel_type: &str,
@@ -1066,9 +1066,9 @@ mod tests {
 
     #[test]
     fn webhook_signature_vectors_pinned() {
-        // 取自上游 style_test.go 的两条文档向量：钉钉是 key=secret /
-        // data="<ts>\n<secret>"，飞书是 key="<ts>\n<secret>" / data=空——
-        // 分工记反时对端只回一句 "sign not match"，向量把方向钉死。
+        // Two documentation vectors from the reference style_test.go: DingTalk
+        // is key=secret / data="<ts>\n<secret>", Feishu is
+        // key="<ts>\n<secret>" / data=empty — if the split is memorized
         assert_eq!(
             sign_dingtalk("xxx", "1661860880"),
             "dIUMcehSFkPlWOGqwoP5EFcartyN67QSY9wbVW+hTbE="
@@ -1083,7 +1083,7 @@ mod tests {
     fn custom_sign_is_timestamp_folded_body_hmac() {
         let sig = sign_custom_body("s3cret", "1700000000", br#"{"a":1}"#);
         assert_eq!(sig.len(), 64); // hex(sha256)
-                                   // 同参重算一致、换 body 即变
+                                   // same params recompute identically; a different body changes it
         assert_eq!(sig, sign_custom_body("s3cret", "1700000000", br#"{"a":1}"#));
         assert_ne!(sig, sign_custom_body("s3cret", "1700000000", br#"{"a":2}"#));
     }
@@ -1094,7 +1094,7 @@ mod tests {
         for raw in ["CUSTOM", "NONE", "DINGTALK", "FEISHU", "WECOM"] {
             assert_eq!(resolve_style(raw).unwrap(), raw);
         }
-        // 认不出的值报错（大小写/拼写变体都拒）：静默兜成 CUSTOM 会让排查方向整个反掉
+        // Unrecognizable values error (casing/spelling variants all reject): silently defaulting to CUSTOM would invert the whole troubleshooting direction
         for raw in [
             "custom", "DINGTAKL", "DingTalk", "dingtalk", "  FEISHU", "SMS",
         ] {
@@ -1114,20 +1114,20 @@ mod tests {
             event_type: "CHANNEL_TEST_WEBHOOK".into(),
             params,
         };
-        // 钉钉：text 形状，签名进 query
+        // DingTalk: the text shape, signature into the query
         let o = build_outbound("DINGTALK", "sec", "", &req).unwrap();
         let body = String::from_utf8(o.body).unwrap();
         assert!(body.contains(r#""msgtype":"text""#), "{body}");
         assert!(body.contains("标题<t>"), "title 原文经 JSON 转义保留");
         assert_eq!(verdict_field("DINGTALK"), Some("errcode"));
         assert!(o.query.as_ref().unwrap().len() == 2);
-        // CUSTOM：默认出站体带 event_type/recipient_user_id/delivered_at
+        // CUSTOM: the default outbound body carries event_type/recipient_user_id/delivered_at
         let o = build_outbound("CUSTOM", "", "", &req).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&o.body).unwrap();
         assert_eq!(v["event_type"], "CHANNEL_TEST_WEBHOOK");
         assert_eq!(v["recipient_user_id"], 42);
         assert!(v["delivered_at"].as_str().is_some());
-        // CUSTOM + secret：签名进头、时间戳折进签名
+        // CUSTOM + secret: signature into the header, timestamp folded into the signature
         let o = build_outbound("CUSTOM", "sec", "", &req).unwrap();
         let (ts, sig) = o.timestamp_header.clone().unwrap();
         assert!(sig.starts_with("sha256="));
@@ -1135,13 +1135,13 @@ mod tests {
             sig,
             format!("sha256={}", sign_custom_body("sec", &ts, &o.body))
         );
-        // 飞书：签名并入顶层对象
+        // Feishu: the signature merges into the top-level object
         let o = build_outbound("FEISHU", "sec", "", &req).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&o.body).unwrap();
         assert!(v["timestamp"].as_str().is_some());
         assert!(v["sign"].as_str().is_some());
         assert_eq!(verdict_field("FEISHU"), Some("code"));
-        // 坏模板：渲染不出合法 JSON 即拒（SKIPPED 语义）
+        // Broken template: failing to render legal JSON rejects (SKIPPED semantics)
         assert!(build_outbound("NONE", "", "{oops", &req).is_err());
     }
 
@@ -1162,7 +1162,7 @@ mod tests {
         let sig = sign_aliyun_rpc(&params, "testSecret");
         assert_eq!(sig, sign_aliyun_rpc(&params, "testSecret"));
         assert_ne!(sig, sign_aliyun_rpc(&params, "otherSecret"));
-        assert_eq!(sig.len(), 28); // base64(hmac-sha1) = 28 字符
+        assert_eq!(sig.len(), 28); // base64(hmac-sha1) = 28 characters
     }
 
     #[test]
@@ -1196,16 +1196,16 @@ mod tests {
         req.params.insert("related_id".into(), "7".into());
         let v = default_payload_json(&req);
         assert_eq!(v["related_id"], 7);
-        assert!(v.get("recipient_user_id").is_none()); // 只带 related 时 recipient 仍缺省
+        assert!(v.get("recipient_user_id").is_none()); // recipient stays absent when only related rides
     }
 
     #[test]
     fn template_vars_escape_and_unknown_placeholder_survives() {
         let mut vars = BTreeMap::new();
         vars.insert("title".into(), json_escape("He said \"hi\" & left"));
-        // JSON 字符串内容转义：引号与 & 落成 \" 与原文（serde 不 HTML 转义）
+        // JSON string-content escaping: quotes and & become \" and the original (serde does no HTML escaping)
         assert_eq!(vars["title"], "He said \\\"hi\\\" & left");
-        // 未知占位符原样保留（不吞不报——模板作者自己看得见）
+        // Unknown placeholders stay verbatim (not swallowed, not errored — the template author sees them)
         let out = render_template(r#"{"x":"{{nope}}","t":"{{title}}"}"#, &vars);
         assert!(out.contains("{{nope}}"));
         assert!(out.contains("He said"));
@@ -1219,7 +1219,7 @@ mod tests {
         );
         assert_eq!(normalize_phone("13800138000").unwrap().1, "+13800138000");
         assert!(normalize_phone("abc").is_err());
-        assert!(normalize_phone("123").is_err()); // < 5 位
+        assert!(normalize_phone("123").is_err()); // fewer than 5 digits
         assert!(normalize_phone("").is_err());
     }
 }

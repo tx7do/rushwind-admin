@@ -17,9 +17,9 @@ use crate::proto::permission::service::v1::{
 use crate::state::{db_err, not_found, operator_of, AppState, StatusError};
 use pbjson_types::Empty;
 
-/// 行集 → proto 集合，三张绑定/名称面各一次 IN 查询（issue #9d：旧实现
-/// 每行 3 条顺序 SQL × 不分页全量 ≈ 每刷一次权限页上千条查询，抽屉 10 秒+
-/// 卡顿的主因在此）。
+/// Row set → proto set, one IN query per binding/name face (issue #9d: the
+/// old code ran 3 sequential SQL per row × the unpaginated full set ≈ a
+/// thousand queries per permission-page refresh — the drawer's 10-second
 async fn permission_protos(
     state: &AppState,
     rows: Vec<crate::data::sys_permissions::Model>,
@@ -201,9 +201,9 @@ fn api_code(method: &str, path: &str) -> String {
     format!("{resource}:{action}")
 }
 
-/// 绑定整体替换（同步 MERGE 用，事务内）：派生集里每个权限至多挂一菜单/
-/// 一端点（同码族归并后的形态），空派生 = 清空该权限的绑定（上游
-/// AssignSyncBindings 替换语义）。
+/// Whole-binding replacement (the sync MERGE, in-transaction): each
+/// permission in the derived set carries at most one menu / one endpoint
+/// (the merged-per-code-family shape); an empty derivation clears that
 async fn replace_menu_binding(
     txn: &sea_orm::DatabaseTransaction,
     permission_id: i64,
@@ -230,8 +230,8 @@ async fn replace_menu_binding(
     Ok(())
 }
 
-/// 端点绑定替换（同步 MERGE 用，事务内）：api_id 与 (path, method) 快照
-/// 同写——快照是裁决键，api_id 仅历史兼容。
+/// The endpoint-binding replacement (the sync MERGE, in-transaction):
+/// api_id and the (path, method) snapshot write together — the snapshot is
 async fn replace_api_binding(
     txn: &sea_orm::DatabaseTransaction,
     permission_id: i64,
@@ -259,8 +259,8 @@ async fn replace_api_binding(
     Ok(())
 }
 
-/// CRUD 路径的端点绑定写入：按 api_id 解析端点身份后连快照一起落
-/// （api 行已删的 id 落 NULL 快照——不匹配任何端点，fail-closed）。
+/// The CRUD-path endpoint-binding write: resolves the endpoint identity by
+/// api_id and lands the snapshot with it (a deleted api row lands a NULL
 async fn bind_api_rows(
     db: &sea_orm::DatabaseConnection,
     permission_id: i64,
@@ -295,8 +295,8 @@ async fn bind_api_rows(
     Ok(())
 }
 
-/// 一批菜单 id 的全路径，内存父链一次算完（CRUD 绑定写入用：旧实现每
-/// 个 id 逐级 find_by_id 走库，抽屉保存 N 个菜单就是 N 条链路查询）。
+/// Full paths for a batch of menu ids, computed in memory over the parent
+/// chain at once (the CRUD binding writes: the old code walked
 async fn menu_full_paths(
     db: &sea_orm::DatabaseConnection,
     ids: &[i64],
@@ -324,13 +324,13 @@ async fn menu_full_paths(
                 break;
             };
             if !walked.insert(mid) {
-                break; // 环：fail-closed
+                break; // a cycle: fail-closed
             }
             parts.push(row.path.clone().unwrap_or_default());
             current = row.parent_id;
         }
         if current.is_some() {
-            out.insert(*id, None); // 环或超深：不做拼接
+            out.insert(*id, None); // cycle or over-deep: no path is assembled
             continue;
         }
         if !out.contains_key(id) {
@@ -365,31 +365,40 @@ impl PermissionService {
         result
     }
 
-    /// 同步权限点 —— 组与权限点两层全 MERGE 化（仓内不再有删除重建型
-    /// 同步）：派生集（菜单/接口 → 权限码；CATALOG 菜单 → 组）按自然键
-    /// 对齐——
-    ///   * 权限点按 code 对齐（保 id：角色授权/租户模板副本引用零漂移）；
-    ///   * 组按 code 自然键 MERGE（保 id：旧实现 delete_many 全删重建，
-    ///     每次 id 洗牌 + 种子组被清、sys:* 权限的 group_id 成悬挂引用；
-    ///     issue #9a/#9b）。组名取菜单 meta.title（中文随菜单数据走），
-    ///     兜底 menu.name；parent_id 从菜单父链的 CATALOG 组派生（层级
-    ///     恢复，issue #9 分组列表树形）；
-    ///   * 归类（issue #9c）：菜单权限挂最近的 CATALOG 祖先组（旧实现的
-    ///     「权限码前缀匹配 URL 路径」恒假 → 全部落 NULL）；API 权限挂其
-    ///     码族命中菜单的所属组（旧实现命中反而置 NULL、未命中兜底进
-    ///     第一组——用户环境里即 Profile）；两者未命中统一落独立
-    ///     「未分组」组（派生集常驻），不再兜底第一组。
+    /// Sync permissions — groups and permissions both fully MERGE-based (no
+    /// delete-rebuild sync remains in this repo): the derived set (menus/apis
+    /// → permission codes; CATALOG menus → groups) aligns on natural keys —
+    ///   * permissions by code (ids kept: role grants and tenant template
+    ///     copies reference with zero drift);
+    ///   * groups MERGE on the code natural key (ids kept: the old
+    ///     delete_many rebuild shuffled ids every run and wiped the seeded
+    ///     groups, leaving sys:* permissions' group_id dangling — issues
+    ///     #9a/#9b). Group names take the menu meta.title (Chinese rides the
+    ///     menu data), falling back to menu.name; parent_id derives from the
+    ///     CATALOG groups of the menu parent chain (hierarchy restored —
+    ///     issue #9's grouped list tree);
+    ///   * classification (issue #9c): a menu permission hangs off its
+    ///     nearest CATALOG ancestor group (the old "permission-code prefix
+    ///     matches the URL path" never matched → everything landed NULL); an
+    ///     API permission hangs off the group of the menu its code family
+    ///     hits (the old code nulled on a hit and fell back to the first
+    ///     group on a miss — in user environments, Profile); when neither
+    ///     hits, both land in the standalone "ungrouped" group (a permanent
+    ///     member of the derived set) instead of the first-group fallback.
     ///
-    /// `sys:` 前缀的系统权限（登录链路身份权限）不在派生集、不参与对齐。
-    /// 删除段最后跑：权限点级联清角色授权/端点/菜单绑定；组级只收敛
-    /// 「g 码（存量迁移回填标记）+ 零引用 + 非派生」的行——种子组被
-    /// sys:* 权限引用而幸存，手工组（NULL/空码）永不触碰。
+    /// The `sys:`-prefixed system permissions (the login chain's identity
+    /// codes) are not in the derived set and do not participate. The delete
+    /// segment runs last: permission deletes cascade their role grants /
+    /// endpoint / menu bindings; group deletes converge only rows that are
+    /// "g-coded (the migration backfill marker) + zero-referenced +
+    /// non-derived" — seeded groups survive on their sys:* references, and
+    /// manual groups (NULL/empty code) are never touched.
     async fn sync_from_sources_in_txn(
         &self,
         txn: &sea_orm::DatabaseTransaction,
         operator_id: i64,
     ) -> Result<(), StatusError> {
-        // —— 菜单派生基面：ON 菜单，id 序（seed/同步都保证父先于子）——
+        // —— The menu derivation base: ON menus in id order (seed/sync both put parents before children) ——
         let menus = crate::data::sys_menus::Entity::find()
             .filter(crate::data::sys_menus::Column::Status.eq("ON"))
             .order_by_asc(crate::data::sys_menus::Column::Id)
@@ -397,9 +406,11 @@ impl PermissionService {
             .await
             .map_err(db_err)?;
 
-        // parent chain → full path（与授权绑定快照同口径：parent_path + path
-        // 直连——**既有派生口径**，seed 的绝对子路径会重复拼接，权限码因此
-        // 带冗余段；码是自然键，口径一动 = 全量换码 = 角色授权漂移，故保留）。
+        // parent chain → full path (the same doctrine as the authorization
+        // binding snapshots: parent_path + path joined directly — the
+        // EXISTING derivation doctrine; the seed's absolute sub-paths would
+        // double-join, so permission codes carry redundant segments. Codes
+        // are natural keys: moving the doctrine = a full re-code = role-grant
         let mut path_by_id: BTreeMap<i64, String> = BTreeMap::new();
         for menu in &menus {
             let parent_path = menu
@@ -409,8 +420,8 @@ impl PermissionService {
             let full = format!("{}{}", parent_path, menu.path.clone().unwrap_or_default());
             path_by_id.insert(menu.id, full);
         }
-        // 规范化全路径（绝对覆盖 / 相对拼接）——组码没有历史包袱，用干净
-        // 口径；嵌套 CATALOG 的组码不再继承直连口径的冗余段。
+        // Normalized full paths (absolute overrides / relative joins) — group
+        // codes carry no legacy baggage and use the clean doctrine; nested
         let mut norm_path_by_id: BTreeMap<i64, String> = BTreeMap::new();
         for menu in &menus {
             let Some(path) = menu
@@ -434,7 +445,7 @@ impl PermissionService {
             };
             norm_path_by_id.insert(menu.id, full);
         }
-        // 菜单路径末段（单数化）索引：API 资源段 → 菜单 → 组 的匹配锚。
+        // The menu path's last segment (singularized) index: the anchor matching API resource segment → menu → group.
         let segment_menu_by_resource: BTreeMap<String, i64> = menus
             .iter()
             .filter_map(|m| {
@@ -456,7 +467,7 @@ impl PermissionService {
             .iter()
             .filter_map(|m| m.parent_id.map(|p| (m.id, p)))
             .collect();
-        // 菜单名 → 标题（meta.title 中文优先，兜底路由名——issue #9b）。
+        // Menu name → title (meta.title's Chinese wins, falling back to the route name — issue #9b).
         let title_of = |menu: &crate::data::sys_menus::Model| -> String {
             menu.meta
                 .as_ref()
@@ -464,7 +475,7 @@ impl PermissionService {
                 .and_then(|m| m.title)
                 .unwrap_or_else(|| menu.name.clone())
         };
-        // 最近的 CATALOG 祖先（含环防护 32 层）。
+        // The nearest CATALOG ancestor (cycle-guarded at 32 levels).
         let nearest_catalog = |start: i64| -> Option<i64> {
             let mut cur = parent_by_id.get(&start).copied();
             for _ in 0..32 {
@@ -477,7 +488,7 @@ impl PermissionService {
             None
         };
 
-        // —— 组派生集：CATALOG 菜单成组（code = 菜单全路径段），未分组常驻 ——
+        // —— The group derivation set: CATALOG menus become groups (code = the menu full-path segment); "ungrouped" stays resident ——
         struct DerivedGroup {
             code: String,
             name: String,
@@ -520,7 +531,7 @@ impl PermissionService {
             parent_code: None,
         });
 
-        // —— 组 MERGE（自然键 code；命中原位更新保 id，缺失插入）——
+        // —— Group MERGE (natural key code; hit = in-place update keeping the id, miss = insert) ——
         let groups = crate::data::sys_permission_groups::Entity::find()
             .all(txn)
             .await
@@ -589,9 +600,9 @@ impl PermissionService {
             }
         }
 
-        // —— 权限派生集：(code, name, group_code, menu 绑定, api 绑定快照)。
-        // 菜单权限 → 最近的 CATALOG 祖先组；API 权限 → 码族命中菜单的所属
-        // 组；未命中 → 未分组。
+        // —— The permission derivation set: (code, name, group_code, menu
+        // binding, api binding snapshot). Menu permissions → the nearest
+        // CATALOG ancestor group; API permissions → the group of the menu the
         type DerivedPermission = (
             String,
             String,
@@ -652,10 +663,10 @@ impl PermissionService {
                     };
                     owner.and_then(|o| catalog_code_by_menu.get(&o).cloned())
                 })
-                // 码族未命中（绝对路径数据下 2 段 API 码对 ≥3 段菜单码族结构性
-                // 不可能命中）的兜底归类：API 资源段（单数化）对菜单路径末段
-                // （单数化）匹配——/admin/v1/positions → "position" →
-                // /system/position → 系统管理组。仍未命中才落「未分组」。
+                // The fallback when the code family misses (with absolute-path
+                // data, a 2-segment API code structurally cannot match a ≥3
+                // segment menu code family): the API resource segment
+                // (singularized) matches the menu path's last segment
                 .or_else(|| {
                     let resource = code.rsplit(':').nth(1).unwrap_or("");
                     (!resource.is_empty())
@@ -680,19 +691,22 @@ impl PermissionService {
             ));
         }
 
-        // 派生集同码去重（首见胜出，菜单先于接口）：menu_code 丢首段的派生
-        // 口径让多个顶层 CATALOG 同落 "dir" 码——不去重会把同码插成两行权限
-        // （历史行为缺陷，用户库里的 "dir" 重复行即此来源）。
+        // Same-code dedupe of the derived set (first sight wins, menus before
+        // apis): the menu_code doctrine dropping the first segment lands
+        // several top-level CATALOGs on the "dir" code — without the dedupe
+        // the same code would insert two permission rows (the historical
+        // defect; the "dir" duplicates in user databases came from here).
         {
             let mut seen_codes: std::collections::HashSet<String> =
                 std::collections::HashSet::with_capacity(derived.len());
             derived.retain(|(code, ..)| seen_codes.insert(code.clone()));
         }
 
-        // —— 权限 MERGE 三段 ——
-        // 基线：sys: 保留码之外的全部权限（业务面对齐域）。同码多行（历史
-        // 重复派生的存量）收敛到最小 id，其余行随删除段级联清理——对齐域里
-        // 一个 code 只允许一行。
+        // —— The permission MERGE, three segments ——
+        // The baseline: every permission outside the sys: reserved codes (the
+        // business alignment domain). Same-code duplicates (legacy rows from
+        // the historical double-derivation) converge onto the smallest id and
+        // the rest cascade away in the delete segment — one code may hold only
         let mut existing = crate::data::sys_permissions::Entity::find()
             .filter(crate::data::sys_permissions::Column::Code.ne(""))
             .all(txn)
@@ -724,7 +738,7 @@ impl PermissionService {
         let mut merge_hit: std::collections::HashSet<String> =
             std::collections::HashSet::with_capacity(derived.len());
 
-        // 更新段：code 已存在 → 原位更新（保 id），绑定按派生集整体替换。
+        // The update segment: code exists → in-place update (id kept), bindings replaced wholesale from the derived set.
         for (code, name, group_code, menu_id, api_binding) in &derived {
             let Some(exist) = existing_by_code.get(code) else {
                 continue;
@@ -742,10 +756,10 @@ impl PermissionService {
             merge_hit.insert(code.clone());
         }
 
-        // 插入段：派生集有、库没有。
+        // The insert segment: in the derived set, missing from the database.
         for (code, name, group_code, menu_id, api_binding) in &derived {
             if merge_hit.contains(code) || existing_by_code.contains_key(code) {
-                continue; // 防御：命中必进更新段，保留护栏
+                continue; // defensive: a hit always enters the update arm; the guard stays
             }
             let gid = group_code
                 .as_ref()
@@ -766,8 +780,8 @@ impl PermissionService {
             replace_api_binding(txn, perm.id as i64, api_binding).await?;
         }
 
-        // 权限删除段：库有、派生集没有 → 删行并级联清角色授权/端点/菜单
-        // 绑定（授权链上不允许残留指向已删权限行的绑定）。
+        // The permission delete segment: stored but not derived → delete the
+        // row and cascade its role grants / endpoint / menu bindings (the
         let mut gone_ids: Vec<i64> = existing_by_code
             .iter()
             .filter(|(code, _)| !merge_hit.contains(*code))
@@ -803,10 +817,11 @@ impl PermissionService {
                 .map_err(db_err)?;
         }
 
-        // —— 组清理段（存量收敛，只走一次）：g 码（迁移回填标记）+ 零引用
-        // + 非派生 = 旧派生组（英文键名时代）与空手工组；种子组被 sys:*
-        // 权限引用而幸存；NULL/空码手工组与派生组永不进入候选。权限归并
-        // 之后跑：旧派生组的引用已全部重指到语义码组，此刻才真正归零。
+        // —— The group cleanup segment (legacy convergence, runs once): g-coded
+        // (the migration backfill marker) + zero-referenced + non-derived =
+        // the old derived groups (the English-key era) and empty manual
+        // groups; seeded groups survive on their sys:* references; NULL/empty-
+        // code manual groups and derived groups never enter the candidates.
         let derived_ids: std::collections::HashSet<i64> =
             group_id_by_code.values().copied().collect();
         let referenced: std::collections::HashSet<i64> =
@@ -927,11 +942,12 @@ impl crate::proto::gen::services::PermissionServiceHandlers for PermissionServic
             .ok_or_else(|| not_found("permission"))?;
         let mut a: crate::data::sys_permissions::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-            // 存量 if-let-Some 全量提交语义不变）。name/code 是 NOT NULL 列
-            // 走 req 形态（None 永不写、无可清语义）；掩码选中 + 载荷 None =
-            // 显式清可空列。下方 menu/api 绑定重建是子资源写，保留原
-            // "非空才替换"语义，不受掩码门管辖。
+            // Field writes go through the update_mask whitelist gate (field-level
+            // update semantics; no mask = the legacy if-let-Some full-commit).
+            // name/code are NOT NULL columns on the req form (None never
+            // writes, no clear semantics); selected + None payload = explicit
+            // clear of the nullable columns. The menu/api binding rebuild below
+            // is a sub-resource write keeping its "replace only when non-empty"
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(req mask, a, name, data.name, |v: &String| v.clone());
             crate::set_masked!(req mask, a, code, data.code, |v: &String| v.clone());
@@ -1035,12 +1051,12 @@ mod tests {
 
     #[test]
     fn menu_code_derivation_covers_all_menu_types() {
-        // 路径段：跳过首段（locale 前缀）与参数段（:id），资源单数化，连接符 :
+        // Path segments: skip the first (the locale prefix) and parameter segments (:id); singularize the resource; the connector is :
         assert_eq!(menu_code("/sys/users", "用户", "MENU"), "user:view");
         assert_eq!(menu_code("/sys/users/:id", "用户", "MENU"), "user:view");
-        // 朴素去复数会把 "sys" 咬成 "sy"（尾 s 剥除无例外表）——钉死真行为
+        // Naive de-pluralization bites "sys" into "sy" (a no-exception trailing-s strip) — the real behavior pinned
         assert_eq!(menu_code("/app/sys/users", "用户", "MENU"), "sy:user:view");
-        // CATALOG → dir；LINK → jump；EMBEDDED → view
+        // CATALOG → dir; LINK → jump; EMBEDDED → view
         assert_eq!(menu_code("/app/system", "系统", "CATALOG"), "system:dir");
         assert_eq!(
             menu_code("/app/system/links", "外链", "LINK"),
@@ -1050,18 +1066,18 @@ mod tests {
             menu_code("/app/system/embeds", "嵌入", "EMBEDDED"),
             "system:embed:view"
         );
-        // 复数规则：ies → y（categories → category），尾 s 剥除
+        // Plural rules: ies → y (categories → category), strip a trailing s
         assert_eq!(
             menu_code("/app/system/categories", "分类", "MENU"),
             "system:category:view"
         );
-        // 未知类型按 view 兜底
+        // Unknown types fall back to view
         assert_eq!(menu_code("/app/system/x", "x", "GARBAGE"), "system:x:view");
     }
 
     #[test]
     fn button_action_keyword_rule() {
-        // BUTTON 菜单按标题关键词取动作（中英两路）
+        // BUTTON menus take the action from title keywords (both Chinese and English paths)
         assert_eq!(
             menu_code("/app/system/users", "新增用户", "BUTTON"),
             "system:user:create"
@@ -1082,7 +1098,7 @@ mod tests {
             menu_code("/app/system/users", "导出", "BUTTON"),
             "system:user:export"
         );
-        // 无关键词命中 → act（fallback；上游 fallback 词即 act）
+        // No keyword hit → act (the fallback; the reference fallback word is act)
         assert_eq!(
             menu_code("/app/system/users", "奇怪的按钮", "BUTTON"),
             "system:user:act"
@@ -1091,16 +1107,16 @@ mod tests {
 
     #[test]
     fn api_code_maps_method_to_action_and_strips_params() {
-        // /admin/v1 前缀剥除、参数段剥除、资源单数化
+        // The /admin/v1 prefix stripped, parameter segments stripped, resource singularized
         assert_eq!(api_code("GET", "/admin/v1/users"), "user:view");
         assert_eq!(api_code("POST", "/admin/v1/users"), "user:create");
         assert_eq!(api_code("PUT", "/admin/v1/users/{id}"), "user:edit");
         assert_eq!(api_code("DELETE", "/admin/v1/users/{id}"), "user:delete");
-        // /list 后缀的 GET 也是 view（不产生 list:list）
+        // A GET with a /list suffix is also view (no list:list produced)
         assert_eq!(api_code("GET", "/admin/v1/users/list"), "user:view");
-        // 复数资源单数化
+        // Plural resources singularized
         assert_eq!(api_code("GET", "/admin/v1/categories"), "category:view");
-        // 空资源 → 纯动作
+        // Empty resource → the bare action
         assert_eq!(api_code("GET", "/admin/v1/"), "view");
     }
 }
@@ -1211,12 +1227,16 @@ mod sync_tests {
             .map(|g| g.name)
     }
 
-    /// 组 MERGE + 归类修复 + 存量收敛（issue #9a/b/c）：
-    ///   * 组按 code 自然键 MERGE——id 跨同步稳定、组名取 meta.title 中文；
-    ///   * CATALOG 组成组（层级随父链），菜单权限挂 CATALOG 祖先组，API 权限
-    ///     挂码族命中菜单的组，未命中落独立「未分组」；
-    ///   * 种子组（g 码 + sys:* 引用）幸存；无引用的 g 码遗留组收敛删除；
-    ///     NULL 码手工组永不触碰。
+    /// Group MERGE + classification fix + legacy convergence (issues #9a/b/c):
+    ///   * groups MERGE on the code natural key — ids stable across syncs,
+    ///     names from meta.title's Chinese;
+    ///   * CATALOG menus become groups (hierarchy follows the parent chain);
+    ///     menu permissions hang off CATALOG ancestors, API permissions off
+    ///     the group of the menu their code family hits, misses land in the
+    ///     standalone "ungrouped";
+    ///   * seeded groups (g codes + sys:* references) survive; unreferenced
+    ///     g-coded leftover groups converge away; NULL-code manual groups are
+    ///     never touched.
     #[tokio::test]
     async fn sync_merges_groups_and_distributes_permissions() {
         let state = test_state().await;
@@ -1226,7 +1246,7 @@ mod sync_tests {
         let db = &state.db;
         let me = ctx(0, 1);
 
-        // 菜单树：两个 CATALOG + 三个 MENU。
+        // The menu tree: two CATALOGs + three MENUs.
         let system = plant_menu(db, "system", "/system", "CATALOG", None, "系统管理").await;
         let _user = plant_menu(
             db,
@@ -1257,16 +1277,16 @@ mod sync_tests {
         )
         .await;
 
-        // 存量形态：g 码种子组（被 sys:* 引用）、g 码遗留派生组（无引用）、
-        // NULL 码手工组、非派生业务权限（挂遗留组）。
+        // The legacy shape: a g-coded seeded group (sys:* referenced), a
+        // g-coded leftover derived group (unreferenced), a NULL-code manual
         let seed_group = plant_group(db, "系统管理", Some("g1")).await;
         plant_perm(db, "访问后台", "sys:access_backend", Some(seed_group.id)).await;
         let legacy_group = plant_group(db, "profile", Some("g9")).await;
         plant_perm(db, "遗留权限", "legacy:thing", Some(legacy_group.id)).await;
         plant_group(db, "手工组", None).await;
 
-        // API：一个码族命中菜单（position:create → /system/positions），一个
-        // 不命中（access-key:view）。
+        // APIs: one code family hits a menu (position:create →
+        // /system/positions), one misses (access-key:view).
         plant_api(db, "POST", "/admin/v1/positions").await;
         plant_api(db, "GET", "/admin/v1/access-keys").await;
 
@@ -1283,13 +1303,15 @@ mod sync_tests {
         assert_eq!(first["ungrouped"].name, "未分组");
         assert_eq!(first["dashboard"].parent_id, None, "顶层 CATALOG 组无父");
 
-        // 归类：菜单权限挂祖先 CATALOG 组；CATALOG 自身挂本组。权限码沿用
-        // menu_code 的既有派生口径（父链直连 + 丢首段——seed 绝对子路径带出
-        // 冗余段：/system/user → "system:user:view"，本测试即钉住该真值）；
-        // 两个顶层 CATALOG 同落 "dir" 码，派生集同码去重首见胜出（system
-        // 先种 id 更小 → 组归「系统管理」）。API 权限按码族命中挂同组，
-        // 未命中走资源段匹配（position → /system/positions → 系统管理），
-        // 仍未命中落「未分组」。
+        // Classification: menu permissions hang off the ancestor CATALOG
+        // group; a CATALOG hangs off its own group. Permission codes follow
+        // menu_code's existing derivation doctrine (parent-chain direct join +
+        // dropping the first segment — the seed's absolute sub-paths carry
+        // redundant segments: /system/user → "system:user:view"; this test
+        // pins that truth). Two top-level CATALOGs both land the "dir" code;
+        // the derived-set same-code dedupe keeps the first sight (system
+        // seeds first with the smaller id, so the group lands the admin group)
+        // group). API permissions join by code-family hit, misses go to the
         assert_eq!(perm_group(db, "dir").await.as_deref(), Some("系统管理"));
         assert_eq!(
             perm_group(db, "dashboard:console:view").await.as_deref(),
@@ -1308,8 +1330,8 @@ mod sync_tests {
             Some("未分组")
         );
 
-        // 存量收敛：遗留 g9 组随其权限删除而归零；种子组（sys:* 引用）与
-        // 手工组幸存。
+        // Legacy convergence: the leftover g9 group zeroes out with its
+        // permissions; the seeded group (sys:* referenced) and the manual
         assert!(groups::Entity::find_by_id(legacy_group.id)
             .one(db)
             .await
@@ -1343,7 +1365,7 @@ mod sync_tests {
             .unwrap()
             .is_some());
 
-        // 二次同步：组 id 稳定（MERGE 保 id），行数不再增长。
+        // Second sync: group ids stable (MERGE keeps ids), row counts stop growing.
         svc.sync_permissions(me, Empty {}).await.unwrap();
         let second = group_map(db).await;
         assert_eq!(
@@ -1354,8 +1376,8 @@ mod sync_tests {
         assert_eq!(second.len(), first.len(), "二次同步不新增组");
     }
 
-    /// permission_protos 批量面（issue #9d）：绑定与组名走三次 IN 查询，
-    /// 行集形状与逐行版一致。
+    /// The permission_protos batch face (issue #9d): bindings and group names
+    /// in three IN queries, the row-set shape identical to the per-row form.
     #[tokio::test]
     async fn batched_protos_carry_bindings_and_group_names() {
         let state = test_state().await;
@@ -1435,8 +1457,8 @@ mod update_mask_tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 即便带了 code 与 description 也不许动——NOT NULL 列同样受门管辖。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying code and description must not
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -1473,8 +1495,8 @@ mod update_mask_tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清可空列；无掩码时 None 仍是"不动"
-    /// （全量提交语义不回退）。
+    /// Selected + None payload = explicit clear of the nullable columns;
+    /// without a mask None still means "leave it" (full-commit semantics
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -1484,7 +1506,7 @@ mod update_mask_tests {
         let db = &state.db;
         let row = plant(db, "用户查看", "user:view", Some("原始描述")).await;
 
-        // 无掩码：None 不动列（只改 name，description 原样）。
+        // No mask: None leaves the column alone (only name changes; description untouched).
         svc.update(
             ctx(0, 1),
             UpdatePermissionRequest {
@@ -1506,7 +1528,7 @@ mod update_mask_tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             ctx(0, 1),
             update_req(row.id, Permission::default(), &["description"]),

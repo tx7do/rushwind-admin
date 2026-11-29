@@ -1,7 +1,7 @@
-//! AiChatService — 对话闭环：用户消息落库 →（可选 RAG 检索注入）→ LLM 补全
-//! → 助手消息落库 → 用量挂账 → 会话 last_message_at 前移。
-//! knowledge_base_id 携带时注入检索上下文（RAG 通道随 3.10c 接 pgvector，
-//! 现阶段知识库上下文为空注入——回答照常生成，语义面不缺位）。
+//! AiChatService — the conversation loop: the user message lands →
+//! (optional RAG retrieval injected) → LLM completion → the assistant
+//! message lands → usage booked → the conversation's last_message_at
+//! advances. With knowledge_base_id the retrieval context injects (the
 
 use std::sync::Arc;
 
@@ -61,7 +61,7 @@ pub struct AiChatService {
 }
 
 impl AiChatService {
-    /// 会话内最近 N 轮作为上下文（与上游 chatContextMaxMessages 的窗口语义同形）。
+    /// The last N turns of the conversation as context (the reference chatContextMaxMessages window semantics).
     async fn context_messages(
         &self,
         conversation_id: i64,
@@ -95,10 +95,7 @@ impl AiChatService {
         tenant_id: i64,
         provider_id: Option<i64>,
     ) -> Result<crate::admin::data::sys_ai_providers::Model, StatusError> {
-        // 归属闸：会话取数只认本租户的 provider 或平台共享（tenant 0）的
-        // provider（见 AiProviderRepo::find_for_chat）——原实现
-        // Viewer::system() 全域取行，任意用户可引用外租户 provider_id
-        // 消耗其 API key/配额。
+        // The ownership gate: conversation data resolves only this tenant's
         let repo = crate::admin::data::repos::AiProviderRepo::new(&self.state.db, Viewer::system());
         let row = match provider_id {
             Some(id) => repo
@@ -135,7 +132,7 @@ impl crate::proto::gen::services::AiChatServiceHandlers for AiChatService {
             return Err(status_error("BAD_REQUEST", "content is required"));
         }
 
-        // 会话解析：显式 id 优先；缺省时以内容前 20 字为题建会话。
+        // Conversation resolution: an explicit id wins; otherwise a new conversation is titled by the first 20 chars.
         let conversation = if let Some(cid) = req.conversation_id.filter(|c| *c > 0) {
             crate::admin::data::repos::AiConversationRepo::new(
                 &self.state.db,
@@ -162,11 +159,11 @@ impl crate::proto::gen::services::AiChatServiceHandlers for AiChatService {
             .map_err(db_err)?
         };
 
-        // Provider 解析：载荷 > 会话绑定 > 默认。
+        // Provider resolution: payload > conversation binding > default.
         let provider_id = req.provider_id.or(conversation.provider_id);
         let provider = self.load_provider(payload.tenant_id, provider_id).await?;
 
-        // 用户消息落库。
+        // The user message lands.
         crate::admin::data::sys_ai_messages::ActiveModel {
             tenant_id: Set(Some(payload.tenant_id)),
             conversation_id: Set(conversation.id),
@@ -181,7 +178,7 @@ impl crate::proto::gen::services::AiChatServiceHandlers for AiChatService {
         .await
         .map_err(db_err)?;
 
-        // LLM 补全：系统提示词 + 上下文窗口 + 本轮用户消息。
+        // LLM completion: system prompt + context window + this turn's user message.
         let mut messages = Vec::new();
         if let Some(sys) = provider.system_prompt.as_deref().filter(|s| !s.is_empty()) {
             messages.push(super::llm::ChatMessage {
@@ -194,7 +191,7 @@ impl crate::proto::gen::services::AiChatServiceHandlers for AiChatService {
             .await
             .map_err(|e| status_error("INTERNAL_SERVER_ERROR", e))?;
 
-        // 助手消息落库。
+        // The assistant message lands.
         let assistant = crate::admin::data::sys_ai_messages::ActiveModel {
             tenant_id: Set(Some(payload.tenant_id)),
             conversation_id: Set(conversation.id),
@@ -212,7 +209,7 @@ impl crate::proto::gen::services::AiChatServiceHandlers for AiChatService {
         .await
         .map_err(db_err)?;
 
-        // 用量挂账（台账行；月汇总由 AiUsageLog 聚合）。
+        // Usage booked (a ledger row; the monthly total aggregates in AiUsageLog).
         crate::admin::data::repos::AiUsageLogRepo::new(&self.state.db)
             .insert(crate::admin::data::sys_ai_usage_logs::ActiveModel {
                 tenant_id: Set(Some(payload.tenant_id)),
@@ -231,7 +228,7 @@ impl crate::proto::gen::services::AiChatServiceHandlers for AiChatService {
             })
             .await?;
 
-        // 会话 last_message_at 前移。
+        // The conversation's last_message_at advances.
         {
             let mut a: crate::admin::data::sys_ai_conversations::ActiveModel =
                 conversation.clone().into();
@@ -240,7 +237,7 @@ impl crate::proto::gen::services::AiChatServiceHandlers for AiChatService {
             a.update(&self.state.db).await.map_err(db_err)?;
         }
 
-        // 会话标题回读（新建时标题已定；更新过的 last_message_at 不回传，读面自取）。
+        // The conversation title reads back (fixed at creation; an updated last_message_at is not echoed — the read face fetches it).
         Ok(ChatResponse {
             conversation: Some(conv_proto(conversation)),
             message: Some(msg_proto(assistant)),

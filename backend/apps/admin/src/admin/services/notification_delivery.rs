@@ -1,6 +1,8 @@
-//! NotificationDeliveryService — 投递台账的平台级只读视图。
+//! NotificationDeliveryService — the delivery ledger's platform-level
+//! read-only view.
 //!
-//! 台账行由投递链写入(当前只有测试投递一条入口),本服务只回答"发生了什么"。
+//! Ledger rows are written by the delivery chain (the test send is currently
+//! the only entry); this service answers "what happened".
 
 use std::sync::Arc;
 

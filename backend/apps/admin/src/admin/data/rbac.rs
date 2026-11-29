@@ -12,11 +12,9 @@ pub mod sys_roles {
         pub tenant_id: Option<i64>,
         pub name: String,
         pub code: String,
-        /// 父角色（权限继承：子角色权限集必须 ⊆ 父角色已绑定权限集）；
-        /// NULL = 根角色。
+        /// Parent role (permission inheritance: the child's permission set must
         pub parent_id: Option<i64>,
-        /// 默认首页路由：该角色用户的登录落地页；NULL = 系统默认首页。
-        /// 多角色用户由 /me 链按 sort_order（同序按 id）取第一个非空者。
+        /// Default landing route: the login landing page for this role's users;
         pub home_path: Option<String>,
         #[sea_orm(default_value = false)]
         pub is_protected: Option<bool>,
@@ -147,9 +145,8 @@ pub mod sys_permission_groups {
         pub id: i64,
         pub parent_id: Option<i64>,
         pub name: String,
-        /// 自然键（同步 MERGE 的对齐锚）：派生组 = 菜单全路径段（如
-        /// "system"、"dashboard"），种子组 = 语义码，存量行迁移回填
-        /// 'g'||id。NULL/空 = 手工组——同步不触碰。
+        /// Natural key (the sync MERGE alignment anchor): derived groups =
+        /// menu full-path segments ("system", "dashboard", …), seeded groups =
         pub code: Option<String>,
         pub module: Option<String>,
         pub path: Option<String>,
@@ -180,11 +177,9 @@ pub mod sys_permission_apis {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub permission_id: Option<i64>,
-        /// 旧版按 api_id 绑定（id 重编号即漂移）；快照列落地后仅作历史
-        /// 兼容保留，裁决与写入都以 (endpoint_path, endpoint_method) 为准。
+        /// The legacy api_id binding (an id renumber was a drift); after the
         pub api_id: Option<i64>,
-        /// 绑定端点身份快照——与 authorizer 路由闸/策略链的裁决键同形，
-        /// 免疫 sys_apis 删除重建（上游 7eb7f9f0 同语义）。
+        /// The bound endpoint-identity snapshot — the same adjudication key the
         pub endpoint_path: Option<String>,
         pub endpoint_method: Option<String>,
         pub created_by: Option<i64>,
@@ -210,8 +205,7 @@ pub mod sys_permission_menus {
         pub id: i64,
         pub permission_id: Option<i64>,
         pub menu_id: Option<i64>,
-        /// 菜单全路径快照——绑定键与身份同形，菜单删除重建不再漂移授权
-        /// （绝对路径子菜单按 path 原样，不做父链拼接；上游 836334e3 同语义）。
+        /// The menu full-path snapshot — binding key and identity share one
         pub full_path: Option<String>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,

@@ -85,8 +85,8 @@ fn tenant_proto(r: crate::admin::data::sys_tenants::Model) -> Tenant {
     }
 }
 
-/// 管理员名回填（参照 enrichRelations 的 AdminUserName 面，username
-/// 形态；best-effort）。回收站面（ListDeletedTenants）参照不回填，保持裸。
+/// The admin-name backfill (the reference enrichRelations AdminUserName
+/// face, the username form; best-effort). The recycle-bin face
 async fn bind_admin_user_names(state: &AppState, items: &mut [Tenant]) {
     let ids: std::collections::BTreeSet<i64> =
         items.iter().filter_map(|t| t.admin_user_id).collect();
@@ -114,8 +114,8 @@ pub struct TenantService {
 }
 
 impl TenantService {
-    /// 平台管理员闸（requirePlatformAdmin 同语义）：租户名录/详情/查重是
-    /// 平台专属读口，租户侧自查走 MyTenantUsageService。
+    /// The platform-admin gate (the requirePlatformAdmin semantics): the
+    /// tenant directory / detail / existence checks are platform-only read
     async fn require_platform_admin(
         &self,
         ctx: &rushwind_http_binding::ctx::RequestContext,
@@ -361,8 +361,8 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListTenantResponse, StatusError> {
-        // 租户名录含全平台客户名称/状态/到期/套餐——平台专属读口
-        // （P2 收闸；租户侧自查走 MyTenantUsageService，不经本服务）。
+        // The tenant directory carries the whole platform's customer names /
+        // statuses / expiry / plans — a platform-only read face (the P2 gate;
         self.require_platform_admin(&ctx, "tenant list").await?;
         let repo = crate::admin::data::repos::TenantRepo::new(&self.state.db);
         let (rows, total) = repo.paged_list(&req).await?;
@@ -379,7 +379,7 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetTenantRequest,
     ) -> Result<Tenant, StatusError> {
-        // 平台专属读口（P2 收闸，与 list 同口径）。
+        // A platform-only read face (the P2 gate, the same doctrine as list).
         self.require_platform_admin(&ctx, "tenant detail").await?;
         let Some(query) = req.query_by else {
             return Err(status_error("BAD_REQUEST", "query_by required"));
@@ -395,7 +395,7 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: CreateTenantRequest,
     ) -> Result<Empty, StatusError> {
-        // 平台专属写口（P2 收闸补齐）：租户是平台资产，读写两侧同口径。
+        // A platform-only write face (the P2 gate completion): tenants are platform assets; both faces take the same doctrine.
         self.require_platform_admin(&ctx, "tenant create").await?;
         let payload = operator_of(&ctx)?;
         let data = crate::admin::state::require_data(req.data)?;
@@ -453,8 +453,8 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: UpdateTenantRequest,
     ) -> Result<Empty, StatusError> {
-        // 平台专属写口（P2 收闸补齐）：原实现只验身份，任何登录用户可改
-        // 任意租户的 status/plan/expired_at。
+        // A platform-only write face (the P2 gate completion): the original
+        // checked identity only — any logged-in user could rewrite any
         self.require_platform_admin(&ctx, "tenant update").await?;
         let _ = operator_of(&ctx)?;
         let repo = crate::admin::data::repos::TenantRepo::new(&self.state.db);
@@ -464,8 +464,8 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
             .ok_or_else(|| not_found("tenant"))?;
         let mut a: crate::admin::data::sys_tenants::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // update_mask 白名单门（字段级更新语义）：无掩码 = 存量全量
-            // 提交语义；有掩码只有选中字段可动。
+            // The update_mask whitelist gate (field-level update semantics): no
+            // mask = the legacy full-commit; with a mask only selected fields move.
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(req mask, a, name, data.name, |v: &String| v.clone());
             crate::set_masked!(opt mask, a, domain, data.domain, |v: &String| Some(
@@ -486,8 +486,8 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
             crate::set_masked!(opt mask, a, status, data.status, |v: &i32| Some(
                 status_to_str(*v)
             ));
-            // UNSPECIFIED (0) carries no opinion on a partial update——过滤
-            // 后的载荷 None（含 0）在掩码下也不写列（审核态无清值语义）。
+            // UNSPECIFIED (0) carries no opinion on a partial update — a
+            // filtered payload None (including 0) writes no column under a
             crate::set_masked!(
                 req_named mask,
                 a,
@@ -513,8 +513,8 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeleteTenantRequest,
     ) -> Result<Empty, StatusError> {
-        // 平台专属写口（P2 收闸补齐）：delete 触发 cleanup_rows 级联清数，
-        // 是全系统破坏面最大的单口。
+        // A platform-only write face (the P2 gate completion): delete triggers
+        // the cleanup_rows cascade — the single most destructive opening in
         self.require_platform_admin(&ctx, "tenant delete").await?;
         let id = crate::query_by_id!(
             req.query_by,
@@ -538,8 +538,8 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         Ok(Empty {})
     }
 
-    /// 回收站列表：停车行（deleted_at 非空），删除时间降序（issue #3）。
-    /// 与 list 同口径的平台专属读口。
+    /// The recycle-bin list: parked rows (deleted_at set), deletion time
+    /// descending (issue #3). A platform-only read face, the same doctrine
     async fn list_deleted_tenants(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -555,11 +555,11 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         })
     }
 
-    /// 回收站恢复：清删除标记并置回在营态（issue #3）。停车租户恢复后是
-    /// 空壳（delete 时关联行已级联清理，admin_user_id 指向已删用户仅是
-    /// 历史痕迹）——平台管理员恢复后需另行补管理员（create_tenant_with_admin
-    /// 面向新租户，不适用）；恢复前查重 alive 域的 code/name，防止停车期间
-    /// 被新建租户占用。
+    /// Recycle-bin restore: clear the deletion marks and return to active
+    /// (issue #3). A restored parked tenant is an empty shell (the delete
+    /// trail) — after a platform-admin restore the admin must be re-provisioned
+    /// separately (create_tenant_with_admin targets new tenants; it does not
+    /// apply). Before restoring, the alive domain's code/name dedupe guards
     async fn restore_tenant(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -575,7 +575,7 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         if row.deleted_at.is_none() {
             return Err(status_error("BAD_REQUEST", "tenant is not parked"));
         }
-        // alive 域查重：code/name 被在营租户占用即拒绝（与 create 同文案）。
+        // The alive-domain dedupe: code/name occupied by an active tenant rejects (the create wording).
         if !row.code.is_empty() && repo.find_by_code(&row.code).await?.is_some() {
             return Err(status_error("BAD_REQUEST", "tenant already exists"));
         }
@@ -591,8 +591,8 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         Ok(Empty {})
     }
 
-    /// 回收站彻底删除：级联清残余关联行后硬删租户行，不可逆（issue #3）。
-    /// 只对停车行生效——在营租户请走 delete（停车）而非直接抹除。
+    /// The recycle-bin purge: cascades the remaining relation rows then hard-
+    /// deletes the tenant row — irreversible (issue #3). Only parked rows;
     async fn purge_tenant(
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
@@ -623,7 +623,7 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: CreateTenantWithAdminUserRequest,
     ) -> Result<Empty, StatusError> {
-        // 平台专属写口（P2 收闸补齐）：与 create 同口径。
+        // A platform-only write face (the P2 gate completion): the create doctrine.
         self.require_platform_admin(&ctx, "tenant create").await?;
         let payload = operator_of(&ctx)?;
         let tenant_data = req
@@ -657,8 +657,8 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
             return Err(e);
         }
         txn.commit().await.map_err(db_err)?;
-        // 参照 CreateTenantWithAdminUser 的 defer（提交成功后 `_ =` 静默）：
-        // 该路径会复制模板角色的权限绑定，策略装载面随新租户变化。
+        // The reference CreateTenantWithAdminUser's defer (silently `_ =` after
+        // a successful commit): this path copies template-role permission
         crate::admin::authorizer::reset_policies(&self.state).await;
         Ok(Empty {})
     }
@@ -668,7 +668,7 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: TenantExistsRequest,
     ) -> Result<TenantExistsResponse, StatusError> {
-        // 唯一消费方是平台管理员的租户抽屉 code/name 查重，随读口一并收闸。
+        // The only consumer is the platform admin's tenant-drawer code/name dedupe; gated together with the reads.
         self.require_platform_admin(&ctx, "tenant exists").await?;
         // OR semantics.
         let repo = crate::admin::data::repos::TenantRepo::new(&self.state.db);
@@ -681,8 +681,8 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetTenantUsageRequest,
     ) -> Result<TenantUsage, StatusError> {
-        // 归属闸：平台管理员看任意租户用量，租户成员只看自己（防跨租户
-        // 用量探测）。
+        // The ownership gate: platform admins see any tenant's usage; tenant
+        // members only their own (blocking cross-tenant usage probing).
         let payload = operator_of(&ctx)?;
         let tid = req.id;
         if payload.is_platform_admin != Some(true) && payload.tenant_id != tid {
@@ -699,7 +699,7 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: CleanupTenantDataRequest,
     ) -> Result<Empty, StatusError> {
-        // 平台专属写口（P2 收闸补齐）：cleanup_rows 级联清 30+ 张表。
+        // A platform-only write face (the P2 gate completion): cleanup_rows cascades over 30+ tables.
         self.require_platform_admin(&ctx, "tenant cleanup").await?;
         let _ = operator_of(&ctx)?;
         self.cleanup_rows(req.id).await?;
@@ -715,9 +715,10 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
     }
 }
 
-/// 用量与配额计算：平台管理员按租户查（TenantService.GetUsage）与租户
-/// 自助查（MyTenantUsageService.GetMyTenantUsage）共享同一内核。
-/// 存储用量/API 调用计数与配额行随各自的计费面里程碑接入，现读零值。
+/// Usage and quota computation: the platform-admin per-tenant query
+/// (TenantService.GetUsage) and the tenant self-service query
+/// (MyTenantUsageService.GetMyTenantUsage) share one core. Storage usage /
+/// API call counters and the quota rows land with their own billing
 pub(crate) async fn usage_for(
     state: &Arc<AppState>,
     tenant_id: i64,
@@ -752,7 +753,7 @@ mod tests {
     use crate::proto::identity::service::v1::delete_tenant_request::QueryBy as DeleteQueryBy;
     use crate::testsupport::{ctx, test_state};
 
-    /// 平台管理员 ctx（tid=0 + ipa=true）：租户名录/详情是平台专属读口。
+    /// A platform-admin ctx (tid=0 + ipa=true): the tenant directory/detail are platform-only reads.
     fn admin_ctx() -> rushwind_http_binding::ctx::RequestContext {
         let mut c = ctx(0, 1);
         if let Some(claims) = c.claims.as_mut() {
@@ -770,10 +771,10 @@ mod tests {
         }
     }
 
-    /// 审核状态全链往返（issue #6a）：create 尊重入参、读面按 proto 枚举
-    /// 原样返回（1=PENDING/2=APPROVED/3=REJECTED）、update 可改——保存的
-    /// 是「已通过」就不再显示「待审核」。删除是停车不是消失：列表不再
-    /// 出现（issue #6b）。
+    /// The audit-status full round trip (issue #6a): create honors the input,
+    /// reads answer the proto enum verbatim (1=PENDING/2=APPROVED/3=REJECTED),
+    /// and update may change it — a saved APPROVED stops showing as PENDING.
+    /// Delete parks rather than erases: the list no longer shows it (issue #6b).
     #[tokio::test]
     async fn audit_status_round_trip_and_parked_invisibility() {
         let state = test_state().await;
@@ -881,9 +882,10 @@ mod tests {
         .expect("parked code/name is reusable");
     }
 
-    /// 回收站三操作全链（issue #3）：删除停车 → trash 列表可见 → code 被
-    /// 在营租户占用时 restore 拒绝 → purge 硬删（unfiltered 也不再可见，
-    /// 关联行随级联清空）→ 在营行直接 purge 被拒。
+    /// The recycle-bin trio end to end (issue #3): delete parks → the trash
+    /// list shows it → restore rejects while an active tenant holds the code →
+    /// purge hard-deletes (invisible even to unfiltered, relation rows
+    /// cascaded away) → purging an active row directly is denied.
     #[tokio::test]
     async fn recycle_bin_chain() {
         let state = test_state().await;
@@ -906,7 +908,7 @@ mod tests {
             .unwrap();
         let acme_id = listed.items[0].id.unwrap() as i64;
 
-        // 停车。
+        // Parked.
         svc.delete(
             me.clone(),
             DeleteTenantRequest {
@@ -916,7 +918,7 @@ mod tests {
         .await
         .unwrap();
 
-        // trash 列表可见。
+        // Visible in the trash list.
         let trash = svc
             .list_deleted_tenants(me.clone(), PagingRequest::default())
             .await
@@ -925,8 +927,8 @@ mod tests {
         assert_eq!(trash.items[0].id, Some(acme_id));
         assert!(trash.items[0].deleted_by.is_some(), "deleted_by stamped");
 
-        // 在营对照：占用者与 acme 同 code/name（停车腾出唯一性后才建得成
-        // ——这正是 #6b 的 exists 闸语义，也构成 restore 的冲突场景）。
+        // The active contrast: the occupant shares acme's code/name (it could
+        // only be created after parking freed the uniqueness — exactly #6b's
         svc.create(
             me.clone(),
             CreateTenantRequest {
@@ -941,7 +943,7 @@ mod tests {
             .unwrap();
         let occupant_id = alive.items[0].id.unwrap() as i64;
 
-        // 在营行直接 purge 被拒。
+        // Purging an active row directly is denied.
         let err = svc
             .purge_tenant(
                 me.clone(),
@@ -954,7 +956,7 @@ mod tests {
             "purging a live tenant is rejected"
         );
 
-        // code 被在营租户占用时 restore 拒绝。
+        // Restore rejects while an active tenant holds the code.
         let err = svc
             .restore_tenant(
                 me.clone(),
@@ -964,7 +966,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.reason, "BAD_REQUEST", "occupied code blocks restore");
 
-        // purge 掉占用者后再 restore 成功。
+        // After purging the occupant, restore succeeds.
         svc.delete(
             me.clone(),
             DeleteTenantRequest {
@@ -1007,19 +1009,19 @@ mod tests {
             Some(1),
             "restored tenant reads ON"
         );
-        // 空壳语义：停车时关联行已被级联清理。
+        // The empty-shell semantics: the relation rows cascaded away at parking time.
         let repo = crate::data::repos::TenantRepo::new(&state.db);
         assert_eq!(repo.user_count(acme_id).await, 0, "restore is a shell");
     }
 
-    /// 回收站三操作全部平台闸：非平台管理员 403（对齐 list/get 的 P2 闸）。
+    /// All three recycle-bin operations gate on platform admin: non-admins answer 403 (aligned with list/get's P2 gate).
     #[tokio::test]
     async fn recycle_bin_is_platform_gated() {
         let state = test_state().await;
         let svc = TenantService {
             state: state.clone(),
         };
-        let me = ctx(7, 1); // 非 ipa
+        let me = ctx(7, 1); // not ipa
         for err in [
             svc.list_deleted_tenants(me.clone(), PagingRequest::default())
                 .await
@@ -1044,8 +1046,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门：掩码只选 domain 时，载荷里多带的 industry/
-    /// remark 不许落列。
+    /// The update_mask whitelist gate: with only domain selected, extra
+    /// payload industry/remark must not land.
     #[tokio::test]
     async fn mask_gates_unlisted_tenant_fields() {
         let state = test_state().await;
@@ -1116,8 +1118,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列；audit_status 的 UNSPECIFIED(0)
-    /// 在掩码下仍不写列（审核态无清值语义）；无掩码 None 仍是"不动"。
+    /// Selected + None payload = explicit clear; audit_status's UNSPECIFIED(0)
+    /// still writes no column under a mask (no clear semantics for the audit
     #[tokio::test]
     async fn masked_none_clears_nullable_tenant_column() {
         let state = test_state().await;
@@ -1140,8 +1142,8 @@ mod tests {
             .unwrap();
         let globex_id = listed.items[0].id.unwrap();
 
-        // 无掩码：None 不动列（全量提交语义不回退）——remark 可写入但
-        // 缺席字段不误清。
+        // No mask: None leaves the column alone (full-commit semantics never
+        // regress) — remark may write, but absent fields do not mis-clear.
         svc.update(
             me.clone(),
             UpdateTenantRequest {
@@ -1176,8 +1178,8 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中 remark + audit_status：可空 remark 清列；audit_status
-        // 载荷 0（UNSPECIFIED）照旧不写列，审核态保持 APPROVED。
+        // remark + audit_status selected: the nullable remark clears; an
+        // audit_status payload of 0 (UNSPECIFIED) still writes no column — the
         svc.update(
             me.clone(),
             UpdateTenantRequest {
@@ -1219,16 +1221,16 @@ mod tests {
         );
     }
 
-    /// 平台专属写口（C4 补闸）：非平台操作者的 create/update/delete/
-    /// cleanup_data 全部 FORBIDDEN——P2 收闸此前只收了读口，而 delete/
-    /// cleanup_data 触发 cleanup_rows 级联清数，是破坏面最大的单口。
+    /// The platform-only write faces (the C4 gate completion): non-platform
+    /// operators' create/update/delete/cleanup_data all answer FORBIDDEN —
+    /// the P2 wave only gated the reads, while delete/cleanup_data trigger
     #[tokio::test]
     async fn tenant_writes_require_platform_admin() {
         let state = test_state().await;
         let svc = TenantService {
             state: state.clone(),
         };
-        let me = ctx(7, 1); // 非 ipa
+        let me = ctx(7, 1); // not ipa
         for err in [
             svc.create(
                 me.clone(),
@@ -1269,7 +1271,7 @@ mod tests {
         ] {
             assert_eq!(err, "FORBIDDEN");
         }
-        // 平台管理员照常通过（既有流程不回退）。
+        // Platform admins pass as usual (the existing flow does not regress).
         svc.create(
             admin_ctx(),
             CreateTenantRequest {
@@ -1280,8 +1282,8 @@ mod tests {
         .unwrap();
     }
 
-    /// 管理员名回填（参照 enrichRelations 的 AdminUserName 面）；回收站
-    /// 列表（ListDeletedTenants）参照不回填，保持裸。
+    /// The admin-name backfill (the reference enrichRelations AdminUserName
+    /// face); the recycle-bin list (ListDeletedTenants) stays bare, as the
     #[tokio::test]
     async fn get_backfills_admin_user_name() {
         use sea_orm::Set;

@@ -63,13 +63,13 @@ fn tag_to_module(tag: &str) -> &'static str {
         | "AiAgentService"
         | "AiContentService" => "AI",
         "TaskMonitorService" => "TASK",
-        // 显式化（此前走 SYSTEM 兜底）：无专属 Module 枚举值的移植域
+        // Explicit (previously the SYSTEM fallback): ported domains without a dedicated Module enum value
         "MonitorAlertService"
         | "ScriptService"
         | "ScriptLogService"
         | "BiDashboardService"
         | "MfaService" => "SYSTEM",
-        // PRINT 模块（2026-11-09 上游：打印模板对租户开放）
+        // The PRINT module (2026-11-09 upstream: print templates opened to tenants)
         "PrintTemplateService" => "PRINT",
         _ => "SYSTEM",
     }
@@ -107,10 +107,10 @@ pub struct ApiService {
 }
 
 impl ApiService {
-    /// MERGE 主体（单事务内调用）：派生集（OpenAPI 端点清单）按 (path, method)
-    /// 与库存对齐——命中→原位更新（保 id，授权绑定零漂移）/ 缺失→插入（id 自增）
-    /// / 库存多余→删行并级联清权限绑定（api_id 与端点快照双口径）。删除段放
-    /// 最后：中途失败残留的是"本该删的旧端点"，重跑同步即自愈，好过删多了。
+    /// The MERGE body (called inside one transaction): the derived set (the
+    /// OpenAPI endpoint list) aligns with the stored rows by (path, method) —
+    /// hit → in-place update (same id, authorization bindings zero-drift) /
+    /// missing → insert (auto id) / extra → delete the row and cascade-clear
     pub(crate) async fn sync_merge_in_txn(
         &self,
         txn: &sea_orm::DatabaseTransaction,
@@ -137,7 +137,7 @@ impl ApiService {
         for row in rows {
             let key = (row.path.clone(), row.method.clone());
             if !spec_keys.insert(key) {
-                continue; // spec 内重复键防御性跳过
+                continue; // defensive skip of duplicate keys within one spec
             }
             let (path, method, operation, module) =
                 (&row.path, &row.method, &row.operation, &row.module);
@@ -152,7 +152,7 @@ impl ApiService {
                         && exist.description == row.description
                         && exist.module_description == row.module_description
                     {
-                        continue; // 元数据一致零操作
+                        continue; // identical metadata: a no-op
                     }
                     let mut a: crate::admin::data::sys_apis::ActiveModel = exist.clone().into();
                     a.operation = Set(Some(operation.clone()));
@@ -186,7 +186,7 @@ impl ApiService {
             }
         }
 
-        // 移除段：库存有、派生集没有（含 NULL/空身份行——它们不是任何端点）。
+        // The removal segment: stored but not derived (including NULL/empty identity rows — they are not any endpoint).
         let gone: Vec<&crate::admin::data::sys_apis::Model> = existing
             .iter()
             .filter(|row| {
@@ -330,9 +330,7 @@ impl crate::proto::gen::services::ApiServiceHandlers for ApiService {
             .ok_or_else(|| not_found("api"))?;
         let mut a: crate::admin::data::sys_apis::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-            // 存量 if-let-Some 全量提交语义不变）。掩码选中 + 载荷 None =
-            // 显式清可空列；无掩码 None 不动列。
+            // Field writes go through the update_mask whitelist gate (field-level
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(opt mask, a, description, data.description, |v: &String| Some(
                 v.clone()
@@ -363,9 +361,7 @@ impl crate::proto::gen::services::ApiServiceHandlers for ApiService {
             req.query_by,
             crate::proto::permission::service::v1::delete_api_request::QueryBy
         );
-        // 先取行拿端点身份：删行后按 api_id 与 (path, method) 快照双口径
-        // 级联清理权限绑定，消灭孤儿绑定（孤儿绑定会在 id 重编号后指到无关
-        // 端点造成越权放行——上游 CascadeDeleteBindings 同语义）。
+        // Fetch the row first for its endpoint identity: after the delete,
         let row = crate::admin::data::sys_apis::Entity::find_by_id(id)
             .one(&self.state.db)
             .await
@@ -412,11 +408,7 @@ impl crate::proto::gen::services::ApiServiceHandlers for ApiService {
         let payload = operator_of(&ctx)?;
         let rows = derived_api_rows().map_err(internal_error)?;
 
-        // MERGE 按自然键 (path, method) 单事务增量对齐（上游 SyncMerge 同教义，
-        // 仓内不再有删除重建型同步）：旧的 Truncate + 顺序重编号造成过两类事故
-        // ——同步窗口内租户闸 fail-closed 全租户 403；id 全表洗牌让 api_id 绑定
-        // 漂移（授权悄悄换到别的端点）。现 id 稳定、绑定存端点快照，授权零漂移；
-        // 移除段同事务级联清绑定。
+        // MERGE aligns incrementally inside one transaction on the natural key
         use sea_orm::TransactionTrait as _;
         let txn = self.state.db.begin().await.map_err(db_err)?;
         let result = self.sync_merge_in_txn(&txn, rows, payload.user_id).await;
@@ -455,9 +447,7 @@ fn tag_to_module_by_operation(operation: &str) -> &'static str {
     tag_to_module(service)
 }
 
-/// 派生端点行：(path, method) 即身份，operation/module 是归类面，
-/// description/module_description 取自 OpenAPI 的 operation 与 tag 描述
-/// （issue #8：列表页「描述/模块描述」不再留空）。
+/// A derived endpoint row: (path, method) is the identity; operation/module
 #[derive(Debug, Clone)]
 pub(crate) struct DerivedApiRow {
     pub path: String,
@@ -468,13 +458,11 @@ pub(crate) struct DerivedApiRow {
     pub module_description: Option<String>,
 }
 
-/// 派生端点清单：解析内嵌的 OpenAPI 文档（契约构建产物，不含 id）——
-/// (path, method) 即身份。启动期同步与 SyncApis RPC 共用。
+/// The derived endpoint list: parses the embedded OpenAPI document (the
 pub(crate) fn derived_api_rows() -> Result<Vec<DerivedApiRow>, String> {
     let doc: serde_yaml::Value = serde_yaml::from_str(crate::admin::assets::OPENAPI_DATA)
         .map_err(|e| format!("openapi parse: {e}"))?;
-    // 服务级描述：顶层 tags 段的 name → description（gnostic 从 proto 的
-    // service 注解生成），归并成 module_description。
+    // Service-level descriptions: the top tags section's name → description
     let mut tag_desc: std::collections::HashMap<&str, String> = std::collections::HashMap::new();
     if let Some(tags) = doc.get("tags").and_then(|t| t.as_sequence()) {
         for tag in tags {
@@ -542,9 +530,7 @@ pub(crate) fn derived_api_rows() -> Result<Vec<DerivedApiRow>, String> {
 mod tests {
     use super::*;
 
-    /// tag→模块映射表全量钉死（上游 TestServiceTagToBusinessModuleExactMapping
-    /// 同教义）：这张表驱动 sys_apis.business_module，是套餐模块白名单的判定
-    /// 来源——任何条目漂移都会让对应服务的 API 在租户侧被误放行或误拒绝。
+    /// The tag→module mapping pinned in full (the reference
     #[test]
     fn tag_to_module_table_pinned_whole() {
         let expected: Vec<(&str, &str)> = vec![
@@ -611,7 +597,7 @@ mod tests {
         for (tag, module) in &expected {
             assert_eq!(tag_to_module(tag), *module, "{tag}");
         }
-        // 未登记 tag 落 SYSTEM 兜底（租户白名单最宽域，不误拒）
+        // An unregistered tag falls to the SYSTEM fallback (the widest tenant-whitelist domain; no false rejection)
         assert_eq!(tag_to_module("UnknownService"), "SYSTEM");
     }
 }
@@ -622,8 +608,7 @@ mod description_tests {
     use crate::testsupport::test_state;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, TransactionTrait as _};
 
-    /// 派生行携带 OpenAPI 的 operation 与 tag 描述（issue #8）：291 个
-    /// 端点的中文描述不再丢在 YAML 里，模块描述来自 tag 段。
+    /// Derived rows carry the OpenAPI operation and tag descriptions
     #[test]
     fn derived_rows_carry_descriptions() {
         let rows = derived_api_rows().expect("openapi parse");
@@ -645,8 +630,7 @@ mod description_tests {
         assert!(rows.iter().filter(|r| r.description.is_some()).count() > 200);
     }
 
-    /// 同步落库：insert 分支写入描述列，二次同步（元数据一致）零操作，
-    /// 描述被外部清掉后重跑同步自愈。
+    /// The sync stores them: the insert branch writes the description
     #[tokio::test]
     async fn sync_writes_and_repairs_descriptions() {
         let state = test_state().await;
@@ -671,7 +655,7 @@ mod description_tests {
             Some("OpenAPI 访问凭证（AK/SK）管理 — BFF")
         );
 
-        // 描述被外部清空（历史脏数据形态）→ 重跑同步自愈。
+        // Description externally cleared (the legacy dirty shape) → re-running the sync heals it.
         let wiped = crate::data::sys_apis::ActiveModel {
             description: Set(None),
             module_description: Set(None),
@@ -730,8 +714,7 @@ mod update_mask_tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 description 时，
-    /// 载荷里即便带了 path 也不许动——开放 API 按契约送部分字段不再误写。
+    /// The update_mask whitelist gate (field-level update semantics): with
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -770,8 +753,7 @@ mod update_mask_tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -781,7 +763,7 @@ mod update_mask_tests {
         let db = &state.db;
         let row = plant(db, "/admin/v1/access-keys", "GET").await;
 
-        // 无掩码：None 不动列（只改 method，description 原样）。
+        // No mask: None leaves the column alone (only method changes; description untouched).
         svc.update(
             ctx(0, 1),
             UpdateApiRequest {
@@ -804,7 +786,7 @@ mod update_mask_tests {
         );
         assert_eq!(fresh.method.as_deref(), Some("PUT"), "unmasked Some lands");
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             ctx(0, 1),
             update_req(row.id, Api::default(), &["description"]),

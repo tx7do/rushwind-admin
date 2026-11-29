@@ -36,16 +36,16 @@ fn module_to_str(v: i32) -> String {
     mapping::menu_module_str(v).unwrap_or("SYSTEM").into()
 }
 
-/// 组件路径 → 业务模块派生（基座 ComponentToModule 同口径）：连字符归一为
-/// 下划线（react 端页面目录用连字符，种子与另两端用下划线），前缀表匹配；
-/// `BasicLayout`/空串/未登记前缀落 None——module 列保持 NULL（套餐白名单
-/// 对 NULL 放行，不会误过滤）。
+/// Component path → business-module derivation (the base ComponentToModule
+/// doctrine): hyphens normalize to underscores (the react page dirs use
+/// hyphens; the seed and the other two frontends use underscores), then a
+/// prefix table matches; `BasicLayout`/empty/unregistered prefixes land
 fn module_for_component(component: &str) -> Option<String> {
     let c = component.replace('-', "_");
     if c.is_empty() || c == "BasicLayout" {
         return None;
     }
-    // PRINT 前缀必须排在 SYSTEM 之前（更长前缀优先，基座同序）。
+    // The PRINT prefix must sort before SYSTEM (longer prefix wins; the base uses the same order).
     const PREFIXES: &[(&str, i32)] = &[
         ("dashboard/", 1),
         ("app/opm/", 2),
@@ -99,8 +99,7 @@ pub struct MenuService {
 }
 
 impl MenuService {
-    /// parent 是否落在 node 的子树内（含环防护——脏环数据收敛返回 false，
-    /// 交由 collect_subtree_ids 的 visited 语义兜底）。
+    /// Whether parent falls inside node's subtree (cycle-guarded — dirty
     async fn is_menu_descendant(&self, node: i64, parent: i64) -> Result<bool, StatusError> {
         let rows = crate::admin::data::sys_menus::Entity::find()
             .all(&self.state.db)
@@ -112,9 +111,9 @@ impl MenuService {
         Ok(crate::admin::data::collect_subtree_ids(&rows, node).contains(&{ parent }))
     }
 
-    /// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-    /// 存量全量提交语义）。meta 整列写是"顶层 meta 掩码/无掩码"形态；
-    /// 点路径合并（update 里）以基线 jsonb 在其后覆写。
+    /// Field writes go through the update_mask whitelist gate (field-level
+    /// update semantics; no mask = the legacy full-commit). A whole-column
+    /// meta write is the "top-level meta mask / no mask" form; the dotted-path
     fn apply_fields(
         a: &mut crate::data::sys_menus::ActiveModel,
         data: &Menu,
@@ -145,10 +144,10 @@ impl MenuService {
         } else {
             Some(*v)
         });
-        // meta 不走 opt 清列形态：掩码只选中点路径子段（meta.title）时
-        // touches("meta") 为真但 selects_whole 为假——载荷缺 meta 是
-        // "未携带"（列原样，合并域接管），只有整域选中/无掩码的 None
-        // 才显式清列。
+        // meta does not take the opt-clear form: when the mask selects only a
+        // dotted subpath (meta.title), touches("meta") is true but
+        // selects_whole is false — an absent payload meta means "not carried"
+        // (the column stays; the merge domain takes over); only a whole-domain
         if mask.touches("meta") {
             match &data.meta {
                 Some(m) => a.meta = Set(Some(menu_meta_to_json(m))),
@@ -225,13 +224,11 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
             .await
             .map_err(db_err)?
             .ok_or_else(|| not_found("menu"))?;
-        // 存量 meta 先取（row 马上被 move 进 ActiveModel）：meta.* 点路径
-        // 合并以它为基线。
+        // The stored meta is fetched first (the row moves into the ActiveModel
         let existing_meta = row.meta.clone();
         let mut a: crate::admin::data::sys_menus::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // 环检测前置（树形加固）：父级改到自身或自己的后代即成环，
-            // 物化路径/子树级联全部失真——写前拒绝。
+            // Cycle detection first (the tree hardening): reparenting to self
             if let Some(parent) = data.parent_id.filter(|v| *v != 0 && *v != req.id) {
                 if self.is_menu_descendant(req.id, parent).await? {
                     return Err(status_error(
@@ -242,12 +239,12 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
             }
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             Self::apply_fields(&mut a, data, &mask);
-            // 上游 dcaa4fa9d 同语义：update_mask 的 meta.* 点路径不再整列
-            // 替换——选中子字段合并进存量 jsonb（未选中键保留、选中但为空
-            // 的键显式写 null 清残值），NULL 列由 {} 兜底。顶层 meta（或无
-            // 掩码）保持整列替换语义（apply_fields 已写）；两种形态同现时
-            // 以点路径合并后写为准。掩码里 data.meta 缺席 → Go 侧同款早退，
-            // meta 原样不动。
+            // The upstream dcaa4fa9d semantics: the update_mask meta.* dotted paths
+            // no longer replace the whole column — selected subfields merge into
+            // the stored jsonb (unselected keys preserved; a selected-but-empty key
+            // writes explicit null to clear the residue), and a NULL column starts
+            // from {}. A top-level meta (or no mask) keeps the whole-column
+            // replacement semantics (apply_fields already wrote); with both forms
             let meta_leaves: Vec<&str> = req
                 .update_mask
                 .as_ref()
@@ -281,9 +278,7 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
             req.query_by,
             crate::proto::permission::service::v1::delete_menu_request::QueryBy
         );
-        // 树形删除加固（上游 ce5de829 同语义）：整棵子树收集（visited 防
-        // 护，环脏数据收敛不打转）——旧实现只删一层直接子级，孙级成孤儿；
-        // 级联（权限绑定随全子树）与删除同事务。
+        // The tree-delete hardening (the upstream ce5de829 semantics): collect
         let rows = crate::admin::data::sys_menus::Entity::find()
             .all(&self.state.db)
             .await
@@ -314,17 +309,16 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
         req: SyncMenusRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
-        // 两模式契约（基座同语义）：REPLACE（缺省）= 清空重建（菜单 ID 全变，
-        // 角色授权依赖 full_path 快照存活）；MERGE = 按全路径增量合并（保 ID、
-        // 不动 status）。两模式均在单个事务内执行。
+        // The two-mode contract (the base semantics): REPLACE (default) = clear
+        // and rebuild (menu ids all change; role grants survive on the
+        // full_path snapshots); MERGE = incremental merge by full path (ids
         let txn = self.state.db.begin().await.map_err(db_err)?;
         if req.mode == Some(1) {
             collapse_duplicate_menu_paths(&txn).await?;
             let existing = build_full_path_index(&txn).await?;
             sync_merge_tree(&txn, &req.items, None, "", &existing, payload.user_id).await?;
         } else {
-            // REPLACE 全量重建：角色-菜单授权随菜单一并清空（绑定与菜单
-            // 同生命周期，不留悬挂引用——基座 replaceMenuTree 同语义）。
+            // REPLACE full rebuild: role-menu grants clear with the menus (the
             crate::admin::data::sys_permission_menus::Entity::delete_many()
                 .exec(&txn)
                 .await
@@ -336,14 +330,13 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
             sync_insert_tree(&txn, &req.items, None, payload.user_id).await?;
         }
         txn.commit().await.map_err(db_err)?;
-        // 显式 id 插入后序列可能落后——对齐一次，防首个 API 插入撞 pkey
+        // After explicit-id inserts the sequence may lag — align once so the first API insert does not hit the pkey
         let _ = crate::admin::seed::realign_sequence(&self.state.db, "sys_menus").await;
         Ok(Empty {})
     }
 }
 
-/// 菜单全路径身份键：子节点相对路径拼在父全路径后，绝对路径子节点按绝对
-/// 处理，空路径继承父全路径（基座 joinMenuFullPath 同口径）。
+/// The menu full-path identity key: a child's relative path appends to the
 fn join_menu_full_path(parent_full_path: &str, path: &str) -> String {
     let path = path.trim();
     if path.is_empty() {
@@ -358,8 +351,7 @@ fn join_menu_full_path(parent_full_path: &str, path: &str) -> String {
     format!("{}/{}", parent_full_path.trim_end_matches('/'), path)
 }
 
-/// 全路径 → 现有菜单行。加载全部菜单按 parent 链树遍历（visited 防环——
-/// 脏环数据下收敛，不打转挂死），全路径按 [`join_menu_full_path`] 派生。
+/// Full path → the existing menu row. Loads all menus and walks the parent
 async fn build_full_path_index<C>(
     db: &C,
 ) -> Result<HashMap<String, crate::admin::data::sys_menus::Model>, StatusError>
@@ -377,7 +369,7 @@ where
         }
     }
     let mut by_path = HashMap::new();
-    // (node, full_path) 栈式 DFS；visited 防环。
+    // A (node, full_path) stack DFS; visited guards cycles.
     let mut visited: Vec<i64> = Vec::new();
     let mut stack: Vec<(menus::Model, String)> = roots
         .into_iter()
@@ -400,10 +392,9 @@ where
     Ok(by_path)
 }
 
-/// MERGE 前置收敛：历史按 id upsert 留下的重复行（同全路径同链）收敛到
-/// 最小 id——子级重指到保留行，指向重复行的权限绑定直接删除（随下次
-/// 权限同步重建），重复行删除。孤儿（父缺失）按自身绝对路径独立成键；
-/// 空路径行不参与成键（它继承父键，撞父行会被误删）。
+/// Pre-MERGE convergence: duplicate rows left by the historical id-upsert
+/// (same full path, same chain) converge onto the smallest id — children
+/// re-point to the keeper, permission bindings pointing at duplicates are
 async fn collapse_duplicate_menu_paths<C>(db: &C) -> Result<(), StatusError>
 where
     C: sea_orm::ConnectionTrait,
@@ -411,7 +402,7 @@ where
     use crate::admin::data::sys_menus as menus;
     use crate::admin::data::sys_permission_menus as permission_menus;
     let rows = menus::Entity::find().all(db).await.map_err(db_err)?;
-    // 单趟按 id 序解析全路径键（seed/同步都保证先父后子的插入序，单趟够）。
+    // One pass resolves full-path keys in id order (seed/sync both insert parents before children; one pass suffices).
     let mut key_by_id: HashMap<i64, String> = HashMap::new();
     for row in &rows {
         let Some(path) = row.path.as_deref().map(str::trim).filter(|p| !p.is_empty()) else {
@@ -443,7 +434,7 @@ where
     if dup_ids.is_empty() {
         return Ok(());
     }
-    // 重复行的子级重指到保留行（映射重指无法在一条 UPDATE 里表达，逐行即可）。
+    // Duplicate rows' children re-point to the keeper (a re-pointing map cannot express in one UPDATE; row-by-row is fine).
     for dup in &dup_ids {
         if let Some(kept) = repoint.get(dup) {
             menus::Entity::update_many()
@@ -470,7 +461,7 @@ where
     Ok(())
 }
 
-/// REPLACE 模式的树插入：先插父节点拿 ID，再递归子节点。
+/// The REPLACE-mode tree insert: insert the parent for its id, then recurse.
 async fn sync_insert_tree<C>(
     db: &C,
     items: &[Menu],
@@ -493,7 +484,7 @@ where
             ..Default::default()
         };
         MenuService::apply_fields(&mut a, data, &crate::fieldmask::FieldMask::unmasked());
-        a.parent_id = Set(parent_id); // apply_fields 只在 Some 时写；树形 parent 以递归链为准
+        a.parent_id = Set(parent_id); // apply_fields only writes on Some; the tree parent follows the recursion chain
         a.module = Set(module_for_component(
             data.component.as_deref().unwrap_or(""),
         ));
@@ -514,8 +505,7 @@ where
     Ok(())
 }
 
-/// MERGE 模式的增量合并：按全路径匹配——已存在则原位更新（保 ID；
-/// 无掩码全量提交语义，字段缺省不覆盖），缺失才新增。
+/// The MERGE-mode incremental merge: match by full path — existing rows
 #[allow(clippy::too_many_arguments)]
 async fn sync_merge_tree<C>(
     db: &C,
@@ -535,8 +525,7 @@ where
         }
         let row_id = match existing.get(&full_path) {
             Some(row) => {
-                // 命中：原位更新保 id（无掩码 apply_fields 全写——payload 缺
-                // 省的字段不动列）；结构（parent/module）以推送树为准覆写。
+                // Hit: in-place update keeping the id (an unmasked apply_fields
                 let mut a: crate::admin::data::sys_menus::ActiveModel = row.clone().into();
                 MenuService::apply_fields(&mut a, data, &crate::fieldmask::FieldMask::unmasked());
                 a.parent_id = Set(parent_id);
@@ -684,9 +673,9 @@ pub(crate) fn menu_meta_to_json(
     serde_json::Value::Object(obj)
 }
 
-/// update_mask 掩码叶子（snake/camel 都认）→ protojson camelCase 键。
-/// protojson 的 FieldMask 路径是 snake 原名，前端 makeUpdateMask 却可能送
-/// camel 表单键——归一（去下划线小写）后对表，两边都收敛到同一存储键。
+/// update_mask leaves (snake or camel) → the protojson camelCase key.
+/// protojson FieldMask paths are snake originals while the frontend
+/// makeUpdateMask may send camel form keys — the normalized
 fn meta_field_json_key(field: &str) -> Option<&'static str> {
     const KEYS: &[&str] = &[
         "activeIcon",
@@ -719,11 +708,7 @@ fn meta_field_json_key(field: &str) -> Option<&'static str> {
         .find(|k| k.to_ascii_lowercase() == want)
 }
 
-/// update_mask 点路径选中的 meta 子字段合并进存量 jsonb（上游 dcaa4fa9d
-/// 同语义）：选中且有值 → 写值；选中但为空 → 显式写 json null（清空
-/// 图标/标题不留残值）；未选中的键 → 存量原样保留。base 为 NULL 列时从
-/// `{}` 起步——应用层合并天然免疫 SQL `NULL || x` 静默丢失，等价 Go 侧
-/// COALESCE(meta,'{}')。
+/// The update_mask dotted-path-selected meta subfields merge into the
 fn merge_meta_fields(
     base: serde_json::Value,
     meta: &crate::proto::permission::service::v1::MenuMeta,
@@ -830,8 +815,7 @@ mod tests {
         }
     }
 
-    /// meta.* 点路径 = 子字段合并语义（上游 dcaa4fa9d）：只动掩码选中的
-    /// 键，title/keepAlive 等未选中键不被整列替换抹掉。
+    /// meta.* dotted paths = subfield-merge semantics (the upstream
     #[tokio::test]
     async fn dotted_meta_mask_merges_instead_of_replacing() {
         let state = test_state().await;
@@ -883,8 +867,7 @@ mod tests {
         );
     }
 
-    /// 掩码选中但值为空 → 显式写 json null（上游 NilValuePaths 语义）：
-    /// 清空图标后旧值不残留，读回 proto 时收敛为 None。
+    /// Mask-selected but empty value → write explicit json null (the
     #[tokio::test]
     async fn dotted_meta_mask_writes_null_for_masked_empty_fields() {
         let state = test_state().await;
@@ -928,8 +911,7 @@ mod tests {
         );
     }
 
-    /// meta 列为 NULL（API 直建/老数据）时点路径合并照常落键——基线从
-    /// `{}` 起步，等价上游 COALESCE(meta,'{}')，不再静默丢失。
+    /// A NULL meta column (API-built / legacy rows) merges dotted paths as
     #[tokio::test]
     async fn merge_tolerates_null_meta_column() {
         let state = test_state().await;
@@ -938,7 +920,7 @@ mod tests {
         };
         let me = ctx(0, 1);
         let db = &state.db;
-        // plant 不带 meta → 列为 NULL
+        // plant without meta → the column stays NULL
         let row = plant(db, "legacy", "/legacy", None).await;
 
         svc.update(
@@ -966,7 +948,7 @@ mod tests {
         );
     }
 
-    /// 顶层 meta 掩码（或无掩码）保持整列替换语义——旧行为不回退。
+    /// A top-level meta mask (or no mask) keeps the whole-column replacement — the old behavior does not regress.
     #[tokio::test]
     async fn top_level_meta_mask_keeps_whole_replace() {
         let state = test_state().await;
@@ -1008,7 +990,7 @@ mod tests {
         );
     }
 
-    /// 掩码混排标量与 meta 点路径：标量照常落列，meta 子字段照常合并。
+    /// A mask mixing scalars with meta dotted paths: scalars land as usual, meta subfields merge as usual.
     #[tokio::test]
     async fn mixed_scalar_and_dotted_meta_mask_lands_both() {
         let state = test_state().await;
@@ -1053,8 +1035,7 @@ mod tests {
         );
     }
 
-    /// 掩码带 meta 点路径但 data.meta 缺席 → Go 侧 updateMetaField 同款
-    /// 早退：meta 原样不动，不炸不误清。
+    /// A mask with meta dotted paths but no data.meta → the reference
     #[tokio::test]
     async fn dotted_mask_without_meta_payload_is_noop() {
         let state = test_state().await;
@@ -1078,8 +1059,7 @@ mod tests {
         );
     }
 
-    /// MERGE 按全路径匹配（issue #7）：不带 id 的推送树命中库存行原位
-    /// 更新保 id，不再旁生重复行；子级递归落位；二次同步幂等。
+    /// MERGE matches by full path (issue #7): an id-less pushed tree hits
     #[tokio::test]
     async fn merge_matches_by_full_path_and_stays_idempotent() {
         let state = test_state().await;
@@ -1137,13 +1117,12 @@ mod tests {
             "child rides the matched parent"
         );
 
-        // 二次同步：命中既有行 + 子级已存在——零新增。
+        // Second sync: existing rows hit + children present — zero inserts.
         svc.sync_menus(me, request).await.unwrap();
         assert_eq!(total(db).await, 2, "second sync inserts nothing");
     }
 
-    /// 存量重复行收敛：历史同步留下的同路径多行收敛到最小 id，子级与
-    /// 权限绑定重指，重复行删除（不再与 seed 行成对出现）。
+    /// Stored duplicate convergence: same-path rows left by historical syncs
     #[tokio::test]
     async fn merge_converges_preexisting_duplicates() {
         let state = test_state().await;
@@ -1203,7 +1182,7 @@ mod tests {
         );
     }
 
-    /// REPLACE 全量重建：菜单与绑定清空、按推送树重插、父链由键解析。
+    /// REPLACE full rebuild: menus and bindings clear, the pushed tree re-inserts, parent chains resolve by key.
     #[tokio::test]
     async fn replace_rebuilds_the_tree() {
         let state = test_state().await;
@@ -1260,8 +1239,8 @@ mod tests {
         );
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 即便带了 path 也不许动——开放 API 按契约送部分字段不再误写。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying path must not move — an open
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -1296,8 +1275,7 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -1316,7 +1294,7 @@ mod tests {
         .await
         .unwrap();
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdateMenuRequest {
@@ -1338,7 +1316,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(me, update_req(row.id, Menu::default(), &["alias"]))
             .await
             .unwrap();

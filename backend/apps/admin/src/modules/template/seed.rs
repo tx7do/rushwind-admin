@@ -22,7 +22,7 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryF
 
 /// The plan-module registration is an OPERATOR step, deliberately not
 /// seeded: which plans may open `TEMPLATE` is a business decision
-/// (admin console → 套餐管理). Until registered, tenant viewers get
+/// (admin console → plan management). Until registered, tenant viewers get
 /// 403 on the module's routes (platform viewers bypass the plan
 /// stage).
 pub const BUSINESS_MODULE: &str = "TEMPLATE";

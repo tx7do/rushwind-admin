@@ -1,12 +1,16 @@
-//! AiQueryService — 自然语言查询（NL→SQL）。
+//! AiQueryService — natural-language query (NL→SQL).
 //!
-//! 上游 Ask 的完整链路是安全关键面：NL→SQL 生成（带对话历史消解指代）+
-//! 四重护栏（只读语句 / 表白名单 / LIMIT 钳制 / 二次正则复核，租户侧另加
-//! tenant_id 后置校验 fail-closed）+ 只读事务执行。护栏的严谨性就是注入
-//! 防线的本体——本仓以显式 NOT_IMPLEMENTED 声明边界，待独立里程碑按上游
-//! ai_query_service.go（generateSQL / sanitizeSQLFor / executeReadOnly /
-//! aiQueryTableWhitelist 四件套）逐件移植；上传面同款边界语义
-//! （UploadDocFile）。proto 生成面已挂载，调用得到干净的 501 而非 404。
+//! The reference Ask chain is a security-critical face: NL→SQL generation
+//! (with conversation history resolving references) + four guardrails
+//! (read-only statements / a table whitelist / LIMIT clamping / a second
+//! regex pass, plus a tenant-side tenant_id post-check that fails closed)
+//! and execution in a read-only transaction. The guardrails' rigor IS the
+//! injection defense — this repo declares an explicit NOT_IMPLEMENTED
+//! boundary and will port the reference
+//! ai_query_service.go (generateSQL / sanitizeSQLFor / executeReadOnly /
+//! aiQueryTableWhitelist) in a dedicated milestone; the upload face shares
+//! the same boundary semantics (UploadDocFile). The proto surface is
+//! mounted — callers get a clean 501, not a 404.
 
 use std::sync::Arc;
 

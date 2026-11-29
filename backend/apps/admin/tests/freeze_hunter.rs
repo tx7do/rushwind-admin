@@ -508,7 +508,7 @@ async fn harness_state() -> (Arc<AppState>, String) {
             access_token_expires_secs: 3600,
             refresh_token_expires_secs: 86_400,
             captcha_required_failures: 3,
-            // noop 档：猎手电池的放行面与部署默认一致。
+            // The noop kind: the hunter battery's permit face matches the deployment default.
             authz_kind: Some(admin::config::AuthzKind::Noop),
             oss: None,
         },

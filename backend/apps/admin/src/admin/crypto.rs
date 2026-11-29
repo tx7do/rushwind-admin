@@ -19,9 +19,11 @@ pub const DEFAULT_AES_KEY: &[u8; 16] = b"f51d66a73d8a0927";
 
 /// The AES-256-GCM key for `enc:` secrets (MFA factors): derived from
 /// env `RUSHWIND_CRYPTO_KEY`; unset ⇒ factors are stored in plaintext.
-/// 非 32 字节配置走 SHA-256 派生定长——原实现零填充，有效熵钉在原长度
-/// 上还悄悄放行弱配置（16 字节 env key 实际只用一半熵）。注意：与旧零
-/// 填充派生的密文不兼容，曾用短密钥的历史因子需重新绑定。
+/// A non-32-byte config derives a fixed length through SHA-256 — the old
+/// zero-padding pinned the effective entropy at the original length and
+/// quietly accepted weak configs (a 16-byte env key actually used half its
+/// entropy). Note: ciphertexts derived under the old zero-padding do not
+/// interoperate; factors bound with short keys must re-bind.
 pub fn crypto_key() -> Option<[u8; 32]> {
     let raw = std::env::var("RUSHWIND_CRYPTO_KEY").ok()?;
     let bytes = raw.as_bytes();
@@ -388,7 +390,7 @@ mod tests {
     #[test]
     fn base32_roundtrip_otp_alphabet() {
         use super::{base32_decode, base32_encode};
-        // RFC 4648 无填充字母表：任意字节串编码→解码恒等
+        // RFC 4648 unpadded alphabet: any byte string encodes and round-trips
         for sample in [
             b"hello world".to_vec(),
             vec![0u8, 1, 2, 250, 251, 255],
@@ -401,12 +403,12 @@ mod tests {
             let encoded = base32_encode(&sample);
             let decoded = base32_decode(&encoded).unwrap();
             assert_eq!(decoded, sample, "{encoded}");
-            // 全大写字母表 + padding 兼容解码
+            // Uppercase alphabet with padding-tolerant decoding
             assert!(encoded
                 .bytes()
                 .all(|b| b.is_ascii_uppercase() || (b'2'..=b'7').contains(&b)));
         }
-        // 小写输入解码容错（otpauth 密钥常以小写出现）
+        // Lowercase input tolerated (otpauth keys usually arrive lowercase)
         let upper = base32_encode(b"secret!");
         assert_eq!(base32_decode(&upper.to_lowercase()).unwrap(), b"secret!");
         assert!(base32_decode("!!!!").is_none());

@@ -1,10 +1,11 @@
-//! 服务端打印渲染：HTML → PDF（本机 Chrome CDP）。
-//! 实现本体已下沉 `rust_utils::printrender`（浏览器探测/no-sandbox 判定/
-//! 进程级复用/CDP 泵随库走）；本模块保留服务面别名与 [`Renderer`] 导出，
-//! 消费者路径不变。
+//! Server-side print rendering: HTML → PDF (local Chrome over CDP).
+//! The implementation itself sank into `rust_utils::printrender` (browser
+//! detection / the no-sandbox decision / process-level reuse / the CDP pump
+//! ride with the library); this module keeps the service-face aliases and
+//! the [`Renderer`] export so consumer paths stay put.
 
 pub use rust_utils::printrender::{render_pdf, PrintOptions};
-// 类型面完整性：Renderer trait 与默认实现随库走，供部署侧换伴生容器实现。
+// Type-face completeness: the Renderer trait and its default implementation ride the library, letting deployments swap in a companion-container implementation.
 #[allow(unused_imports)]
 pub use rust_utils::printrender::{ChromeRenderer, Renderer};
 
@@ -12,7 +13,7 @@ pub use rust_utils::printrender::{ChromeRenderer, Renderer};
 mod tests {
     #[test]
     fn reexports_resolve() {
-        // 类型面存在性：trait 与默认实现都在
+        // Type-face presence: the trait and the default implementation both exist
         fn assert_renderer<T: rust_utils::printrender::Renderer>() {}
         assert_renderer::<rust_utils::printrender::ChromeRenderer>();
     }

@@ -31,8 +31,8 @@ pub async fn generate(redis: &ConnectionManager) -> Result<(String, String, Stri
     let mut conn = redis.clone();
     let id = uuid::Uuid::now_v7().simple().to_string();
     let (b64, chars) = render_png_base64()?;
-    // SET+EX 语句形（非 SETEX 命令）——mini-redis 测试面不认 SETEX，
-    // 答案落不了库会让 verify 永假（渐进验证码链路测试的前置修复）。
+    // SET+EX statement form (not the SETEX command) — the mini-redis test
+    // face rejects SETEX, and an unstored answer would make verify always
     let _: redis::RedisResult<()> = redis::cmd("SET")
         .arg(captcha_key(&id))
         .arg(chars.clone())
@@ -47,12 +47,12 @@ pub async fn generate(redis: &ConnectionManager) -> Result<(String, String, Stri
 /// Verify-and-delete: a match consumes the row; anything else (missing,
 /// expired, mismatched) fails.
 ///
-/// 猜测预算（H6）：错答不再让行原样保留——每个 id 记错答次数，超过 5 次
-/// 挑战即作废，防对同一 captcha_id 无限在线探测。计数键 GET+SET EX 两段
-/// 式（mini-redis 测试面不认 INCR/SETEX，同 ratelimit 计数器的考量）；
-/// 错答计数竞态（并发丢一次计数）对"低赌注挑战"可接受，与失败计数器
-/// 同一姿态。作废不用 DEL（mini-redis 不实现 DEL）——覆写为不在字形池
-/// 里的哨兵值，两面通用。
+/// The guess budget (H6): a wrong answer no longer passes through — each
+/// id counts wrong answers and the challenge voids past 5, closing
+/// unbounded online probing of one captcha_id. The counter is a two-step
+/// GET+SET EX (the mini-redis test face rejects INCR/SETEX — same reason
+/// as the ratelimit counter); losing one count to a race is acceptable
+/// for a low-stakes challenge, the failure counter's posture. Voiding
 const CAPTCHA_MAX_ATTEMPTS: i64 = 5;
 const CAPTCHA_EXHAUSTED: &str = "!exhausted!";
 
@@ -85,7 +85,7 @@ pub async fn verify(redis: &ConnectionManager, id: &str, value: &str) -> bool {
                 .query_async(&mut conn)
                 .await;
             if next > CAPTCHA_MAX_ATTEMPTS {
-                // 猜测预算耗尽：挑战作废（覆写哨兵，正确答案也不再命中）。
+                // Guess budget exhausted: the challenge voids (sentinel overwrite — the correct answer no longer hits).
                 let _: redis::RedisResult<()> = redis::cmd("SET")
                     .arg(&key)
                     .arg(CAPTCHA_EXHAUSTED)
@@ -172,14 +172,14 @@ mod tests {
         } else {
             "ZZZZZZ"
         };
-        // 预算内错答逐次失败。
+        // Wrong answers inside the budget fail one by one.
         for _ in 0..CAPTCHA_MAX_ATTEMPTS {
             assert!(!verify(&state.redis, &id, wrong).await);
         }
-        // 第 6 次错答触发作废：正确答案也不再命中。
+        // The 6th wrong answer triggers the void: the correct answer no longer hits.
         assert!(!verify(&state.redis, &id, wrong).await);
         assert!(!verify(&state.redis, &id, &answer).await);
-        // 新挑战有独立的计数键，不受残留影响。
+        // A fresh challenge owns an independent counter key, unaffected by the leftover.
         let (id2, _png2, answer2) = generate(&state.redis).await.expect("generate 2");
         assert!(verify(&state.redis, &id2, &answer2).await);
     }

@@ -1,21 +1,23 @@
-//! 打印渲染（headless Chrome）送渲染前的 HTML 清洗（P1-11，上游
-//! print_template_sanitize.go 同语义）。
+//! HTML sanitization before print rendering (headless Chrome) — P1-11,
+//! the reference print_template_sanitize.go semantics.
 //!
-//! RenderPdf 接受任意用户 HTML 直送 Chromium（about:blank + set_content）：
-//! - `<iframe src="http://169.254.169.254/latest/meta-data/">` 的响应会被渲染
-//!   进 PDF 返还给攻击者——一个"可读的 SSRF 原语"，云元数据/内网 HTTP 服务
-//!   一锅端；
-//! - `<script>` 在无 CSP 的 about:blank 里照常执行（n-day 前置面）。
+//! RenderPdf accepts arbitrary user HTML straight into Chromium
+//! (about:blank + set_content):
+//! - an `<iframe src="http://169.254.169.254/latest/meta-data/">` response
+//!   renders into the PDF handed back to the attacker — a readable SSRF
+//!   primitive sweeping cloud metadata and intranet HTTP services in one go;
 //!
-//! 处置：脚本/嵌入类元素与事件属性整体剥除，资源 URL 指向私网/回环/链路
-//! 本地/元数据地址的**拒绝**（返回 Err，调用方 400——不静默改写）。URL 判定
-//! 面与 Agent HTTP 节点同源（[`super::net_guard`]）。
+//! Disposition: script/embed elements and event attributes strip wholesale;
+//! resource URLs pointing at private/loopback/link-local/metadata addresses
+//! **reject** (an Err — the caller answers 400, no silent rewrite). The URL
+//! adjudication face shares the agent HTTP node's source
 
 use lol_html::{element, HtmlRewriter, Settings};
 
-/// 渲染前整体剥除的元素：脚本执行与子资源加载面。iframe 是 SSRF 回读主
-/// 通道；link/meta 的 stylesheet/CSP 覆盖在打印场景非必需；base 重写相对
-/// URL 的落点，一并剥除。
+/// The elements stripped wholesale before rendering: the script-execution
+/// and sub-resource-load faces. iframe is the main SSRF read-back channel;
+/// link/meta stylesheets/CSP overrides are unnecessary in print; base moves
+/// relative URL resolution and strips with them.
 fn is_strip_element(tag: &str) -> bool {
     matches!(
         tag,
@@ -32,7 +34,7 @@ fn is_strip_element(tag: &str) -> bool {
     )
 }
 
-/// 需要做 URL 校验的元素/属性对（其余元素的 src/href 视具体标签）。
+/// The element/attribute pairs needing URL checks (other elements' src/href judged per tag).
 fn is_url_attribute(tag: &str, attr: &str) -> bool {
     match tag {
         "a" | "area" => attr == "href",
@@ -44,8 +46,8 @@ fn is_url_attribute(tag: &str, attr: &str) -> bool {
     }
 }
 
-/// scheme 形态探测（与 Go url.Parse 同判）：`[a-zA-Z][a-zA-Z0-9+.-]*:` 前缀
-/// 即绝对 URL；其余（"/a.png"、"pic.png"、"#frag"）是相对形态。
+/// The scheme-shape probe (the Go url.Parse judgment): a
+/// `[a-zA-Z][a-zA-Z0-9+.-]*:` prefix is an absolute URL; the rest
 fn detect_scheme(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     if bytes.is_empty() || !bytes[0].is_ascii_alphabetic() {
@@ -65,18 +67,18 @@ fn detect_scheme(raw: &str) -> Option<String> {
     None
 }
 
-/// 校验资源 URL（checkPrintResourceURL 同语义）：
-/// - 非 http(s) 的绝对 scheme（javascript:/data:/vbscript:/file: 等）一律拒绝；
-/// - 相对 URL 在 about:blank 源下不可解析（本就打不开），放行；
-/// - http(s)：主机为回环/私网/链路本地/元数据地址，或解析到私网段 → 拒绝。
+/// Validates a resource URL (the checkPrintResourceURL semantics):
+/// - a non-http(s) absolute scheme (javascript:/data:/vbscript:/file: et al) always rejects;
+/// - a relative URL cannot resolve against the about:blank origin (it never
+///   opened anyway) and passes;
 fn check_resource_url(raw: &str) -> Result<(), String> {
     let raw = raw.trim();
     if raw.is_empty() {
         return Ok(());
     }
     let Some(scheme) = detect_scheme(raw) else {
-        // "//host/x" 形态（protocol-relative）：上游解析出空 scheme + host →
-        // 落 scheme 检查即拒；其余相对 URL 放行
+        // The "//host/x" form (protocol-relative): the reference parses an
+        // empty scheme + host → falls into the scheme check and rejects; other
         if raw.starts_with("//") {
             return Err("blocked url scheme \"\"".into());
         }
@@ -112,8 +114,8 @@ fn check_resource_url(raw: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 清洗用户 HTML 后返回可安全送 Chromium 的版本。返回 Err 表示发现被禁
-/// 内容（调用方应 400 拒绝而不是静默改写）。
+/// Sanitizes user HTML and answers the Chromium-safe version. An Err means
+/// forbidden content was found (the caller should answer 400, not rewrite silently).
 pub fn sanitize_print_html(input: &str) -> Result<String, String> {
     let blocked: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     let mut output = Vec::with_capacity(input.len());
@@ -126,7 +128,7 @@ pub fn sanitize_print_html(input: &str) -> Result<String, String> {
                         el.remove();
                         return Ok(());
                     }
-                    // 事件处理器与 srcset 一律剥除；URL 属性逐个校验
+                    // Event handlers and srcset always strip; URL attributes validate one by one
                     let mut to_remove: Vec<String> = Vec::new();
                     for attr in el.attributes() {
                         let name = attr.name().to_ascii_lowercase();
@@ -170,7 +172,7 @@ mod tests {
 
     #[test]
     fn scheme_detection_mirrors_go_url_parse() {
-        // 字母开头 + [A-Za-z0-9+.-]* 才成 scheme；其余是相对形态
+        // A letter start + [A-Za-z0-9+.-]* makes a scheme; the rest is a relative form
         assert_eq!(detect_scheme("https://a").as_deref(), Some("https"));
         assert_eq!(
             detect_scheme("javascript:alert(1)").as_deref(),
@@ -182,7 +184,7 @@ mod tests {
         assert!(detect_scheme("pic.png").is_none());
         assert!(detect_scheme("#frag").is_none());
         assert!(detect_scheme("//host/x").is_none());
-        assert!(detect_scheme("1abc:x").is_none()); // 数字开头不是 scheme
+        assert!(detect_scheme("1abc:x").is_none()); // a leading digit is not a scheme
         assert!(detect_scheme("").is_none());
     }
 
@@ -200,7 +202,7 @@ mod tests {
         assert!(!out.contains("iframe"), "{out}");
         assert!(!out.contains("onload"), "{out}");
         assert!(!out.contains("onclick"), "{out}");
-        assert!(out.contains("hi"), "{out}"); // 正文保留
+        assert!(out.contains("hi"), "{out}"); // body text preserved
     }
 
     #[test]
@@ -239,8 +241,8 @@ mod tests {
             r#"<img src="/static/logo.png"><img src="pic.png"><a href="/next">n</a>"#,
         )
         .unwrap();
-        // 公网域名（解析失败也放行失败路径?——不，解析失败拒）
-        // 本测试只锁相对形态与形参校验，不做真实网络解析
+        // A public domain (does a resolution failure pass the failure path? — no, resolution failure rejects)
+        // This test only locks the relative form and the parameter checks; no real network resolution happens
     }
 
     #[test]
@@ -251,6 +253,6 @@ mod tests {
         .unwrap();
         assert!(!out.contains("srcset"), "{out}");
         assert!(out.contains("/a.png"), "{out}");
-        assert!(out.contains("background"), "{out}"); // 合法 URL 属性保留
+        assert!(out.contains("background"), "{out}"); // a legal URL attribute survives
     }
 }

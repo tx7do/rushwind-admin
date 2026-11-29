@@ -1,4 +1,4 @@
-//! AI repos — provider（tenant 面）与 usage-log（platform 台账只读）。
+//! AI repos — provider (the tenant face) and usage-log (the platform ledger, read-only).
 
 use sea_orm::prelude::DateTimeWithTimeZone;
 use sea_orm::ColumnTrait;
@@ -50,7 +50,7 @@ impl<'a> AiProviderRepo<'a> {
         query.one(self.db).await.map_err(db_err)
     }
 
-    /// 默认提供商（发送链路取数锚）。
+    /// The default provider (the send-chain data anchor).
     pub async fn find_default(&self) -> Result<Option<provider::Model>, StatusError> {
         let mut query = provider::Entity::find().filter(provider::Column::IsDefault.eq(true));
         if let Some(tid) = self.viewer.tenant_scope() {
@@ -59,11 +59,11 @@ impl<'a> AiProviderRepo<'a> {
         query.one(self.db).await.map_err(db_err)
     }
 
-    /// 会话链路的取数谓词（归属闸）：本租户的 provider 或平台共享
-    /// （tenant 0）的 provider。原 chat 链路用 `Viewer::system()` 全域取
-    /// 行，任意用户可引用外租户 provider_id 消耗其 API key/配额——chat
-    /// 的可见规则是刻意的超集（自有租户 + 平台共享），不套用通用 viewer
-    /// 谓词，因此独立成方法，谓词仍收在 repo 层。
+    /// The chat-chain data predicate (the ownership gate): this tenant's
+    /// providers plus platform-shared ones (tenant 0). The original chat
+    /// chain fetched rows via `Viewer::system()` — any user could reference
+    /// a foreign tenant's provider_id and burn its API key/quota. Chat's
+    /// visibility rule is a deliberate superset (own tenant + platform
     pub async fn find_for_chat(
         &self,
         id: i64,
@@ -80,7 +80,7 @@ impl<'a> AiProviderRepo<'a> {
             .map_err(db_err)
     }
 
-    /// 会话链路的默认提供商：优先本租户默认，缺省回落平台共享默认。
+    /// The chat chain's default provider: the tenant default first, falling back to the platform-shared default.
     pub async fn find_default_for_chat(
         &self,
         tenant_id: i64,
@@ -112,7 +112,7 @@ impl<'a> AiUsageLogRepo<'a> {
         Self { db }
     }
 
-    /// 台账写入（发送链路挂账）。
+    /// Ledger writes (the send chain books usage here).
     pub async fn insert(&self, row: usage::ActiveModel) -> Result<usage::Model, StatusError> {
         use sea_orm::ActiveModelTrait;
         row.insert(self.db).await.map_err(db_err)
@@ -125,7 +125,7 @@ impl<'a> AiUsageLogRepo<'a> {
         crate::admin::paging::fetch_paged(self.db, usage::Entity::find(), req).await
     }
 
-    /// 当月（UTC 墙钟）用量汇总：tokens 与调用次数。
+    /// The current month's (UTC wall clock) usage totals: tokens and call counts.
     pub async fn month_summary(&self) -> Result<(u32, u32), StatusError> {
         use chrono::Datelike as _;
         let month_start = crate::admin::data::now()
@@ -149,8 +149,7 @@ impl<'a> AiUsageLogRepo<'a> {
         })
     }
 
-    /// 租户 AI_TOKENS 月度配额上限：tenant.plan_id → 套餐的 AI_TOKENS
-    /// quota_value。None = 未配置（平台租户 / 无套餐 / 未配该维度 → 不限）。
+    /// The tenant's monthly AI_TOKENS quota ceiling: tenant.plan_id → the
     pub async fn tenant_token_quota_limit(
         &self,
         tenant_id: i64,
@@ -177,8 +176,7 @@ impl<'a> AiUsageLogRepo<'a> {
         Ok(quotas.into_iter().find_map(|q| q.quota_value))
     }
 
-    /// 某租户自 monthStart 起的 tokens 总和（配额判定用；上游
-    /// SumTokensByTenantSince 同型）。
+    /// A tenant's token total since monthStart (for the quota check; the
     pub async fn sum_tokens_by_tenant_since(
         &self,
         tenant_id: i64,
@@ -250,7 +248,7 @@ impl<'a> AiMessageRepo<'a> {
         Self { db, viewer }
     }
 
-    /// 消息经会话归属租户（消息表自身无 tenant 列）。
+    /// Messages belong to a tenant via their conversation (the message table has no tenant column).
     fn condition(&self) -> Condition {
         match self.viewer.tenant_scope() {
             Some(tid) => Condition::all()
@@ -292,8 +290,7 @@ impl<'a> AiMessageRepo<'a> {
     }
 }
 
-/// AI Agent 版本快照薄仓储：只增不改不删（删除随主表级联），三个动作
-/// 形态与 BI 版本快照同构；查询一律带租户闸。
+/// The AI Agent version-snapshot thin repo: insert-only (deletes ride the
 pub struct AiAgentRevisionRepo<'a> {
     pub db: &'a DatabaseConnection,
     pub viewer: Viewer,
@@ -312,7 +309,7 @@ impl<'a> AiAgentRevisionRepo<'a> {
         }
     }
 
-    /// 落一行快照。tenant_id 取快照来源应用的租户。
+    /// one snapshot row. tenant_id comes from the snapshotted app.
     #[allow(clippy::too_many_arguments)]
     pub async fn create(
         &self,
@@ -341,7 +338,7 @@ impl<'a> AiAgentRevisionRepo<'a> {
         Ok(())
     }
 
-    /// 按应用拉取快照分页（新快照在前：created_at DESC, id DESC）。
+    /// Paged snapshots by app (newest first: created_at DESC, id DESC).
     pub async fn list_paged(
         &self,
         app_id: i64,
@@ -367,7 +364,7 @@ impl<'a> AiAgentRevisionRepo<'a> {
         Ok((rows, total))
     }
 
-    /// 取单个快照（恢复时校验归属）。
+    /// One snapshot (ownership checked on restore).
     pub async fn find_scoped(
         &self,
         id: i64,
@@ -380,7 +377,7 @@ impl<'a> AiAgentRevisionRepo<'a> {
             .map_err(db_err)
     }
 
-    /// 主表删除时的级联清理。
+    /// The cascade cleanup on main-table delete.
     pub async fn delete_for_app(&self, app_id: i64) -> Result<(), StatusError> {
         use crate::admin::data::sys_ai_agent_revisions as rev;
         use sea_orm::EntityTrait;

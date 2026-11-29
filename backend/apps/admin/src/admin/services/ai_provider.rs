@@ -1,9 +1,10 @@
-//! AiProviderService — LLM 提供商 CRUD。api_key 明文经全局加密器
-//! （AES-256-GCM，enc: 前缀）落库并刷新脱敏 hint；更新时 key 为空 = 本次
-//! 不改 key（hint 与 has 面照常回显），与上游 service 层语义一致。
-//! is_default 唯一化：置默认时清掉同租户其他默认行。
-//! 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即存量
-//! 全量提交语义）——密钥与唯一化的特殊逻辑原位保留，写面同样过门。
+//! AiProviderService — LLM provider CRUD. The api_key plaintext stores
+//! through the global encryptor (AES-256-GCM, the enc: prefix) and refreshes
+//! the redacted hint; on update an empty key = this request does not change
+//! the key (hint and has echo as usual), matching the reference service
+//! semantics. is_default uniqueness: setting a default clears the other
+//! default rows of the same tenant. Field writes go through the update_mask
+//! whitelist gate (field-level update semantics; no mask = the legacy
 
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ use crate::proto::ai::service::v1::{
 use crate::proto::pagination::PagingRequest;
 use pbjson_types::Empty;
 
-/// ModelType proto 枚举 ↔ ent 列值（与上游枚举名逐字一致）。
+/// ModelType proto enum ↔ ent column values (verbatim with the reference enum names).
 fn model_type_str(v: i32) -> Option<&'static str> {
     Some(match v {
         1 => "OPENAI",
@@ -66,7 +67,7 @@ fn provider_proto(r: crate::admin::data::sys_ai_providers::Model) -> AiProvider 
         model_name: r.model_name,
         base_url: r.base_url,
         organization: r.organization,
-        // api_key 明文永不出库（proto 字段仅承载写入载荷）；hint 回显。
+        // The api_key plaintext never leaves the store (the proto field only carries the write payload); the hint echoes.
         api_key: String::new().into(),
         api_key_hint: r.api_key_hint,
         local_host: r.local_host,
@@ -85,10 +86,7 @@ fn provider_proto(r: crate::admin::data::sys_ai_providers::Model) -> AiProvider 
     }
 }
 
-/// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即存量
-/// if-let-Some 全量提交语义：None 不动列）。api_key 加密落库/hint 刷新
-/// 原位保留，但写面同样过门；model_type 未知枚举值沿用"整段跳过不写"
-/// （opt 的 None 清列通道表达不了这个语义，留 if-let 走门）。
+/// Field writes go through the update_mask whitelist gate (field-level
 fn apply_fields(
     a: &mut crate::data::sys_ai_providers::ActiveModel,
     data: &AiProvider,
@@ -122,8 +120,7 @@ fn apply_fields(
     crate::set_masked!(opt mask, a, is_default, data.is_default, |v: &bool| Some(*v));
     crate::set_masked!(opt mask, a, remark, data.remark, |v: &String| Some(v.clone()));
     crate::set_masked!(opt mask, a, is_enabled, data.is_enabled, |v: &bool| Some(*v));
-    // api_key 明文非空 → 加密落库并刷新 hint；空 = 本次不改 key（hint
-    // 与 has 面照常回显）——密钥面特殊逻辑，掩码未选中时密钥不动。
+    // A non-empty api_key plaintext → encrypt-store + hint refresh; empty =
     if mask.touches("api_key") {
         if let Some(k) = data
             .api_key
@@ -213,7 +210,7 @@ impl crate::proto::gen::services::AiProviderServiceHandlers for AiProviderServic
             updated_at: Set(Some(crate::admin::data::now())),
             ..Default::default()
         };
-        // 无掩码全放行：api_key 的加密落库/hint 刷新统一在 apply_fields。
+        // No mask passes all: api_key's encrypt-store/hint refresh happens uniformly in apply_fields.
         apply_fields(&mut a, &data, &crate::fieldmask::FieldMask::unmasked());
         crate::ensure_default!(a, is_enabled, true);
         let inserted = a.insert(&self.state.db).await.map_err(db_err)?;
@@ -238,9 +235,7 @@ impl crate::proto::gen::services::AiProviderServiceHandlers for AiProviderServic
             .await?
             .ok_or_else(|| not_found("ai provider"))?;
         let mut a: crate::data::sys_ai_providers::ActiveModel = row.into();
-        // 字段级更新：掩码白名单外字段不动（无掩码 = 全量提交语义不变）；
-        // key 为空 → 本次请求不改 key，api_key 的加密写面在 apply_fields
-        // 内过门。
+        // Field-level update: fields outside the mask whitelist stay put (no
         let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
         apply_fields(&mut a, &data, &mask);
         crate::stamp_update!(a, payload.user_id);
@@ -281,11 +276,11 @@ mod tests {
 
     #[test]
     fn api_key_hint_masks_tail_and_keeps_short_keys() {
-        // 长 key：尾 4 位
+        // A long key: the trailing 4
         assert_eq!(hint_of("sk-abcdefghijklmnop"), "sk-***mnop");
-        // 短 key（≤8）：全量展示（没有可遮的尾）
+        // A short key (≤8): shown whole (nothing to mask)
         assert_eq!(hint_of("abc12345"), "sk-***abc12345");
-        // 空白归一
+        // Whitespace normalized
         assert_eq!(hint_of("  xyz  "), "sk-***xyz");
         assert_eq!(hint_of(""), "");
         assert_eq!(hint_of("   "), "");
@@ -293,7 +288,7 @@ mod tests {
 
     #[test]
     fn model_type_maps_round_trip_across_the_enum() {
-        // 全部 8 个枚举值双向 round-trip；未知值 None 落 0
+        // All 8 enum values round-trip both ways; unknown → None lands 0
         for (i, name) in [
             (1, "OPENAI"),
             (2, "AZURE_OPENAI"),
@@ -312,7 +307,7 @@ mod tests {
         assert_eq!(model_type_proto("UNKNOWN"), 0);
     }
 
-    // ---- update_mask 门控（sqlite 内存库走真 handler） ----
+    // ---- the update_mask gate (sqlite in-memory db through the real handlers) ----
 
     use crate::data::sys_ai_providers as providers;
     use crate::proto::gen::services::AiProviderServiceHandlers as _;
@@ -355,9 +350,8 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 带的 remark/is_enabled/model_type 都不许动——开放 API 按契约送
-    /// 部分字段不再误写开关与枚举。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying remark/is_enabled/model_type
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -376,7 +370,7 @@ mod tests {
                     name: Some("新名".into()),
                     remark: Some("劫持".into()),
                     is_enabled: Some(false),
-                    model_type: Some(3), // OLLAMA——未选中，不得落列
+                    model_type: Some(3), // OLLAMA — unselected, must not make the list
                     ..Default::default()
                 },
                 &["name"],
@@ -404,8 +398,7 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -416,7 +409,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db).await;
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdateAiProviderRequest {
@@ -438,7 +431,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(me, update_req(row.id, AiProvider::default(), &["remark"]))
             .await
             .unwrap();
@@ -449,9 +442,7 @@ mod tests {
         );
     }
 
-    /// api_key 写面同样过门：掩码未选中时载荷带新密钥也不落库（明文与
-    /// hint 原样）；掩码选中且非空才加密落库并刷新 hint（测试态无加密
-    /// 配置，encrypt_if_needed 明文直通）。
+    /// The api_key write face passes the gate too: with the mask unselected,
     #[tokio::test]
     async fn api_key_write_respects_the_mask() {
         let state = test_state().await;
@@ -462,7 +453,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db).await;
 
-        // 未选中：新密钥不落库。
+        // Unselected: the new key does not store.
         svc.update(
             ctx(0, 1),
             update_req(
@@ -484,7 +475,7 @@ mod tests {
         );
         assert_eq!(fresh.api_key_hint.as_deref(), Some("sk-***old"));
 
-        // 选中且非空：加密落库 + hint 刷新。
+        // Selected and non-empty: encrypt-store + hint refresh.
         svc.update(
             me,
             update_req(

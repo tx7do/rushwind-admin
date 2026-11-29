@@ -26,11 +26,11 @@ macro_rules! stamp_update {
     };
 }
 
-/// create 路径的缺省列兜底：字段在载荷里缺席时补默认值。替代
-/// `a.field.clone().unwrap().is_none()` 的写法——那个 unwrap 在字段
-/// NotSet（`set_masked!(opt …)` 无掩码 + 载荷省略时的落点）上会 panic，
-/// 恰好炸在"缺省即兜底"的本意路径上；本宏把 NotSet/Set(None)/
-/// Unchanged(None) 都视同"缺席"，语义与原 is_none() 判断一致。
+/// The create-path default fallback: fills a default when the field is
+/// absent from the payload. Replaces the `a.field.clone().unwrap().is_none()`
+/// idiom — that unwrap panics on NotSet (where `set_masked!(opt …)` lands
+/// with no mask + an omitted payload), exploding exactly on the intended
+/// "absent means default" path; this macro treats NotSet/Set(None)/
 #[macro_export]
 macro_rules! ensure_default {
     ($model:expr, $field:ident, $value:expr) => {
@@ -45,19 +45,19 @@ macro_rules! ensure_default {
     };
 }
 
-/// update_mask 白名单门下的字段写入（`fieldmask::FieldMask` 搭档，字段级
-/// 更新语义的统一实现面）：
+/// Field writes under the update_mask whitelist gate (the
+/// `fieldmask::FieldMask` partner — the unified implementation of
 ///
-/// - `opt` 形态给可空列：掩码选中且载荷 Some → `Set(map(v))`；掩码选中且
-///   载荷 None → 显式 `Set(None)` 清列（清值通道）；无掩码时 None 不动列
-///   （存量全量提交语义不变）。
-/// - `req` 形态给 NOT NULL 列：掩码选中且载荷 Some → `Set(map(v))`；
-///   None 永不写（无可清语义）。
+/// - `opt` form for nullable columns: selected + Some payload →
+///   `Set(map(v))`; selected + None payload → explicit `Set(None)` clear
+///   (the clear channel); an unselected None leaves the column alone (the
+/// - `req` form for NOT NULL columns: selected + Some payload →
+///   `Set(map(v))`; None never writes (no clear semantics).
 ///
-/// `$map` 把 proto 值换成列值（恒等 `v.clone()`、枚举映射、类型转换都行）；
-/// 字段名默认取 `stringify!($field)`，列名与 wire 名不一致（如
-/// `type_column` ← proto `type`）时用 `opt_named`/`req_named` 显式给名；
-/// 掩码侧 snake/camel 归一对表。
+/// `$map` converts the proto value into the column value (identity
+/// `v.clone()`, enum mapping, type conversion — all fine); the field name
+/// defaults to `stringify!($field)`, and `opt_named`/`req_named` give the
+/// name explicitly when the column differs from the wire name (e.g.
 #[macro_export]
 macro_rules! set_masked {
     (opt $mask:expr, $model:expr, $field:ident, $value:expr, $map:expr) => {

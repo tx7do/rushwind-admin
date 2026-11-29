@@ -33,9 +33,7 @@ pub async fn run(state: &Arc<AppState>) -> Result<(), String> {
     seed_bi_dashboards(state).await?;
     seed_admin_user(state).await?;
     sync_apis(state).await?;
-    // 序列对齐：显式 id 播种不推 serial 序列——不推的话，首个 API 侧 INSERT
-    // 的 nextval 会撞上已占用的 pkey（走查实测：菜单序列停在 3 而最大 id=75，
-    // 72 连撞）。凡以固定 id 播种的表全部对齐一遍。
+    // Sequence alignment: explicit-id seeding does not advance the serial
     for table in [
         "sys_roles",
         "sys_menus",
@@ -59,10 +57,8 @@ pub async fn run(state: &Arc<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-/// 序列对齐：把表的 id serial 序列推到当前 max(id)（无行时归 1）。
-/// 表不存在时静默跳过（旧库形兼容——迁移链未触达的表不拦启动）。
-/// Postgres 专属（pg_get_serial_sequence/setval）：sqlite 测试面的
-/// 显式 id 播种后无 serial 序列可推，直接跳过。
+/// Sequence alignment: push a table's id serial to the current max(id)
+/// (1 when empty). A missing table skips silently (old-database shape
 pub(crate) async fn realign_sequence(
     db: &sea_orm::DatabaseConnection,
     table: &str,
@@ -93,10 +89,10 @@ pub(crate) async fn realign_sequence(
     Ok(())
 }
 
-/// 启动期接口同步（上游 api_service init 同语义）：把打进二进制的 OpenAPI
-/// 端点清单按 (path, method) MERGE 进 sys_apis——authorizer 的路由闸对未
-/// 登记端点 fail-closed，部署新契约后若不同步，租户侧全端点 403。失败
-/// 不阻断启动（fail-open 留痕，重跑 SyncApis RPC 即自愈）。
+/// The startup API sync (the reference api_service init semantics):
+/// MERGE the contract's endpoint list into sys_apis by (path, method) —
+/// the authorizer's route gate fails closed on unregistered endpoints, so
+/// a new contract without this sync 403s the whole tenant face. Failure
 async fn sync_apis(state: &Arc<AppState>) -> Result<(), String> {
     use sea_orm::TransactionTrait as _;
     let rows = crate::admin::services::api::derived_api_rows()?;
@@ -114,8 +110,7 @@ async fn sync_apis(state: &Arc<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-/// 内置 BI 模板（基线仪表盘版式）：按编码缺一补一、不覆盖既有行
-/// （与上游 SeedDefaults 同语义）。平台租户（0）下挂，复制派生成租户自有资产。
+/// Built-in BI templates (baseline dashboard layouts): fill-missing-by-code
 async fn seed_bi_dashboards(state: &Arc<AppState>) -> Result<(), String> {
     use crate::admin::data::bi_dashboards as dash;
     const CODE: &str = "builtin.bi.basic";
@@ -348,9 +343,7 @@ async fn seed_permissions(state: &Arc<AppState>) -> Result<(), String> {
             }
         );
     }
-    // 种子不硬编码 id：角色授权按 DefaultRolePermissionCodes 的 code 动态
-    // 解析（上游 836334e3 同语义）——超管=当前全量；租户管理员模板=登录链路
-    // 身份权限。权限行 id 在种子重建后漂移也不再错绑。
+    // Seeding hard-codes no ids: role grants resolve dynamically by code via
     let perm_id_by_code: std::collections::HashMap<String, i64> = perms::Entity::find()
         .all(&state.db)
         .await
@@ -444,8 +437,7 @@ async fn seed_menus(state: &Arc<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-/// 上游 eventChannels 静态表的落地播种(四行一一对应,见
-/// docs/notification_domain_design.md §3.5):事件 → 渠道,均同步投递。
+/// The reference eventChannels static table, seeded (four rows, one-to-one,
 async fn seed_notification_rules(state: &Arc<AppState>) -> Result<(), String> {
     use crate::admin::data::sys_notification_rules as rules;
     if rules::Entity::find().count(&state.db).await.unwrap_or(1) > 0 {
@@ -535,8 +527,7 @@ mod tests {
     use super::*;
     use crate::testsupport::test_state;
 
-    /// 全量播种在 sqlite 测试面跑通，且跑两遍幂等：第二次被各表的
-    /// count 守卫与 sync_apis 的 (path, method) MERGE 语义吸收，行数不变。
+    /// The full seed runs on the sqlite test face, twice, idempotently: the
     #[tokio::test]
     async fn seed_runs_twice_with_stable_counts() {
         let state = test_state().await;
@@ -568,7 +559,7 @@ mod tests {
         assert_eq!(users, 1, "exactly the platform admin");
         assert!(apis > 0, "the contract route table syncs into sys_apis");
 
-        // 管理员凭据（PASSWORD_HASH 形态）与其平台角色绑定在场。
+        // The admin credential (PASSWORD_HASH form) and its platform role binding present.
         use crate::data::sys_user_credentials as credentials;
         let creds = credentials::Entity::find()
             .all(&state.db)
@@ -578,7 +569,7 @@ mod tests {
             .iter()
             .any(|c| c.identifier == "admin" && c.credential_type == Some("PASSWORD_HASH".into())));
 
-        // 第二遍：幂等。
+        // Second pass: idempotent.
         run(&state).await.expect("second seed run");
         assert_eq!(rows_of!(sys_languages), languages);
         assert_eq!(rows_of!(sys_configs), configs);

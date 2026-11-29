@@ -52,7 +52,7 @@ fn position_proto(r: crate::admin::data::sys_positions::Model) -> Position {
     }
 }
 
-/// 组织名回填（参照 enrichRelations 的 OrgUnitName 面；best-effort）。
+/// The org-name backfill (the reference enrichRelations OrgUnitName face; best-effort).
 async fn bind_org_unit_names(state: &AppState, items: &mut [Position]) {
     let ids: std::collections::BTreeSet<i64> = items.iter().filter_map(|p| p.org_unit_id).collect();
     if ids.is_empty() {
@@ -169,8 +169,8 @@ impl crate::proto::gen::services::PositionServiceHandlers for PositionService {
             .ok_or_else(|| not_found("position"))?;
         let mut a: crate::admin::data::sys_positions::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // update_mask 白名单门（字段级更新语义）：无掩码 = 存量全量
-            // 提交语义；有掩码只有选中字段可动。
+            // The update_mask whitelist gate (field-level update semantics): no
+            // mask = the legacy full-commit; with a mask only selected fields move.
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(req mask, a, name, data.name, |v: &String| v.clone());
             crate::set_masked!(opt mask, a, description, data.description, |v: &String| Some(
@@ -249,15 +249,15 @@ mod tests {
         }
     }
 
-    /// update_mask 白名单门：掩码只选 name 时，载荷里多带的 description
-    /// 与 org_unit_id 不许落列。
+    /// The update_mask whitelist gate: with only name selected, extra payload
+    /// description and org_unit_id must not land.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
         let svc = PositionService {
             state: state.clone(),
         };
-        // 同租户视角（payload.tenant_id = 1 的行才可见）。
+        // The same-tenant view (only rows with payload.tenant_id = 1 visible).
         let me = ctx(1, 9);
         let db = &state.db;
         let row = plant(db, "招聘专员", "旧说明").await;
@@ -295,8 +295,9 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（可空列清值通道）；NOT NULL 列
-    /// （name）同样选中时跳过不清；无掩码 None 仍是"不动"。
+    /// Selected + None payload = explicit clear (the nullable clear channel);
+    /// a NOT NULL column (name) selected at the same time skips the clear;
+    /// without a mask None still means "leave it".
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -306,7 +307,7 @@ mod tests {
         let db = &state.db;
         let row = plant(db, "客服", "待清说明").await;
 
-        // 无掩码：None 不动列（全量提交语义不回退）。
+        // No mask: None leaves the column alone (full-commit semantics never regress).
         svc.update(
             ctx(1, 9),
             UpdatePositionRequest {
@@ -329,8 +330,8 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中 name + description、载荷全 None：可空 description 清列，
-        // NOT NULL name 原样保留。
+        // name + description selected, payload all None: the nullable description
+        // clears, the NOT NULL name stays.
         svc.update(
             ctx(1, 9),
             update_req(row.id, Position::default(), &["name", "description"]),
@@ -345,7 +346,7 @@ mod tests {
         assert_eq!(fresh.name, "客服一号", "NOT NULL column never clears");
     }
 
-    /// 组织名回填（参照 enrichRelations 的 OrgUnitName 面）——此前恒 None。
+    /// The org-name backfill (the reference enrichRelations OrgUnitName face) — previously hard-coded None.
     #[tokio::test]
     async fn get_backfills_org_unit_name() {
         let state = test_state().await;

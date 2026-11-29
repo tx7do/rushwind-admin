@@ -43,9 +43,8 @@ impl<'a> BiDashboardRepo<'a> {
     }
 }
 
-/// 版本快照薄仓储：只增不改不删（删除随主表级联），只需 快照落库 /
-/// 按仪表盘分页拉取 / 取单行 三个动作，不走通用 CRUD 定式。
-/// 查询一律带租户闸（快照行自带 tenant_id，比上游"经主表间接受权"更严）。
+/// The version-snapshot thin repo: insert-only (deletes ride the main
+/// table cascade) with exactly three actions — snapshot insert, paged
 pub struct BiDashboardRevisionRepo<'a> {
     pub db: &'a DatabaseConnection,
     pub viewer: Viewer,
@@ -63,8 +62,7 @@ impl<'a> BiDashboardRevisionRepo<'a> {
         }
     }
 
-    /// 落一行快照。调用方（service 层）已取好旧值；失败由调用方决定是否阻断。
-    /// tenant_id 取快照来源仪表盘的租户（平台侧触发的保存也归到仪表盘租户）。
+    /// one snapshot row. The caller (the service layer) already holds the
     #[allow(clippy::too_many_arguments)]
     pub async fn create(
         &self,
@@ -94,8 +92,7 @@ impl<'a> BiDashboardRevisionRepo<'a> {
         Ok(())
     }
 
-    /// 按仪表盘拉取快照分页（新快照在前：version DESC, id DESC；与上游
-    /// Order(Desc(version), Desc(id)) 同序，分页默认 1/20 也同参）。
+    /// Paged snapshots by dashboard (newest first: version DESC, id DESC —
     pub async fn list_paged(
         &self,
         dashboard_id: i64,
@@ -119,7 +116,7 @@ impl<'a> BiDashboardRevisionRepo<'a> {
         Ok((rows, total))
     }
 
-    /// 取单个快照（恢复时校验归属）。
+    /// One snapshot (ownership checked on restore).
     pub async fn find_scoped(&self, id: i64) -> Result<Option<revision::Model>, StatusError> {
         revision::Entity::find_by_id(id)
             .filter(self.condition())
@@ -128,7 +125,7 @@ impl<'a> BiDashboardRevisionRepo<'a> {
             .map_err(db_err)
     }
 
-    /// 主表删除时的级联清理（SeaORM 无库级 cascade，随 delete 流程显式执行）。
+    /// The cascade cleanup on main-table delete (SeaORM has no DB-level cascade; run explicitly in the delete flow).
     pub async fn delete_for_dashboard(&self, dashboard_id: i64) -> Result<(), StatusError> {
         revision::Entity::delete_many()
             .filter(revision::Column::DashboardId.eq(dashboard_id))

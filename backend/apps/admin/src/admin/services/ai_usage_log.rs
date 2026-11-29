@@ -1,4 +1,4 @@
-//! AiUsageLogService — 用量台账（只读）+ 当月汇总。
+//! AiUsageLogService — the usage ledger (read-only) + the current-month totals.
 
 use std::sync::Arc;
 
@@ -47,7 +47,7 @@ impl crate::proto::gen::services::AiUsageLogServiceHandlers for AiUsageLogServic
         _ctx: rushwind_http_binding::ctx::RequestContext,
         _req: Empty,
     ) -> Result<UsageSummaryResponse, StatusError> {
-        // quota_configured：配额面随计费里程碑接入；台账先如实回答 tokens/calls。
+        // quota_configured: the quota face lands with the billing milestone; the ledger answers tokens/calls honestly for now.
         let (month_tokens, month_calls) =
             crate::admin::data::repos::AiUsageLogRepo::new(&self.state.db)
                 .month_summary()

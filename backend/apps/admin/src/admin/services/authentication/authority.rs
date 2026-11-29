@@ -36,9 +36,9 @@ impl AuthenticationService {
     ) -> Result<(), StatusError> {
         let uid = payload.user_id;
 
-        // 绑定/角色查询带租户与状态谓词（防御纵深）：写入侧 sync_roles
-        // 已校验角色归属，这里再拦一次——停用角色不赋权，外租户绑定即便
-        // 历史残留也不参与权威解析。
+        // The binding/role queries carry tenant and status predicates (defense
+        // in depth): the write-side sync_roles already validated role ownership;
+        // this intercepts again — a disabled role grants nothing, and a foreign-
         let role_rows = user_roles::Entity::find()
             .filter(
                 Condition::all()

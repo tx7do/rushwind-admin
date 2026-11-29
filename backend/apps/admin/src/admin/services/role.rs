@@ -74,7 +74,7 @@ async fn role_proto(state: &AppState, r: crate::admin::data::sys_roles::Model) -
             }),
         }
     }
-    // 父角色名回填（响应可读面；权限继承的约束在写侧）。
+    // The parent-role name backfill (the response readability face; the inheritance constraint lives on the write side).
     let parent_name = match r.parent_id {
         Some(pid) => crate::admin::data::sys_roles::Entity::find_by_id(pid)
             .one(&state.db)
@@ -84,7 +84,7 @@ async fn role_proto(state: &AppState, r: crate::admin::data::sys_roles::Model) -
             .map(|p| p.name),
         None => None,
     };
-    // 租户名回填（参照 enrichRelations 的 TenantName 面；best-effort）。
+    // The tenant-name backfill (the reference enrichRelations TenantName face; best-effort).
     let tenant_name = match r.tenant_id {
         Some(tid) if tid > 0 => crate::admin::data::sys_tenants::Entity::find_by_id(tid)
             .one(&state.db)
@@ -129,10 +129,11 @@ pub struct RoleService {
 }
 
 impl RoleService {
-    /// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-    /// 存量全量提交语义）：name/code 是 NOT NULL 列走 req 形态（None 永不
-    /// 写、无可清语义）；掩码选中 + 载荷 None = 显式清可空列；无掩码
-    /// None 不动列。create 走 `FieldMask::unmasked()` 复用同一写面。
+    /// Field writes go through the update_mask whitelist gate (field-level
+    /// update semantics; no mask = the legacy full-commit): name/code are
+    /// NOT NULL columns on the req form (None never writes, no clear
+    /// semantics); selected + None payload = explicit clear of the nullable
+    /// columns; an unmasked None leaves the column alone. create rides
     fn apply_fields(
         a: &mut crate::data::sys_roles::ActiveModel,
         data: &Role,
@@ -143,8 +144,8 @@ impl RoleService {
         crate::set_masked!(opt mask, a, parent_id, data.parent_id, |v: &i64| Some(
             *v
         ));
-        // home_path（默认首页路由，issue #12）晚于分支分叉落地——掩码形态
-        // 补位：空串清列/缺省不动与旧 if-let-Some 语义一致。
+        // home_path (the default landing route, issue #12) landed after the
+        // branches forked — the mask form fills in: an empty string clears the
         crate::set_masked!(opt mask, a, home_path, data.home_path, |v: &String| {
             if v.is_empty() { None } else { Some(v.clone()) }
         });
@@ -171,17 +172,19 @@ impl RoleService {
         mapping::role_type_str(v).unwrap_or("TENANT").into()
     }
 
-    /// 角色码保留字（上游 IsReservedRoleCode 同口径）：platform: / template:
-    /// 命名空间与内置 tenant:manager 在登录链路与鉴权引擎里按码值承载身份
-    /// 判定语义（token 管理员标志按码值精确匹配、模板实例化按码值查询、鉴权
-    /// 策略按码值做主体），用户自建角色不得占用——否则自建 platform:admin
-    /// 再登录即可拿到平台管理员标志（越权）。系统内的合法保留码角色只能由
-    /// 种子数据与租户开通等内部链路（绕过 service 层校验）产生。
+    /// Reserved role codes (the reference IsReservedRoleCode doctrine): the
+    /// platform: / template: namespaces and the built-in tenant:manager carry
+    /// identity semantics by code value in the login chain and the authz
+    /// engine (the token's admin flags match codes exactly, template
+    /// instantiation queries by code, authz policies take codes as subjects);
+    /// user-created roles must never occupy them — otherwise a self-made
+    /// platform:admin plus a login yields the platform-admin flag
+    /// (privilege escalation). The legitimate reserved-code roles can only
     fn is_reserved_role_code(code: &str) -> bool {
         code == "tenant:manager" || code.starts_with("platform:") || code.starts_with("template:")
     }
 
-    /// 父角色已绑定的权限集（继承约束的容量面）。
+    /// The parent role's bound permission set (the inheritance constraint's capacity face).
     async fn parent_perm_ids(&self, parent_id: i64) -> Result<Vec<i64>, StatusError> {
         Ok(crate::admin::data::sys_role_permissions::Entity::find()
             .filter(crate::admin::data::sys_role_permissions::Column::RoleId.eq(parent_id))
@@ -193,11 +196,14 @@ impl RoleService {
             .collect())
     }
 
-    /// 父子角色绑定校验（权限继承核心约束，编辑时校验语义）。
-    /// parent_id 为 0/None 表示根角色，直接放行。校验：
-    ///   1. 父角色存在；
-    ///   2. 父角色与本角色同租户；
-    ///   3. wantPerms ⊆ 父角色已绑定权限集。
+    /// The parent-child binding validation (the permission-inheritance core
+    /// constraint, edit-time validation semantics). parent_id of 0/None
+    /// means a root role and passes directly. Checks:
+    ///   1. the parent exists;
+    ///   2. the parent and this role share a tenant;
+    ///   3. wantPerms ⊆ the parent's bound permission set.
+    ///   2. the parent and this role share a tenant;
+    ///   3. wantPerms ⊆ the parent's bound permission set.
     async fn validate_parent_binding(
         &self,
         parent_id: i64,
@@ -238,9 +244,10 @@ impl RoleService {
         Ok(())
     }
 
-    /// 沿候选父角色上溯检测层级环（Update 改父时调用）：若从候选父出发
-    /// 能回到自身，说明会成环，拒绝。上溯深度设上限防脏数据死循环。
-    /// 上溯链断裂（父角色不存在）不在此处报错，交给 validate_parent_binding。
+    /// Walks candidate parents upward to detect a hierarchy cycle (Update
+    /// changing the parent): reaching self from the candidate parent means a
+    /// cycle — reject. The upward depth has a ceiling against dirty-data
+    /// spin. A broken upward chain (missing parent) does not error here;
     async fn ensure_no_role_cycle(&self, role_id: i64, parent_id: i64) -> Result<(), StatusError> {
         const MAX_DEPTH: u32 = 32;
         let mut current = parent_id;
@@ -266,7 +273,7 @@ impl RoleService {
         Ok(())
     }
 
-    /// 本角色现绑定的权限集（Update 侧 effective perms 的库中现值）。
+    /// This role's currently bound permission set (the Update-side effective perms' stored values).
     async fn own_perm_ids(&self, role_id: i64) -> Result<Vec<i64>, StatusError> {
         Ok(crate::admin::data::sys_role_permissions::Entity::find()
             .filter(crate::admin::data::sys_role_permissions::Column::RoleId.eq(role_id))
@@ -294,11 +301,13 @@ impl RoleService {
         Ok(())
     }
 
-    /// 更新路径的关联同步（上游 Update 关联落库语义）：载荷数组非空才
-    /// 替换落库，空数组跳过（保持原值）。prost 的 repeated 字段无法区分
-    /// "未设置"与"显式空数组"，故显式清空在此契约面不可表达——与 update()
-    /// 处 effective_perms 的取舍同口径。绑定表是子资源写，不受 update_mask
-    /// 白名单门管辖（门只管"载荷字段→列"的写面）。
+    /// The update-path relation sync (the reference Update relation-storage
+    /// semantics): a non-empty payload array replaces the stored rows, an
+    /// empty array skips (keeping the original). prost's repeated fields
+    /// cannot distinguish "unset" from "explicitly empty", so an explicit
+    /// clear is not expressible on this contract face — the same trade-off
+    /// as update()'s effective_perms. Binding tables are sub-resource
+    /// writes and stand outside the update_mask whitelist gate (the gate
     async fn sync_bindings_update(
         &self,
         tenant_id: i64,
@@ -479,14 +488,15 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
         let data = crate::admin::state::require_data(req.data)?;
-        // 角色码保留字校验：内置身份码在登录链路与鉴权引擎里按码值承载身份
-        // 判定语义，用户自建角色不得占用（越权防线，与上游 Create 同位）。
+        // Reserved-role-code validation: built-in identity codes carry
+        // identity semantics by code value in the login chain and the authz
         if Self::is_reserved_role_code(&data.code.clone().unwrap_or_default()) {
             return Err(status_error("BAD_REQUEST", "role code is reserved"));
         }
-        // 父角色绑定校验（权限继承）：子角色权限集必须 ⊆ 父角色已绑定权限集，
-        // 父角色与本角色同租户。归属租户以操作者上下文折算（与下方 tenant_id
-        // 落库同口径），载荷里的 tenant_id 不可信。
+        // The parent-role binding validation (permission inheritance): the
+        // child's permission set must ⊆ the parent's bound set, and the
+        // parent shares this role's tenant. The owning tenant derives from
+        // the operator context (the same doctrine as the tenant_id stored
         self.validate_parent_binding(
             data.parent_id.unwrap_or(0),
             payload.tenant_id,
@@ -527,9 +537,9 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
         let row_parent_id = row.parent_id.unwrap_or(0);
         let mut a: crate::admin::data::sys_roles::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // 角色码保留字校验（与 Create 同口径）：受保护角色的 code 会被
-            // apply_fields 之前的黑名单语义拦住——普通角色的 code 可改，
-            // 必须拦住改成内置身份码的路径。
+            // Reserved-role-code validation (the Create doctrine): a protected
+            // role's code is caught by the blacklist semantics before
+            // apply_fields — a normal role's code may change, but the path
             if data
                 .code
                 .as_deref()
@@ -537,9 +547,10 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
             {
                 return Err(status_error("BAD_REQUEST", "role code is reserved"));
             }
-            // 父角色绑定校验（权限继承，编辑时校验语义）：本次请求生效的父角色
-            // 与权限集分别按"载荷是否声明"取舍——声明了取载荷，未声明取库中
-            // 现值（改权限不动父、或换父不动权限，都要重新对齐约束）。
+            // The parent-role binding validation (permission inheritance,
+            // edit-time semantics): the effective parent and permission set of
+            // this request each take "payload if declared, stored value
+            // otherwise" (changing permissions without the parent, or the
             let effective_parent = data.parent_id.unwrap_or(row_parent_id);
             let effective_perms = if data.permissions.is_empty() {
                 self.own_perm_ids(req.id).await?
@@ -551,9 +562,10 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
             if effective_parent != row_parent_id {
                 self.ensure_no_role_cycle(req.id, effective_parent).await?;
             }
-            // 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-            // 存量全量提交语义）；保留字校验/父角色绑定校验/环检测在门前
-            // 原位保留，下方绑定重建是子资源写，同样不受掩码门管辖。
+            // Field writes go through the update_mask whitelist gate (field-level
+            // update semantics; no mask = the legacy full-commit); the
+            // reserved-code / parent-binding / cycle checks stay in place ahead
+            // of the gate, and the binding rebuild below is a sub-resource
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             Self::apply_fields(&mut a, data, &mask);
             crate::stamp_update!(a, payload.user_id);
@@ -561,8 +573,8 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
             self.sync_bindings_update(payload.tenant_id, req.id, data)
                 .await?;
         }
-        // 参照 Edit 的 ResetPolicies 在 update_mask 分支外：即便本次只改
-        // 标量（无绑定重建），角色行本身也是策略装载的键源，重载一致。
+        // The reference Edit's ResetPolicies sits outside the update_mask
+        // branch: even a scalar-only change (no binding rebuild) reloads —
         crate::admin::authorizer::reset_policies(&self.state).await;
         Ok(Empty {})
     }
@@ -619,7 +631,7 @@ mod tests {
 
     #[test]
     fn reserved_role_codes_rejected_namespace_wide() {
-        // 内置身份码与两个命名空间全部保留（伪装内置身份即越权）
+        // Built-in identity codes and both namespaces fully reserved (impersonating a built-in identity is escalation)
         for reserved in [
             "platform:admin",
             "platform:auditor",
@@ -629,7 +641,7 @@ mod tests {
         ] {
             assert!(RoleService::is_reserved_role_code(reserved), "{reserved}");
         }
-        // 普通租户码放行（tenant: 前缀本身不保留，仅内置 manager 码保留）
+        // Normal tenant codes pass (the tenant: prefix itself is not reserved; only the built-in manager code is)
         for normal in ["tenant:ops", "tenant:viewer", "ops", "custom:role", ""] {
             assert!(!RoleService::is_reserved_role_code(normal), "{normal}");
         }
@@ -637,7 +649,7 @@ mod tests {
 
     #[test]
     fn scope_round_trip_with_default_all() {
-        // 全部显式值双向（编号即 proto DataScope）；未知值两侧都落 ALL/0
+        // All explicit values both ways (the number is the proto DataScope); unknown lands ALL/0 on both sides
         for (i, name) in [
             (1, "ALL"),
             (2, "SELF"),
@@ -648,19 +660,19 @@ mod tests {
             assert_eq!(scope_to_str(i), name);
             assert_eq!(scope_to_proto(name), i);
         }
-        // 未知 → ALL；库中未知串 → 0
+        // Unknown → ALL; an unknown db string → 0
         assert_eq!(scope_to_str(99), "ALL");
         assert_eq!(scope_to_proto("GARBAGE"), 0);
     }
 
     #[test]
     fn type_mapping_defaults_to_tenant_on_unknown_rows() {
-        // 编号即 proto Role.Type；库中未知串读 UNSPECIFIED(0)
+        // The number is the proto Role.Type; an unknown db string reads UNSPECIFIED(0)
         assert_eq!(type_to_proto("SYSTEM"), 0);
         assert_eq!(type_to_proto("TEMPLATE"), 1);
         assert_eq!(type_to_proto("TENANT"), 2);
         assert_eq!(type_to_proto("GARBAGE"), 0);
-        // 反向：0/1/2 显式，其余落 TENANT
+        // Reverse: 0/1/2 explicit, everything else lands TENANT
         assert_eq!(super::RoleService::type_to_str(0), "SYSTEM");
         assert_eq!(RoleService::type_to_str(1), "TEMPLATE");
         assert_eq!(RoleService::type_to_str(2), "TENANT");
@@ -710,8 +722,9 @@ mod update_mask_tests {
         }
     }
 
-    /// update_mask 白名单门（字段级更新语义）：掩码只选 name 时，载荷里
-    /// 即便带了 code 与 description 也不许动——NOT NULL 列同样受门管辖。
+    /// The update_mask whitelist gate (field-level update semantics): with
+    /// only name selected, a payload carrying code and description must not
+    /// move — NOT NULL columns stand under the gate too.
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -748,8 +761,8 @@ mod update_mask_tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清可空列；无掩码时 None 仍是"不动"
-    /// （全量提交语义不回退）。
+    /// Selected + None payload = explicit clear of the nullable columns;
+    /// without a mask None still means "leave it" (full-commit semantics
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -759,7 +772,7 @@ mod update_mask_tests {
         let db = &state.db;
         let row = plant(db, "运营", "ops").await;
 
-        // 无掩码：None 不动列（只改 name，description 原样）。
+        // No mask: None leaves the column alone (only name changes; description untouched).
         svc.update(
             ctx(0, 1),
             UpdateRoleRequest {
@@ -781,7 +794,7 @@ mod update_mask_tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             ctx(0, 1),
             update_req(row.id, Role::default(), &["description"]),
@@ -796,7 +809,7 @@ mod update_mask_tests {
         assert_eq!(fresh.name, "运营新名", "req column untouched by None");
     }
 
-    /// 租户名回填（参照 enrichRelations 的 TenantName 面）——此前恒 None。
+    /// The tenant-name backfill (the reference enrichRelations TenantName face) — previously hard-coded None.
     #[tokio::test]
     async fn get_backfills_tenant_name() {
         use crate::proto::gen::services::RoleServiceHandlers as _;

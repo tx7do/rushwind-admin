@@ -39,8 +39,9 @@ pub struct DictEntryService {
 }
 
 impl DictEntryService {
-    /// 字段写入统一过 update_mask 白名单门（字段级更新语义，无掩码即
-    /// 存量全量提交语义）。type_id 在更新面不开放（归属关系建后不改）。
+    /// Field writes go through the update_mask whitelist gate (field-level
+    /// update semantics; no mask = the legacy full-commit). type_id is not
+    /// open on the update face (the ownership relation never changes after
     fn apply_fields(
         a: &mut crate::data::sys_dict_entries::ActiveModel,
         data: &DictEntry,
@@ -184,7 +185,7 @@ impl crate::proto::gen::services::DictEntryServiceHandlers for DictEntryService 
 mod tests {
     use super::*;
     use crate::testsupport::{ctx, test_state};
-    // handler 方法挂在 trait 上——测试模块里显式引入。
+    // The handler methods hang off the trait — imported explicitly in the test module.
     use crate::proto::gen::services::DictEntryServiceHandlers as _;
 
     async fn row_by_value(
@@ -199,8 +200,8 @@ mod tests {
             .expect("entry row")
     }
 
-    /// update_mask 白名单门：掩码只选 entry_value 时，载荷多带的
-    /// numeric_value/sort_order 不许动——按契约送部分字段不再误写。
+    /// The update_mask whitelist gate: with only entry_value selected, a
+    /// payload carrying numeric_value/sort_order must not move — a
     #[tokio::test]
     async fn mask_gates_unlisted_scalar_fields() {
         let state = test_state().await;
@@ -267,8 +268,8 @@ mod tests {
         );
     }
 
-    /// 掩码选中 + 载荷 None = 显式清列（字段级清值通道）；无掩码时
-    /// None 仍是"不动"（全量提交语义不回退）。
+    /// Selected + None payload = explicit clear (the field-level clear
+    /// channel); without a mask None still means "leave it" (full-commit
     #[tokio::test]
     async fn masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -293,7 +294,7 @@ mod tests {
         .unwrap();
         let row = row_by_value(db, "PENDING").await;
 
-        // 无掩码：载荷 None 不动列。
+        // No mask: a None payload leaves the column alone.
         svc.update(
             ctx(7, 1),
             UpdateDictEntryRequest {
@@ -315,7 +316,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中：None 清列。
+        // Selected: None clears the column.
         svc.update(
             me,
             UpdateDictEntryRequest {

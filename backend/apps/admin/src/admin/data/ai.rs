@@ -20,18 +20,18 @@ pub mod sys_ai_providers {
         /// spelling the reference's ent enum carries.
         pub model_type: Option<String>,
         pub model_name: Option<String>,
-        /// 云端 OpenAI 兼容 API 地址。
+        /// The cloud OpenAI-compatible API endpoint.
         pub base_url: Option<String>,
         pub organization: Option<String>,
-        /// API Key（AES-GCM 加密落库，enc: 前缀；GOWIND/RUSHWIND crypto key）。
+        /// API key (stored AES-GCM-encrypted with the enc: prefix; the crypto key).
         pub api_key: Option<String>,
-        /// 脱敏提示（如 sk-***abcd）。
+        /// Redacted hint (e.g. sk-***abcd).
         pub api_key_hint: Option<String>,
-        /// 本地模型（Ollama 等）主机与端口。
+        /// Local model (Ollama et al) host and port.
         pub local_host: Option<String>,
         pub local_port: Option<i32>,
         pub timeout_seconds: Option<i32>,
-        /// 系统提示词。
+        /// The system prompt.
         pub system_prompt: Option<String>,
         #[sea_orm(default_value = false)]
         pub is_default: Option<bool>,
@@ -63,7 +63,7 @@ pub mod sys_ai_agent_apps {
         pub tenant_id: Option<i64>,
         pub name: String,
         pub description: Option<String>,
-        /// 画布图（节点编排 JSON 原文；服务端不解析只透传）。
+        /// Canvas graph (the node-orchestration JSON verbatim; pass-through only).
         pub graph: Option<String>,
         #[sea_orm(default_value = true)]
         pub enabled: Option<bool>,
@@ -91,12 +91,12 @@ pub mod sys_ai_agent_runs {
         pub id: i64,
         pub tenant_id: Option<i64>,
         pub app_id: i64,
-        /// enum(PENDING,RUNNING,SUCCESS,FAILED)（引擎回写）。
+        /// enum(PENDING,RUNNING,SUCCESS,FAILED) (engine-written back).
         pub status: Option<String>,
         pub input: Option<String>,
         pub output: Option<String>,
         pub error: Option<String>,
-        /// 节点执行轨迹（JSON 原文）。
+        /// Node execution trace (JSON verbatim).
         pub trace: Option<String>,
         #[sea_orm(default_value = 0)]
         pub prompt_tokens: Option<u32>,
@@ -187,7 +187,7 @@ pub mod sys_ai_knowledge_bases {
         pub name: String,
         pub description: Option<String>,
         pub provider_id: Option<i64>,
-        /// embedding 模型名（按 provider 的 /v1/embeddings 调用）。
+        /// Embedding model name (called via the provider's /v1/embeddings).
         pub embedding_model: Option<String>,
         pub user_id: i64,
         pub created_at: Option<DateTimeWithTimeZone>,
@@ -241,8 +241,7 @@ pub mod sys_ai_chunks {
         pub doc_id: Option<i64>,
         pub content: Option<String>,
         pub chunk_index: Option<u32>,
-        /// embedding 向量列（pgvector vector(1536)）不进本模型：
-        /// 启动期手写 SQL 补建，读写走 RAG 通道的原生 SQL。
+        /// The embedding vector column (pgvector vector(1536)) stays out of
         pub created_at: Option<DateTimeWithTimeZone>,
     }
 
@@ -282,10 +281,7 @@ pub mod sys_ai_usage_logs {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
-/// AI Agent 应用版本快照表：每次成功更新把**更新前**的 graph 留一行（SAVE），
-/// 恢复 = 把快照写回主表（恢复动作本身先快照当前版本，可逆）。只增不改不删
-/// （表级无更新入口），随主表级联删除。不带 version 列：agent 主表无乐观锁
-/// 版本号，快照按 created_at 排序即可。
+/// AI Agent application version-snapshot table: every successful update
 pub mod sys_ai_agent_revisions {
     use sea_orm::entity::prelude::*;
 
@@ -295,11 +291,11 @@ pub mod sys_ai_agent_revisions {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub tenant_id: Option<i64>,
-        /// 所属应用 ID。
+        /// Owning application id.
         pub app_id: Option<i64>,
-        /// 更新前的图 DSL 快照。
+        /// The pre-update graph DSL snapshot.
         pub graph: Option<String>,
-        /// 快照来源（SAVE=常规更新触发 RESTORE=恢复前留底）。
+        /// Snapshot source (SAVE = a regular update; RESTORE = the pre-restore keeper).
         #[sea_orm(default_value = "SAVE")]
         pub source: Option<String>,
         pub created_by: Option<i64>,

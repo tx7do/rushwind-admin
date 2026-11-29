@@ -1,4 +1,4 @@
-//! AiMessageService — 会话消息台账（只读列表 + 删除）。
+//! AiMessageService — conversation-message ledger (read-only list + delete).
 
 use std::sync::Arc;
 

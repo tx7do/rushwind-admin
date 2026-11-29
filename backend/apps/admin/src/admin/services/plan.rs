@@ -175,8 +175,8 @@ impl crate::proto::gen::services::PlanServiceHandlers for PlanService {
             .ok_or_else(|| not_found("plan"))?;
         let mut a: crate::admin::data::sys_plans::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // update_mask 白名单门（字段级更新语义）：无掩码 = 存量全量
-            // 提交语义；有掩码只有选中字段可动。
+            // The update_mask whitelist gate (field-level update semantics): no
+            // mask = the legacy full-commit; with a mask only selected fields move.
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(req mask, a, name, data.name, |v: &String| v.clone());
             crate::set_masked!(opt mask, a, version, data.version, |v: &i32| Some(
@@ -298,8 +298,8 @@ impl crate::proto::gen::services::PlanModuleServiceHandlers for PlanModuleServic
             .ok_or_else(|| not_found("plan module"))?;
         let mut a: crate::admin::data::sys_plan_modules::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // update_mask 白名单门（字段级更新语义）：无掩码 = 存量全量
-            // 提交语义；有掩码只有选中字段可动。
+            // The update_mask whitelist gate (field-level update semantics): no
+            // mask = the legacy full-commit; with a mask only selected fields move.
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(opt mask, a, module, data.module, |v: &i32| Some(
                 module_to_str(*v)
@@ -381,8 +381,8 @@ impl crate::proto::gen::services::PlanQuotaServiceHandlers for PlanQuotaService 
             .ok_or_else(|| not_found("plan quota"))?;
         let mut a: crate::admin::data::sys_plan_quotas::ActiveModel = row.into();
         if let Some(data) = &req.data {
-            // update_mask 白名单门（字段级更新语义）：无掩码 = 存量全量
-            // 提交语义；有掩码只有选中字段可动。
+            // The update_mask whitelist gate (field-level update semantics): no
+            // mask = the legacy full-commit; with a mask only selected fields move.
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             crate::set_masked!(opt mask, a, quota_value, data.quota_value, |v: &u64| Some(
                 *v as i64
@@ -500,8 +500,8 @@ mod tests {
         })
     }
 
-    /// update_mask 白名单门（plan）：掩码只选 name 时，载荷里多带的
-    /// remark 与 data_retention_days 不许落列。
+    /// The update_mask whitelist gate (plan): with only name selected, extra
+    /// payload remark and data_retention_days must not land.
     #[tokio::test]
     async fn plan_mask_gates_unlisted_fields() {
         let state = test_state().await;
@@ -543,8 +543,9 @@ mod tests {
         );
     }
 
-    /// plan 掩码选中 + 载荷 None = 显式清列（可空列清值通道）；NOT NULL
-    /// 列（name）同样选中时跳过不清；无掩码 None 仍是"不动"。
+    /// plan: selected + None payload = explicit clear (the nullable clear
+    /// channel); a NOT NULL column (name) selected at the same time skips
+    /// the clear; without a mask None still means "leave it".
     #[tokio::test]
     async fn plan_masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -554,7 +555,7 @@ mod tests {
         let db = &state.db;
         let row = plant_plan(db, "基础版", "待清备注").await;
 
-        // 无掩码：None 不动列（全量提交语义不回退）。
+        // No mask: None leaves the column alone (full-commit semantics never regress).
         svc.update(
             ctx(0, 1),
             UpdatePlanRequest {
@@ -577,8 +578,8 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中 name + remark、载荷全 None：可空 remark 清列，NOT NULL
-        // name 原样保留。
+        // name + remark selected, payload all None: the nullable remark clears,
+        // the NOT NULL name stays.
         svc.update(
             ctx(0, 1),
             UpdatePlanRequest {
@@ -598,8 +599,8 @@ mod tests {
         assert_eq!(fresh.name, "基础版", "NOT NULL column never clears");
     }
 
-    /// update_mask 白名单门（plan_module）：掩码只选 plan_id 时，载荷里
-    /// 携带的 module 不许落列。
+    /// The update_mask whitelist gate (plan_module): with only plan_id
+    /// selected, a payload module must not land.
     #[tokio::test]
     async fn plan_module_mask_gates_unlisted_fields() {
         let state = test_state().await;
@@ -638,8 +639,8 @@ mod tests {
         );
     }
 
-    /// plan_module 掩码选中 + 载荷 None = 显式清列；无掩码 None 仍是
-    /// "不动"（全量提交语义不回退）。
+    /// plan_module: selected + None payload = explicit clear; without a mask
+    /// None still means "leave it" (full-commit semantics never regress).
     #[tokio::test]
     async fn plan_module_masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -649,7 +650,7 @@ mod tests {
         let db = &state.db;
         let row = plant_module(db, 1, "DASHBOARD").await;
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdatePlanModuleRequest {
@@ -668,7 +669,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中 module、载荷 None：可空 module 清列。
+        // module selected, payload None: the nullable module clears.
         svc.update(
             ctx(0, 1),
             UpdatePlanModuleRequest {
@@ -687,8 +688,8 @@ mod tests {
         );
     }
 
-    /// update_mask 白名单门（plan_quota）：掩码只选 quota_type 时，载荷里
-    /// 携带的 quota_value 不许落列。
+    /// The update_mask whitelist gate (plan_quota): with only quota_type
+    /// selected, a payload quota_value must not land.
     #[tokio::test]
     async fn plan_quota_mask_gates_unlisted_fields() {
         let state = test_state().await;
@@ -722,8 +723,8 @@ mod tests {
         );
     }
 
-    /// plan_quota 掩码选中 + 载荷 None = 显式清列；无掩码 None 仍是
-    /// "不动"（全量提交语义不回退）。
+    /// plan_quota: selected + None payload = explicit clear; without a mask
+    /// None still means "leave it" (full-commit semantics never regress).
     #[tokio::test]
     async fn plan_quota_masked_none_clears_nullable_column() {
         let state = test_state().await;
@@ -733,7 +734,7 @@ mod tests {
         let db = &state.db;
         let row = plant_quota(db, 1, 100).await;
 
-        // 无掩码：None 不动列。
+        // No mask: None leaves the column alone.
         svc.update(
             ctx(0, 1),
             UpdatePlanQuotaRequest {
@@ -752,7 +753,7 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // 掩码选中 quota_value、载荷 None：可空 quota_value 清列。
+        // quota_value selected, payload None: the nullable quota_value clears.
         svc.update(
             ctx(0, 1),
             UpdatePlanQuotaRequest {
