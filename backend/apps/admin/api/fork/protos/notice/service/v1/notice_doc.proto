@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package notice.service.v1;
+
+import "gnostic/openapi/v3/annotations.proto";
+
+// 文档级注解：只被 fork OpenAPI 生成链消费（gen-artifacts.sh openapi），
+// 无 message、无 service、无 http 路由，因此不进路由表、不影响 sys_apis。
+// copy-rename 新模块时把 title/description 改成新模块的叙述。
+option (gnostic.openapi.v3.document) = {
+  info: {
+    title: "RushWind Notice API";
+    version: "1.0";
+    description: "公告管理 API（fork 模块文档面，gated 路由，Bearer JWT）。";
+  }
+
+  security: [
+    {
+      additional_properties: [
+        {
+          name: "BearerAuth";
+          value: {};
+        }
+      ]
+    }
+  ]
+
+  components: {
+    security_schemes: {
+      additional_properties: [
+        {
+          name: "BearerAuth";
+          value: {
+            security_scheme: {
+              type: "http";
+              scheme: "bearer";
+              bearer_format: "JWT";
+            }
+          };
+        }
+      ]
+    }
+  }
+};

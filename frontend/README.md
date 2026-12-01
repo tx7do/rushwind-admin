@@ -43,3 +43,11 @@ binding-spec 并走差分回归。多前端共用同一套同步与门禁机制�
 三个前端与后端 vendored protos 应在同一上游提交上一次性接受，避免混搭不同契约
 世代的快照。vue-vben 是 vben5 monorepo（packages/ + apps/admin + internal/），
 品牌覆写路径横跨 packages 与 apps 两级，见 brand/README。
+
+## fork 生成客户端（`admin/fork/`）
+
+`admin/fork/generated/` 是 fork 业务模块的 TypeScript 客户端，由
+`backend/apps/admin/api/gen-artifacts.sh ts` 从 `api/fork/protos/` 生成。
+它**不是**上游快照，不进三份 `<frontend>.MANIFEST.sha256` 门；与三套快照的
+生成客户端并存时的重名符号、transport 复用方式与重新生成流程见
+[`admin/fork/README.md`](admin/fork/README.md)。

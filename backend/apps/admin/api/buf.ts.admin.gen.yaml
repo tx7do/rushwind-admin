@@ -1,0 +1,38 @@
+# Admin-face TypeScript client generation — VERIFICATION ONLY.
+#
+# The three frontend snapshots own their committed `index.ts`; this template
+# exists so `gen-artifacts.sh` can regenerate the admin face into a scratch
+# directory and prove the checked-in snapshot is byte-reproducible. Never
+# point its output at a snapshot tree.
+#
+#   cd backend/apps/admin/api
+#   buf generate --template buf.ts.admin.gen.yaml --output /tmp/admin-ts
+#
+# Tool versions are pinned in codegen-tools.env.
+version: v2
+
+clean: true
+
+managed:
+  enabled: true
+
+  disable:
+    - module: buf.build/googleapis/googleapis
+    - module: 'buf.build/envoyproxy/protoc-gen-validate'
+    - module: 'buf.build/kratos/apis'
+    - module: 'buf.build/gnostic/gnostic'
+    - module: 'buf.build/gogo/protobuf'
+    - module: 'buf.build/tx7do/pagination'
+    - module: 'buf.build/go-wind/redact'
+
+inputs:
+  - directory: protos
+    paths:
+      - protos/admin/service/v1
+
+plugins:
+  # `out` stays "." on purpose: the driver always passes `--output <dir>`,
+  # and buf PREPENDS that dir to `out`. A real path here would escape the
+  # scratch directory and write into the source tree.
+  - local: protoc-gen-typescript-http
+    out: .

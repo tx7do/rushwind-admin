@@ -90,3 +90,49 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+  # The fork artifacts are generated, committed, and gated here: the job
+  # re-installs the pinned official plugins, regenerates every artifact
+  # into a scratch directory, and diffs it against the repo. The admin
+  # face is verification-only (the frozen upstream snapshots are never
+  # overwritten); the check accepts additive contract surface ahead of
+  # the snapshot and rejects removals/renames.
+  codegen:
+    name: codegen gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          version: "1.73.0"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buf
+          key: buf-modules-${{ hashFiles('backend/apps/admin/api/buf.lock') }}
+          restore-keys: buf-modules-
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/go/bin
+          key: go-codegen-${{ runner.os }}-${{ hashFiles('backend/apps/admin/api/codegen-tools.env') }}
+          restore-keys: go-codegen-
+
+      - name: Install pinned codegen plugins
+        run: |
+          source backend/apps/admin/api/codegen-tools.env
+          go install "github.com/tx7do/go-wind-toolkit/protoc-gen-typescript-http@${TS_PLUGIN_VERSION}"
+          go install "github.com/google/gnostic/cmd/protoc-gen-openapi@${OPENAPI_PLUGIN_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Codegen drift gate
+        working-directory: backend
+        run: bash apps/admin/api/gen-artifacts.sh --check

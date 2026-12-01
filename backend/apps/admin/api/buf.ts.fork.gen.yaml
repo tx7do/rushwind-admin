@@ -1,0 +1,42 @@
+# Fork-face TypeScript client generation.
+#
+# Input is the whole fork module tree: every top-level directory under
+# `fork/protos` is a business module, so adding a module needs no template
+# change — the plugin emits one `index.ts` per proto package under the
+# module's directory.
+#
+# Output lives outside the three frozen frontend snapshots
+# (`frontend/admin/<react|vue-element|vue-vben>`): it is fork-owned code and
+# is not covered by the frontend MANIFEST gate.
+#
+#   cd backend/apps/admin/api
+#   bash gen-artifacts.sh ts          # write
+#   bash gen-artifacts.sh ts --check  # regenerate to a scratch dir and diff
+#
+# Tool versions are pinned in codegen-tools.env.
+version: v2
+
+clean: true
+
+managed:
+  enabled: true
+
+  disable:
+    - module: buf.build/googleapis/googleapis
+    - module: 'buf.build/envoyproxy/protoc-gen-validate'
+    - module: 'buf.build/kratos/apis'
+    - module: 'buf.build/gnostic/gnostic'
+    - module: 'buf.build/gogo/protobuf'
+    - module: 'buf.build/tx7do/pagination'
+    - module: 'buf.build/go-wind/redact'
+
+inputs:
+  - directory: fork/protos
+
+plugins:
+  # `out` stays "." on purpose: the driver always passes `--output <dir>`,
+  # and buf PREPENDS that dir to `out`. The driver points it at
+  # `frontend/admin/fork/generated` for writes and at a scratch dir for
+  # `--check`; a real path here would escape the scratch dir on checks.
+  - local: protoc-gen-typescript-http
+    out: .

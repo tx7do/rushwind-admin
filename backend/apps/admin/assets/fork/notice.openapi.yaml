@@ -1,0 +1,240 @@
+# Generated with protoc-gen-openapi
+# https://github.com/google/gnostic/tree/master/cmd/protoc-gen-openapi
+
+openapi: 3.0.3
+info:
+    title: RushWind Notice API
+    description: 公告管理 API（fork 模块文档面，gated 路由，Bearer JWT）。
+    version: "1.0"
+paths:
+    /template/v1/notices:
+        get:
+            tags:
+                - NoticeService
+            description: 分页查询公告列表
+            operationId: NoticeService_List
+            parameters:
+                - name: page
+                  in: query
+                  description: 当前页码（从1开始，默认1）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: pageSize
+                  in: query
+                  description: 每页条数（默认10，建议设置上限如100）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: offset
+                  in: query
+                  description: 跳过的记录数（从0开始，默认0）
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  description: 最多返回的记录数（默认10，建议设置上限如100）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: token
+                  in: query
+                  description: 上一页最后一条记录的游标（如ID/时间戳+ID，首次请求为空）
+                  schema:
+                    type: string
+                - name: noPaging
+                  in: query
+                  description: 是否不分页，如果为true，则page和pageSize参数无效。
+                  schema:
+                    type: boolean
+                - name: query
+                  in: query
+                  description: JSON字符串过滤条件，基础语法：{"field1":"val1", "field2___icontains":"val2"}，具体请参见：https://github.com/tx7do/go-crud/tree/main/pagination/filter/README.md
+                  schema:
+                    type: string
+                - name: filter
+                  in: query
+                  description: Google AIP规范字符串过滤条件
+                  schema:
+                    type: string
+                - name: filterExpr.type
+                  in: query
+                  description: 过滤表达式类型
+                  schema:
+                    enum:
+                        - EXPR_TYPE_UNSPECIFIED
+                        - AND
+                        - OR
+                    type: string
+                    format: enum
+                - name: orderBy
+                  in: query
+                  description: 排序条件
+                  schema:
+                    type: string
+                - name: fieldMask
+                  in: query
+                  description: 字段掩码，其作用为SELECT中的字段，其语法为使用逗号分隔字段名，例如：id,realName,userName。如果为空则选中所有字段，即SELECT *。
+                  schema:
+                    type: string
+                    format: field-mask
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListNoticeResponse'
+        post:
+            tags:
+                - NoticeService
+            description: 创建公告
+            operationId: NoticeService_Create
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateNoticeRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /template/v1/notices/{id}:
+        get:
+            tags:
+                - NoticeService
+            description: 查询公告详情
+            operationId: NoticeService_Get
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Notice'
+        put:
+            tags:
+                - NoticeService
+            description: 更新公告
+            operationId: NoticeService_Update
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UpdateNoticeRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+        delete:
+            tags:
+                - NoticeService
+            description: 删除公告
+            operationId: NoticeService_Delete
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+components:
+    schemas:
+        CreateNoticeRequest:
+            type: object
+            properties:
+                data:
+                    $ref: '#/components/schemas/Notice'
+            description: 创建公告 - 请求
+        ListNoticeResponse:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/Notice'
+                total:
+                    type: string
+            description: 公告列表 - 答复
+        Notice:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: 公告ID
+                tenantId:
+                    type: string
+                    description: 所属租户ID
+                title:
+                    type: string
+                    description: 公告标题
+                content:
+                    type: string
+                    description: 公告正文
+                isPublished:
+                    type: boolean
+                    description: 是否已发布
+                publishedAt:
+                    type: string
+                    description: 发布时间
+                    format: date-time
+                sortOrder:
+                    type: integer
+                    description: 排序顺序，值越小越靠前
+                    format: uint32
+                createdBy:
+                    type: string
+                    description: 创建者ID
+                updatedBy:
+                    type: string
+                    description: 更新者ID
+                deletedBy:
+                    type: string
+                    description: 删除者用户ID
+                createdAt:
+                    type: string
+                    description: 创建时间
+                    format: date-time
+                updatedAt:
+                    type: string
+                    description: 更新时间
+                    format: date-time
+                deletedAt:
+                    type: string
+                    description: 删除时间
+                    format: date-time
+            description: 公告
+        UpdateNoticeRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                data:
+                    $ref: '#/components/schemas/Notice'
+            description: 更新公告 - 请求（id 经 HTTP 路径变量绑定）
+    securitySchemes:
+        BearerAuth:
+            type: http
+            scheme: bearer
+            bearerFormat: JWT
+security:
+    - BearerAuth: []
+tags:
+    - name: NoticeService

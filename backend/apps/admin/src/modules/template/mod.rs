@@ -2,9 +2,10 @@
 //! walking the full chain — contract (`api/fork/protos/notice`,
 //! compiled into the shared workspace) → service implementation over
 //! the generated trait (`services`), the repo shell (`data`), the
-//! idempotent boot seeds (menu / permission / sys_apis), and the
-//! module's own migration chain — mounted beside the admin surface by
-//! the assembly lines in `main.rs`.
+//! idempotent boot seeds (menu / permission / sys_apis), the generated
+//! docs face (`docs` — the fork OpenAPI asset under `/template/*`), and
+//! the module's own migration chain — mounted beside the admin surface
+//! by the assembly lines in `main.rs`.
 //!
 //! Copy-rename checklist: move `src/modules/template/` and
 //! `api/fork/protos/notice/` together to the new names (proto package,
@@ -53,14 +54,18 @@ pub fn not_found(what: &str) -> crate::admin::state::StatusError {
 const REGISTERED_SUBTYPES: &[&str] = &["json", "proto", "x-www-form-urlencoded"];
 
 pub mod data;
+pub mod docs;
 pub mod migration;
 pub mod seed;
 pub mod services;
 
 /// The module's route pack over the admin edge: the same per-route
-/// stack (bind outermost, auth gate inside), the same audit layer, no
-/// docs face (the module ships no OpenAPI asset). Mounted beside the
-/// admin surface by the assembly binary entry (`main.rs`).
+/// stack (bind outermost, auth gate inside), the same audit layer, and
+/// the module's own docs face — the generated fork OpenAPI asset
+/// mounted through `extras` under `/template/*` (the admin docs face's
+/// `/q/*` paths stay admin-owned; both packs merge into one router).
+/// Mounted beside the admin surface by the assembly binary entry
+/// (`main.rs`).
 pub fn pack(
     state: Arc<crate::admin::state::AppState>,
 ) -> impl Fn(
@@ -70,7 +75,8 @@ pub fn pack(
        + Send
        + Sync
        + 'static {
-    crate::admin::server::edge::pack_with(move |_settings| {
+    crate::admin::server::edge::pack_with(move |settings| {
+        let docs_switches = docs::wire(settings)?;
         Ok(crate::admin::server::edge::edge_router(
             &state,
             crate::admin::server::edge::EdgePack {
@@ -92,9 +98,14 @@ pub fn pack(
                         )
                     }
                 })],
+                // The admin docs face (`/q/*`) stays admin-owned; the
+                // module serves its own generated spec through `extras`.
                 docs: None,
                 audit: Some(audit_face()),
-                extras: vec![],
+                extras: vec![docs::router(
+                    docs_switches.enable_swagger,
+                    docs_switches.enable_redoc,
+                )],
             },
         ))
     })

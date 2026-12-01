@@ -21,7 +21,7 @@
 
 全部落空时启动失败并**列出全部候选路径**。部署形态：把 `configs/` 与二进制一起投递（同目录、或上一级、或用 `RUSHWIND_CONFIG_DIR` 指过去）。
 
-> 唯一的例外是 `apps/admin/assets/openapi.yaml`（API 文档规格）：它是契约构建产物、不是运维可编辑配置，编译期嵌入（与参照 `go:embed` 同一做法），`/q/openapi.yaml` 与启动期 `sync_apis` 都读这份内嵌文本。
+> 唯一的例外是契约产物：admin 面的 `apps/admin/assets/openapi.yaml`（`/q/openapi.yaml` 与启动期 `sync_apis` 的数据源）与 fork 模块的 `apps/admin/assets/fork/<root>.openapi.yaml`（模块文档面，docs-only）——它们都是契约构建产物、不是运维可编辑配置，编译期嵌入（与参照 `go:embed` 同一做法）。
 
 覆盖的优先级语义有个三级结构，值得背下来：
 
@@ -133,7 +133,7 @@ Config::load（yaml + env）→ 开发私钥告警检查 → JWT 校验引擎（
 对应源文件 `apps/admin/src/main.rs`（百行上下，值得整个读一遍）。要点：
 
 - 中间件不可达时**启动即退出**——Postgres/Redis 连不上、JWT 私钥缺失都在 `connect` 阶段 `Err` 返回，把"配置错了"拦在启动期，不带病运行；
-- `enable_swagger` / `enable_redoc` 生产建议关闭（文档端点免鉴权，`/q/openapi.yaml` 会把全部契约面吐出去）；
+- `enable_swagger` / `enable_redoc` 生产建议关闭（文档端点免鉴权，`/q/openapi.yaml` 会把 admin 契约面吐出去；`business-surface` 的同名开关控制 `/template/openapi.yaml` 的 fork 模块文档面——同样建议关闭）；
 - 反向代理注意：SSE 是独立端口（:7789）的长连接流，网关侧不要缓冲响应体、超时要放宽；前端经 Cookie 跨域携带 refresh 令牌，代理必须保留 `Set-Cookie` 与 `Origin` 相关头。Cookie 的 `Secure` 标记按请求头 `x-forwarded-proto` 自适应——**代理必须透传这个头**，否则 HTTPS 部署下 Cookie 语义降级。
 
 ## 5. 生产密钥轮换 runbook

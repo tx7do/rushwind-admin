@@ -285,7 +285,7 @@ bash apps/admin/api/sync-protos.sh --check     # 契约同步校验门（与 CI 
 - 中间件三件：PG / Redis 缺一启动即退，MinIO 缺省时对象存储面不启用、服务照常起（文件服务落本地磁盘镜像）；本机直跑用 `RUSHWIND_*` 环境变量覆盖，凭据与仓内 yaml 默认值逐字一致；
 - 配置四 yaml 是装配/存储/认证/对象存储四面的声明源（编译进二进制，改动要重编译），环境变量按"env > yaml > 代码默认"覆盖；
 - 启动序列 = 配置 → 验签引擎 → 连接 → 迁移（admin 60 表 + fork 1 表，幂等可重放）→ 种子（幂等）→ 四个 transport，首启 24–50 秒是正常节奏；
-- 验证三件：门控路由 401 信封、`/q/openapi.yaml` 200、`:7789/events` 无令牌 401 探活；
+- 验证四件：门控路由 401 信封、`/q/openapi.yaml` 200、`/template/openapi.yaml` 200（fork 模块文档面）、`:7789/events` 无令牌 401 探活；
 - 三快照 dev 端口 15888 / 15777 / 15666（各自 `.env.development` 为准），代理不 rewrite、SSE 直连；
 - 种子管理员 `admin` / `Abcd@1234` 仅用于本地开发。
 

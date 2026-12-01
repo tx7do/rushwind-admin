@@ -6,6 +6,12 @@
 #   buf build -o /tmp/api-image.binpb     # 编译全工作区（含注解闭包，选项字节保真；
 #                                         #   首次构建会按 buf.lock 拉取六个依赖模块
 #                                         #   进模块缓存，之后离线可用）
+#   buf generate --template buf.ts.fork.gen.yaml --output /tmp/fork-ts
+#   buf generate --template buf.openapi.fork.gen.yaml \
+#       --path fork/protos/notice --output /tmp/notice-openapi
+#                                         # fork OpenAPI/TS 由脚本统一驱动（按模块落位 +
+#                                         #   admin 只读兼容校验 + CI 防漂移）：
+#   bash gen-artifacts.sh [ts|openapi|all] [--check]
 #   buf breaking --against "../../.git#branch=main,subdir=backend/apps/admin/api"
 #                                         # 再同步接受新 vintage 前的契约演进检查
 #                                         #   （工作区对工作区；基线要求 buf.yaml

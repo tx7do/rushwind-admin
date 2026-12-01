@@ -17,9 +17,10 @@ rushwind-admin/
 │           ├── src/modules/    fork 业务模块（copy-rename template 起步）
 │           ├── src/proto/      契约面（构建期生成：类型/池/gen 各 face）
 │           ├── configs/        运行时配置（server.yaml / auth.yaml / data.yaml / oss.yaml）
-│           └── assets/         内嵌契约产物（openapi.yaml）
+│           └── assets/         内嵌契约产物（admin openapi.yaml + fork/<root>.openapi.yaml）
 │   （testbed/ 与 apps/ 平级：差分回归台架 compose + admin-diff 全量路由 sweep）
 ├── frontend/admin/             三套前端同步快照（react / vue-element / vue-vben）
+│   └── fork/                   fork 模块生成客户端（gen-artifacts.sh，非快照）
 └── docs/                       本文档体系（教程层 + 参考层，见 [docs/README.md](../README.md)）
 ```
 
@@ -28,7 +29,7 @@ rushwind-admin/
 - **`crates/` 与 `apps/` 的分工**：crates 放框架库（契约构建引擎、鉴权门——不含任何 admin 业务语义），apps 放产品应用；数据层（实体、仓储、租户范围）属于应用自身，放在 `apps/admin/src/admin/data/` 里，不抽公共 crate。业务模块长在应用内部 `apps/admin/src/modules/`，与上游同步面同仓不同室（所有权一条线，见 [09 章](./09-write-your-first-module.md)）。
 - **proto 是唯一 API 契约**：admin 面的 291 条 REST 路由绑定全部由 proto 的 `google.api.http` 注解在构建期生成（fork 面 5 条同源生成，另计），仓库里没有一条手写路由——唯一例外是 `rest.rs` 手写的图片代理路由 `GET /admin/v1/file/image`（签名图片代理，不走契约注解）。契约树的维护方式见[第 3 章](./03-codegen-chain.md)。
 
-前端说明：本仓随仓携带三套前端同步快照（`frontend/admin/{react,vue-element,vue-vben}`），生成的 TypeScript 客户端三份字节相同。三套前端功能同构、技术栈各异（React 19 + Ant Design V6 / Vue3 + Element Plus / Vben Admin 5.x）、共用同一套后端契约——**它们是给不同技术栈团队的三个并列选项，不是"同时要三套"的一套交付**。
+前端说明：本仓随仓携带三套前端同步快照（`frontend/admin/{react,vue-element,vue-vben}`），生成的 TypeScript 客户端三份字节相同。三套前端功能同构、技术栈各异（React 19 + Ant Design V6 / Vue3 + Element Plus / Vben Admin 5.x）、共用同一套后端契约——**它们是给不同技术栈团队的三个并列选项，不是"同时要三套"的一套交付**。fork 模块的客户端与 OpenAPI 文档另走本地生成：`frontend/admin/fork/generated/` 与 `apps/admin/assets/fork/`，由 `api/gen-artifacts.sh` 从 fork 契约树生成（[03 章 §6.1](./03-codegen-chain.md)）。
 
 ### 1.1 Cargo 工作区与依赖图
 

@@ -42,19 +42,21 @@ merge 冲突面收敛到 rushwind git 依赖的统一 rev 钉版——workspace�
 | `src/modules/<module>/services.rs` | Handlers trait 实现，身份/错误助手来自 `crate::admin::state` | 04 |
 | `src/modules/<module>/seed.rs` | 幂等种子：菜单、权限、sys_apis 路由登记（自然键，不占固定 id） | 05 |
 | `src/modules/<module>/migration.rs` | 模块自己的迁移链，与 admin 链互不干扰 | 08 |
+| `src/modules/<module>/docs.rs` | 模块文档面：内嵌 `assets/fork/<root>.openapi.yaml`，经 `EdgePack.extras` 挂 `/<module>/*`（Swagger/Redoc） | 03 §6.1 |
 | `src/modules/<module>/mod.rs` 的 `pack()` | 模块的 route pack：骑上 admin 边缘栈的组合子；审计面直接从本面生成的 ROUTES 表派生 | 本章 |
 
 关键约定只有一条要背下来：**业务的一切都是纯增**——纯增目录、纯增表、纯增迁移 vintage、纯增种子；不往 admin 的 `sys_*` 表加列、不往 `rest.rs` 挂载清单塞服务、不手改生成产物。
 
-### 契约侧三文件的分工（i_ 随域走）
+### 契约侧四文件的分工（i_ 随域走）
 
-`api/fork/protos/notice/service/v1/` 下三个 proto，分工是模块树的铁律：
+`api/fork/protos/notice/service/v1/` 下四个 proto，分工是模块树的铁律：
 
 | 文件 | 角色 |
 |---|---|
 | `notice.proto` | 领域面：实体 message + 请求/答复形态，**不带路由注解**。字段号约定与上游契约树一致：1–99 业务位、100+ 审计人（created_by/updated_by/deleted_by）、200+ 时间戳 |
 | `i_notice.proto` | **BFF 面：带 google.api.http 注解、真正生成路由的那一个**。路由前缀是模块独立前缀 `/template/v1/…`，全部路由默认 gated（AUTH_FREE 白名单为空表） |
 | `notice_error.proto` | Kratos 风格错误枚举：`(errors.code)` 把 reason 钉到 HTTP 状态，生成器发射进 `error_tables::ERROR_STATUS`，模块的 `status_error` 助手按 (package, reason) 查表回状态 |
+| `notice_doc.proto` | 文档面：`gnostic.openapi.v3.document` 文件级注解（title/version/Bearer 安全方案），只被 `gen-artifacts.sh openapi` 消费；无 message/service/路由 |
 
 这就是 **"i_ 面随域走"** 的形状：admin 契约的 59 个 `i_*` 投影面住上游镜像区、随同步波演进（见 [架构决策](../architecture-decisions.md) §2）；而**模块树的 i_* 投影面住在自己的域树里**、与域 message 同目录同 package，fork 全权、随模块一起 copy-rename——域搬到哪里，它的 BFF 面就到哪里，不存在"域在 fork、投影在上游"的劈叉。
 
@@ -75,6 +77,7 @@ git mv api/fork/protos/notice api/fork/protos/mall
 git mv api/fork/protos/mall/service/v1/notice.proto      api/fork/protos/mall/service/v1/mall.proto
 git mv api/fork/protos/mall/service/v1/i_notice.proto    api/fork/protos/mall/service/v1/i_mall.proto
 git mv api/fork/protos/mall/service/v1/notice_error.proto api/fork/protos/mall/service/v1/mall_error.proto
+git mv api/fork/protos/mall/service/v1/notice_doc.proto  api/fork/protos/mall/service/v1/mall_doc.proto
 ```
 
 proto 的改名必须**同动文件名、目录、import 路径**三件——`i_mall.proto` 里的 `import "notice/service/v1/notice.proto";` 要改成 `import "mall/service/v1/mall.proto";`，否则 buf 编译直接红。
@@ -89,6 +92,7 @@ proto 的改名必须**同动文件名、目录、import 路径**三件——`i_
 | `i_mall.proto` | 每条路由的 `"/template/v1/notices…"` | `"/mall/v1/goods…"`（模块独立前缀，与 admin 的 `/admin/v1` 平行） |
 | `i_mall.proto` | rpc 的请求/答复引用（`notice.service.v1.X`） | `mall.service.v1.X` |
 | `mall_error.proto` | `enum NoticeErrorReason` | `enum MallErrorReason`（reason 值 BAD_REQUEST/NOT_FOUND… 可复用） |
+| `mall_doc.proto` | `package` + `info.title`/`description`（“RushWind Notice API”等） | 你的模块名与文档叙述 |
 
 ### 第 3 步：代码侧逐文件必改字符串
 
@@ -112,6 +116,8 @@ Arc::new(crate::modules::mall::services::MallService { … })
 `data.rs`：表名 `biz_notices` → `biz_goods`（业务表一律 `biz_` 前缀，与 admin 的 `sys_` 永不撞）；`crate::repo_shell!(tenant NoticeRepo, notices)` → `repo_shell!(tenant GoodsRepo, goods)`；实体模块与字段按你的领域改。
 
 `services.rs`：trait 名 `NoticeServiceHandlers` → `MallServiceHandlers`（来自 `crate::proto::gen::mall::services`）；proto 类型路径 `crate::proto::notice::service::v1::*` → `crate::proto::mall::service::v1::*`；`crate::modules::template::data` → `crate::modules::mall::data`。**身份助手一行不用动**——`operator_of`/`tenant_of`/`Viewer::from_ctx` 来自 `crate::admin::state`，它们是模块骑的稳定面。
+
+`docs.rs`：`include_str!` 路径 `../../../assets/fork/notice.openapi.yaml` → `../../../assets/fork/mall.openapi.yaml`；HTML 标题、Swagger/Redoc 的 spec URL 与路由前缀 `/template/…` → `/mall/…`；`pub mod docs;` 一行跟着 `mod.rs` 的模块列表走。
 
 `seed.rs`：`BUSINESS_MODULE: &str = "TEMPLATE"` → `"MALL"`（`sys_apis.business_module` 与套餐白名单都读这个值）；权限码 `template:manage_notice` → `mall:manage_goods`；绑定角色 `["platform:admin", "template:tenant:manager"]` → 你的角色码（第二个是 admin 种子的**租户管理员模板角色**：新租户开台时它被复制为各租户的 `tenant:manager`——绑定它等于把权限发到每个租户的管理员手里，角色码按你的域改）；菜单 `path: "/notice"` → `"/mall"`、组件 `notice/notices/index` → 你的前端视图路径；路由登记循环里的 `crate::proto::gen::template::routes::ROUTES` → `gen::mall`。
 
@@ -171,11 +177,38 @@ let mut assembler = Bootstrap::from_yaml_str(SERVER_YAML)?
     .route_pack("business-surface", template::pack(Arc::clone(&state)));  // ④ 装配
 ```
 
-对应的 `server.yaml` route_packs 已有一条 `business-surface`（多个业务模块共用这一个 pack 名时在 pack 内并排挂载，或每模块一条 pack——template 的现状是**一条 pack 挂一个模块**）。四个位置在 main.rs 里都有注释锚——文件头直接写着"每加一个业务模块是四行：迁移链、种子、route pack，外加 `mod` 声明"，迁移块与装配行旁各有一句"新模块插这里"。
+对应的 `server.yaml` route_packs 已有一条 `business-surface`（多个业务模块共用这一个 pack 名时在 pack 内并排挂载，或每模块一条 pack——template 的现状是**一条 pack 挂一个模块**）。模块文档面的开关也在它的 settings 节点：
+
+```yaml
+- name: business-surface
+  settings:
+    enable_swagger: true
+    enable_redoc: true
+```
+
+`template::pack` 从 settings 解析这两枚开关，把 `docs::router` 塞进 `EdgePack.extras`；缺省节点即文档面全关。
+
+四个位置在 main.rs 里都有注释锚——文件头直接写着"每加一个业务模块是四行：迁移链、种子、route pack，外加 `mod` 声明"，迁移块与装配行旁各有一句"新模块插这里"。
 
 两个 pack 同进程、同 CORS、同请求预算、同一个鉴权门；各自的审计面（`AuditFace`）把各自契约的操作写进同一组审计表。
 
-### 第 6 步：编译与守卫测试
+### 第 6 步：生成 fork 产物（OpenAPI / TS）
+
+copy-rename 后契约变了，重跑本地生成（工具与钉版见 [03 章 §6.1](./03-codegen-chain.md)）：
+
+```bash
+bash backend/apps/admin/api/gen-artifacts.sh all
+bash backend/apps/admin/api/gen-artifacts.sh --check   # 可选自检；CI 同款
+```
+
+产物：
+
+- `apps/admin/assets/fork/mall.openapi.yaml`——模块 OpenAPI 文档面（`/mall/openapi.yaml` + Swagger/Redoc；**docs-only**，`sys_apis` 仍从 ROUTES 种子登记）；
+- `frontend/admin/fork/generated/mall/service/v1/index.ts`——fork TS 客户端（不进三棵上游快照门）。
+
+脚本按 `api/fork/protos/*` 顶层目录自动发现模块，写入模式会清理不再有 proto 根的旧资产。`docs.rs` 本身不随生成物变——title/spec URL 需要人工按模块改。
+
+### 第 7 步：编译与守卫测试
 
 ```bash
 cd backend
@@ -185,7 +218,7 @@ cargo test --workspace           # 再跑守卫面（见下节清单）
 
 ## 改完模块跑哪些测试：模板守卫面
 
-仓里钉着 template 的三层守卫，copy-rename 时**把两个测试文件一起改名**（`tests/template_gen_surface.rs` → `tests/mall_gen_surface.rs` 等），把引用从 `gen::template` 改到 `gen::mall`——它们就是你的模块守卫：
+仓里钉着 template 的多层守卫，copy-rename 时**把守卫测试一起改名**（`tests/template_gen_surface.rs` → `tests/mall_gen_surface.rs`、`tests/template_tenancy_guards.rs` → `tests/mall_tenancy_guards.rs`、`tests/fork_openapi_asset.rs` → `tests/mall_openapi_asset.rs`、`tests/fork_docs.rs` → `tests/mall_docs.rs`），把引用从 `gen::template`/`template` 改到 `gen::mall`/`mall`——它们就是你的模块守卫：
 
 **gen-surface 四断言**（`tests/template_gen_surface.rs`）：
 
@@ -201,6 +234,11 @@ cargo test --workspace           # 再跑守卫面（见下节清单）
 3. `notice_repo_is_the_tenant_shell`——`repo_shell!(tenant …)` 臂是编译期钉死（`global` 臂没有谓词，会静默全域化每个 handler）。
 
 **迁移链 ledger 测试**（`src/modules/template/migration.rs` 内）：`module_chain_keeps_its_own_ledger_table`——账本表名必须是模块自己的（`seaql_migrations_module_template` 形），且链内迁移名一律带模块命名空间前缀。
+
+**fork 资产 / 文档守卫**（新增）：
+
+- `tests/fork_openapi_asset.rs`：内嵌 `assets/fork/notice.openapi.yaml` 的 `(path, method)` 多重集必须等于生成的 `ROUTES`，operationId 必须是 `Service_Method`；路径变量拼写不做逐字比较（spec 走 json_name、ROUTES 走 proto 字段名，参照后端同样是这组差异）；
+- `tests/fork_docs.rs`：`/template/openapi.yaml` 返回 200 + `text/yaml` 且 body 与内嵌资产逐字节一致；Swagger/Redoc 各 200；两个开关全关时三端点 404。
 
 再加全局守卫一起跑：`cargo test --workspace` 覆盖 `whitelist`（免鉴权白名单与 shadowed 集）、`golden`（脱敏金样）、`admin_error_statuses`（gate 错误码与 admin 错误表对齐）——你的模块树若有 namespace 拼写错，最先炸的就是这几个。
 
@@ -245,7 +283,8 @@ cargo test --workspace           # 再跑守卫面（见下节清单）
 ## 已知限制（诚实清单）
 
 - 菜单的 `module` 列在管理台 UI 侧是封闭枚举：业务模块值（如 `MALL`）在菜单筛选器显示为 UNSPECIFIED，运行时字符串开放，只影响展示；
-- 业务 pack 不带 docs 面（Swagger/Redoc 挂在 admin-surface 的设置节点下）；要给自己的契约出文档，需自嵌 OpenAPI 资产并避开 `/q/*` 路径；
+- 业务 pack 自带模块文档面：`docs.rs` 把生成的 fork OpenAPI 挂在 `/template/*`（`business-surface` 的 settings 开关），与 admin 的 `/q/*` 分开；资产是 docs-only，`sys_apis` 仍从模块 ROUTES 种子登记；
+- `assets/fork/<root>.openapi.yaml` 与 `frontend/admin/fork/generated/**` 是 `gen-artifacts.sh` 产物，不手改；改契约后重跑脚本（CI codegen job 会查漂移）。
 - `rushwind-gen-http` 对路由是 first-match 语义：模块内新增 rpc 时跑一遍守卫测试（`shadowed` 断言）确认无遮蔽——种子路由登记同样跳过 shadowed 行，被遮蔽的 rpc 不会进 `sys_apis`。
 
 ## 深读

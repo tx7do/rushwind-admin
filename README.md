@@ -100,7 +100,7 @@
 
 ### 契约驱动的生成链
 
-Protobuf 是唯一 API 契约：路由、错误状态表、服务接口、挂载胶水、前端 TypeScript 客户端全部在构建期从契约确定性生成，仓库里没有一条手写路由；契约改一处，后端与三套前端同时生效。
+Protobuf 是唯一 API 契约：路由、错误状态表、服务接口、挂载胶水在构建期从契约确定性生成；TypeScript 客户端由 `api/gen-artifacts.sh` 从同一契约生成——fork 面产物入库，admin 面对上游快照做兼容校验。仓库里没有一条手写路由；契约改一处，后端与客户端同时生效。
 
 ```text
 backend/apps/admin/api/protos/   proto 契约·admin 树（唯一事实源，MANIFEST 校验门，禁手改）
@@ -113,8 +113,9 @@ backend/apps/admin               build.rs 构建期生成（crate::proto 面）
         ├── 服务 trait（59 个服务面 · 286 个方法）+ mounts 挂载胶水
         └── protojson 编解码（金样测试锁定）
         ▼
-src/admin/                       手写服务实现挂到生成的 trait 上（上行同步落点）
-src/modules/                     fork 业务模块（copy-rename template 起步）
+backend/apps/admin/src/admin/     手写服务实现挂到生成的 trait 上（上行同步落点）
+backend/apps/admin/src/modules/   fork 业务模块（copy-rename template 起步）
+frontend/admin/fork/              fork TS 客户端 + OpenAPI 资产（gen-artifacts.sh 生成，非上游快照）
 ```
 
 ### 一次请求的路径

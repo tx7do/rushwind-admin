@@ -55,9 +55,13 @@ servers:
           enable_swagger: true
           enable_redoc: true
       # The business-module surface: same http server, same edge —
-      # one entry per module pack. No docs settings node (the
-      # business pack ships no OpenAPI asset).
+      # one entry per module pack. The module docs face (the generated
+      # fork OpenAPI asset) mounts under /template/* through the pack's
+      # extras; `/q/*` stays the admin docs face.
       - name: business-surface
+        settings:
+          enable_swagger: true
+          enable_redoc: true
   - kind: admin-sse
     addr: ":7789"
     path: "/events"
