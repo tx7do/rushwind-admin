@@ -12,8 +12,8 @@ workspace = true
 
 [dependencies]
 async-trait = { workspace = true }
-rushwind-authn = { git = "https://github.com/tx7do/rushwind", rev = "6fd9df1" }
-rushwind-authn-gate = { git = "https://github.com/tx7do/rushwind", rev = "6fd9df1" }
-rushwind-http-binding = { git = "https://github.com/tx7do/rushwind", rev = "6fd9df1" }
+rushwind-authn = { git = "https://github.com/tx7do/rushwind", rev = "4253396" }
+rushwind-authn-gate = { git = "https://github.com/tx7do/rushwind", rev = "4253396" }
+rushwind-http-binding = { git = "https://github.com/tx7do/rushwind", rev = "4253396" }
 axum = { version = "0.8", default-features = false, features = ["matched-path"] }
 serde_json = { workspace = true }

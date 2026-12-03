@@ -104,6 +104,7 @@ logger:
     # - kind: sampling
     #   level: info
     #   probability: 0.1      # 或 every: 10（二者只能设一个）
+    #   targets: [rushwind.http]  # 可选：只治理这些 target，其余透传
     #   inner:
     #     kind: file
     #     dir: ./logs/sampled
