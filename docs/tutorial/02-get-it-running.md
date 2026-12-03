@@ -85,8 +85,8 @@ cd backend
 cargo run -p admin        # 二进制 admin，监听 REST :7788 + SSE :7789（业务模块面同进程）
 ```
 
-- 首次构建需数分钟；**启动到监听约 24–50 秒属正常**——启动序列包含迁移（61 张表：admin 面 60 张 + fork 面 1 张，`database.migrate` 门开启时）和种子数据（内置菜单、权限点、平台参数、默认语言、平台管理员）。
-- 配置在 `apps/admin/configs/`（`server.yaml` / `auth.yaml` / `data.yaml` / `oss.yaml`，**运行时读盘**，不编进二进制），其中中间件地址指向容器主机名（`postgres:5432` 等）——**本机直跑必须用环境变量覆盖**：
+- 首次构建需数分钟；**启动到监听约 24–50 秒属正常**——启动序列包含迁移（61 张业务表：admin 面 60 张 + fork 面 1 张（template notices），各链另有自己的 ledger；启用 logger 的 database 输出时由插件在 start 时自动建 `sys_runtime_logs`，+1）和种子数据（内置菜单、权限点、平台参数、默认语言、平台管理员）。
+- 配置在 `apps/admin/configs/`（`server.yaml` / `auth.yaml` / `data.yaml` / `oss.yaml` / `logger.yaml`，**运行时读盘**，不编进二进制），其中中间件地址指向容器主机名（`postgres:5432` 等）——**本机直跑必须用环境变量覆盖**：
 
 ```bash
 export RUSHWIND_DATABASE_SOURCE="postgres://postgres:*Abcd123456@127.0.0.1:5432/rushwind_admin?sslmode=disable"
@@ -98,9 +98,9 @@ cargo run -p admin
 
 注意两点：`RUSHWIND_DATABASE_SOURCE` 必须是 URL 形式（sqlx 不认 libpq key=value 串）；本机开发库通常关 TLS，追加 `?sslmode=disable`。全部环境变量清单见[第 8 章](./08-deployment.md)。
 
-### 3.1 配置四 yaml 逐键注解
+### 3.1 配置五 yaml 逐键注解
 
-四份 yaml 都在磁盘上读，**改文件+重启即生效，无需重新编译**。配置目录的解析顺序：
+五份 yaml 都在磁盘上读，**改文件+重启即生效，无需重新编译**（`logger.yaml` 由 `main.rs::init_logging` 在配置加载前读取，其余由 `config.rs`/装配器消费）。配置目录的解析顺序：
 
 1. `RUSHWIND_CONFIG_DIR` —— **设了就权威**：该目录没有 `data.yaml` 直接启动失败（不会悄悄回落到别处）；
 2. 未设时，第一个含 `data.yaml` 的候选者胜：`./configs`（部署形态：在 configs 旁起二进制）→ `./apps/admin/configs`（仓内 cwd）→ `<exe>/configs`（二进制旁带 configs）→ 从可执行文件逐级向上的 `apps/admin/configs`（cargo 开发布局自动命中 `target/debug → backend/apps/admin/configs`）。
@@ -122,6 +122,19 @@ cargo run -p admin
 | `servers[2]`（admin-tasks） | （无参数段） | 任务队列 worker，factory transport，无监听端口 |
 | `servers[3]`（cron） | `endpoint: cron://admin` + `jobs: [tenant_expiry_scan, audit_log_archive, sys_tasks_periodic]` | cron 生产者；真实排程在 `server/apalis.rs`：`"0 * * * *"`（每小时）、`"30 3 * * *"`（每日 03:30）、`"* * * * *"`（每分钟，sys_tasks 表驱动） |
 
+**`logger.yaml` —— 运行日志多路输出（`main.rs::init_logging` 解析）**
+
+| 段 | 键 | 含义 |
+|---|---|---|
+| `logger` | `outputs: []` | 输出列表；缺节/空列表归一为默认 stdout |
+| | `outputs[].kind` | `stdout` / `stderr` / `file` / `database` / `fluent` / `http` |
+| | `outputs[].level` | 该路上限（`trace`…`error`/`off`），只能收紧 `RUST_LOG` |
+| | `outputs[].format` / `ansi` | 流/文件路：`text`（默认）或 `json`；ANSI 默认关 |
+| | `outputs[].dir` / `rotation` / `max_files` | 文件路：目录、`minutely` / `hourly` / `daily` / `never`、保留数 |
+| | `outputs[].queue_capacity` / `batch_size` / `flush_interval` | database/http/fluent 的队列与批量参数 |
+
+完整矩阵、失败语义与 database 表结构见[第 10 章](./10-logging.md)；缺省（文件缺失）就是历史行为：stdout + text + info。
+
 **`data.yaml` —— 存储面（`config.rs` 解析）**
 
 | 键 | 值 | 含义 |
@@ -129,11 +142,10 @@ cargo run -p admin
 | `database.driver` | `postgres` | 驱动声明 |
 | `database.source` | `host=postgres port=5432 user=postgres password=*Abcd123456 dbname=rushwind_admin sslmode=disable` | 容器网络 DSN（libpq 形态）——**本机直跑必须整串换成 URL 形态的 `RUSHWIND_DATABASE_SOURCE`** |
 | `database.migrate` | `true` | 启动迁移门：true 时启动序列先跑迁移链（§3.2 第 5 步）；`RUSHWIND_DATABASE_MIGRATE`（`"true"`/`"1"`）可覆盖 |
-| `database.debug / enable_trace / enable_metrics` | `false` | SQL 调试打印 / 追踪 / 指标开关 |
-| `database.max_idle_connections / max_open_connections` | `25` / `25` | 池上限（`AppState::connect` 同步把 `max_connections`/`min_connections` 都设 25，连接超时 10s） |
-| `database.connection_max_lifetime` | `300s` | 连接最长寿命 |
+| `database.debug / enable_trace / enable_metrics` | `false` | **Rust 侧不读**（`config.rs` 只取 `driver/source/migrate`，其余键被 serde 忽略）；运行日志与 SQL 打印由 `RUST_LOG` 控制，没有 trace/metrics 接入（[第 10 章](./10-logging.md)） |
+| `database.max_idle_connections / max_open_connections / connection_max_lifetime` | `25` / `25` / `300s` | **Rust 侧不读**；池在 `AppState::connect` 固定 `max/min = 25`、连接超时 10s |
 | `redis.addr / password` | `redis:6379` / `*Abcd123456` | 容器主机名 + 密码——本机直跑覆盖地址，密码沿用 |
-| `redis.dial_timeout / read_timeout / write_timeout` | `10s` / `0.4s` / `0.6s` | Redis 拨号与读写超时 |
+| `redis.dial_timeout / read_timeout / write_timeout` | `10s` / `0.4s` / `0.6s` | **Rust 侧不读**（走 redis 驱动默认） |
 
 **`auth.yaml` —— 认证面（`config.rs` 解析 jwt 段）**
 
@@ -174,11 +186,11 @@ cargo run -p admin
 
 `main.rs` 从上到下是一条固定序列，每步的失败形态都值得提前认识——报错文本即锚点：
 
-1. **`Config::load()`** —— 从配置目录读盘并解析三份 yaml（data/auth/oss；`oss.yaml` 可缺省，缺省=不启用对象存储）。失败形态：`config directory not found: ...`（目录没解析到，报错会列出全部候选）、`read config file ...`、`parse data.yaml: ...`（文件损坏）。server.yaml 不在这里解析——它由装配器消费（第 8 步）。
-2. **口令信封私钥检查** —— `using_dev_password_private_key()` 为真时向 stderr 打一行警告："RUSHWIND_PASSWORD_RSA_PRIVATE_KEY 未配置，口令传输解密仍在使用内置开发私钥"。本地开发**这是正常输出不是故障**；生产必须配置。
+1. **`Config::load()`** —— 从配置目录读盘并解析三份 yaml（data/auth/oss；`oss.yaml` 可缺省，缺省=不启用对象存储）。失败形态：`config directory not found: ...`（目录没解析到，报错会列出全部候选）、`read config file ...`、`parse data.yaml: ...`（文件损坏）。server.yaml 不在这里解析——它由装配器消费（第 8 步）。**日志装配在这之前**：`main.rs::init_logging` 先读可选的 `logger.yaml`（缺省=stdout、损坏=启动失败）并装订阅者，所以配置与连接阶段的告警有出口（`server.yaml` 的日志输出组合见[第 10 章](./10-logging.md)）。
+2. **口令信封私钥检查** —— `using_dev_password_private_key()` 为真时经 tracing 向 **stdout** 打一行 WARN（target `admin`）："RUSHWIND_PASSWORD_RSA_PRIVATE_KEY 未配置，口令传输解密仍在使用内置开发私钥"。本地开发**这是正常输出不是故障**；生产必须配置。
 3. **JWT 验签引擎** —— 公钥取 `RUSHWIND_AUTH_JWT_PUBLIC_KEY` 或 auth.yaml，缺省再退到配置目录的 `jwt_public_key.pem`（可选文件，三者皆无则启动即退并点名）；算法钉 RS256。失败形态：`jwt public key: ...`（PEM 损坏）。
 4. **`AppState::connect`**（`state.rs`）—— 依序：Postgres 连接池（25/25、10s 超时）→ Redis 连接管理器 → RS256 签发引擎（私钥来自 auth.yaml 或 env，**缺失即退**）→ `TokenStore`（Redis 会话存储，带两个有效期）→ 可选的五桶 OSS 引擎。失败形态逐字对应：`postgres connect: <sqlx 错误>`（中间件没起/端口错/凭据错/没写 127.0.0.1）、`redis connect: <错误>`（地址/密码不一致——§2 的 `--requirepass`）、`auth.yaml private_key missing (RS256 minting requires it)`。
-5. **迁移链**（`database.migrate` 门开时，`migration.rs`）—— 先 admin 链（`Migrator`：9 个实体派生段 + 13 个手写 DDL 迁移，60 张表），再 template 链（fork 面 1 张表）。执行是**逐步应用**（每次一个迁移），成功打 `[migrate] applied <迁移名>`；失败打 `[migrate] failed right after <上一个成功的迁移名>` 并以 `schema migrate: <错误>` 退出——PG 的 Query Error 只给事务内行号，这两行日志是定位哪个迁移哪条 DDL 的关键。已迁过的库直接跳过（迁移追踪表挡住重放，幂等）。
+5. **迁移链**（`database.migrate` 门开时，`migration.rs`）—— 先 admin 链（`Migrator`：9 个实体派生段 + 13 个手写 DDL 迁移，60 张表），再 template 链（fork 面 1 张表）。执行是**逐步应用**（每次一个迁移），成功打一行 INFO（target `rushwind.admin.migrate`，消息 `applied <迁移名>`）；失败打 `migrate failed right after <上一个成功的迁移名>` 并以 `schema migrate: <错误>` 退出——PG 的 Query Error 只给事务内行号，这两行日志是定位哪个迁移哪条 DDL 的关键。已迁过的库直接跳过（迁移追踪表挡住重放，幂等）。行格式见[第 10 章](./10-logging.md)。**迁移后** `logging_guard.start(RuntimeContext { database_source })` 启动框架日志插件：database 插件在此刻连接并自动建表，表缺失/连不上只禁用这一路，不影响种子与启动。
 6. **种子**（`seed/mod.rs`）—— 固定顺序：语言（7 条，zh-CN 默认）→ 平台参数（3 个密码策略键）→ 角色（`platform:admin` / `template:tenant:manager`）→ 权限组（5）→ 权限点（5，角色授权按 code 动态解析）→ 菜单（30 条固定 ID）→ 通知规则（4 条事件路由）→ 内置 BI 模板（1 条）→ 平台管理员（`admin` / `Abcd@1234`）→ 启动期接口同步（把打进二进制的 OpenAPI 端点清单按 `(path, method)` MERGE 进 `sys_apis`）→ 16 张以固定 id 播种的表做序列对齐（否则首个 API 侧 INSERT 撞主键）。**全幂等**：每段先查计数，非空即跳过。
 7. **任务队列句柄** —— `TaskQueue::new(&cfg.database_source, "default")`：worker 与 cron 生产者共用同一 Postgres 队列存储，业务模块直接复用。
 8. **装配器组装** —— `Bootstrap::from_yaml_str(SERVER_YAML)`，`.route_pack("admin-surface", rest::pack(...))` + `.route_pack("business-surface", template::pack(...))`（同一 http server、同一 edge、同一审计层），`.cron_job(...)` × 3，`.server_factory("admin-sse", ...)` + `.server_factory("admin-tasks", ...)`。
@@ -191,7 +203,7 @@ cargo run -p admin
 | `postgres connect: ...` | PG 未起 / 地址写成 localhost / 密码不符 / 非 URL 形态 | §2 的 docker 命令核对 + IPv6 陷阱 |
 | `redis connect: ...` | Redis 未起 / 密码不一致（requirepass） | `--requirepass` 与 `RUSHWIND_REDIS_PASSWORD` 两边一致 |
 | `auth.yaml private_key missing ...` | 私钥段被清空且未设 env | 还原 auth.yaml 或 `RUSHWIND_AUTH_JWT_PRIVATE_KEY` |
-| `schema migrate: ...` + `[migrate] failed right after <name>` | 某迁移 DDL 失败 | 按 `<name>` 定位迁移；本地库可 DROP 后重来 |
+| `schema migrate: ...` + `migrate failed right after <name>`（target `rushwind.admin.migrate`） | 某迁移 DDL 失败 | 按 `<name>` 定位迁移；本地库可 DROP 后重来 |
 | 构建期即失败，`buf: ...` 开头 | buf 未装 / 不在 PATH | §1.1 安装并验证 `buf --version` |
 | 构建期 aws-lc-sys 失败（Windows） | 本机无 NASM | §1.2 的 `AWS_LC_SYS_PREBUILT_NASM=1` |
 
@@ -271,7 +283,7 @@ bash apps/admin/api/sync-protos.sh --check     # 契约同步校验门（与 CI 
 | 构建失败，`buf: ...` 开头 | buf 未装 / 不在 PATH | §1.1；`buf --version` 验证 |
 | Windows 构建失败在 aws-lc-sys | 本机无 NASM | §1.2：`AWS_LC_SYS_PREBUILT_NASM=1` 前置 |
 | 启动监听报端口占用（7788/7789） | 上一个进程没退 / 端口被别的服务占了 | `netstat -ano \| findstr 7788` 找进程；或改 `server.yaml` 的 bind 后重编译 |
-| `[migrate] failed right after <name>` | 某迁移 DDL 失败（常见：库里有旧结构残留） | 本地开发直接 `DROP DATABASE` 重建最省事；生产按迁移名定位 |
+| `migrate failed right after <name>`（target `rushwind.admin.migrate`） | 某迁移 DDL 失败（常见：库里有旧结构残留） | 本地开发直接 `DROP DATABASE` 重建最省事；生产按迁移名定位 |
 | 重启后没有重新播种 | 种子幂等是**设计行为**（每段先查计数，非空即跳过） | 想重置种子：DROP 库重来；只重灌某一段请手工清理对应表 |
 | 登录突然要求验证码 | 渐进式验证码：同 ip+用户名失败累计达阈值（默认 3，锁定阈值 5 / 15 分钟） | 失败计数在 Redis；等 TTL 重置或清 Redis 对应键，成功登录即清零 |
 | Swagger UI 空白 | UI 静态资源走 CDN | 联外网或改用 `/q/openapi.yaml` 裸规格 |
@@ -283,8 +295,8 @@ bash apps/admin/api/sync-protos.sh --check     # 契约同步校验门（与 CI 
 - 构建自足：框架依赖走 Git 钉版，只有 buf 必须自备；
 - Windows 两条前置：`AWS_LC_SYS_PREBUILT_NASM=1`（aws-lc-sys 无 NASM 构建）与地址写 `127.0.0.1`（IPv6 陷阱）；
 - 中间件三件：PG / Redis 缺一启动即退，MinIO 缺省时对象存储面不启用、服务照常起（文件服务落本地磁盘镜像）；本机直跑用 `RUSHWIND_*` 环境变量覆盖，凭据与仓内 yaml 默认值逐字一致；
-- 配置四 yaml 是装配/存储/认证/对象存储四面的声明源（编译进二进制，改动要重编译），环境变量按"env > yaml > 代码默认"覆盖；
-- 启动序列 = 配置 → 验签引擎 → 连接 → 迁移（admin 60 表 + fork 1 表，幂等可重放）→ 种子（幂等）→ 四个 transport，首启 24–50 秒是正常节奏；
+- 配置五 yaml 是装配/存储/认证/对象存储/日志五面的声明源（**运行时读盘**，改动重启即生效），环境变量按"env > yaml > 代码默认"覆盖；
+- 启动序列 = 日志装配 → 配置 → 验签引擎 → 连接 → 迁移（admin 60 表 + template 1 表；database 输出启用时插件自动建 runtime log，幂等可重放）→ 种子（幂等）→ 四个 transport，首启 24–50 秒是正常节奏；
 - 验证四件：门控路由 401 信封、`/q/openapi.yaml` 200、`/template/openapi.yaml` 200（fork 模块文档面）、`:7789/events` 无令牌 401 探活；
 - 三快照 dev 端口 15888 / 15777 / 15666（各自 `.env.development` 为准），代理不 rewrite、SSE 直连；
 - 种子管理员 `admin` / `Abcd@1234` 仅用于本地开发。

@@ -61,13 +61,9 @@ futures-util = "0.3"
 # rushwind.panic、生命周期终态 rushwind.bootstrap）只发 tracing 事件，
 # 订阅者是应用的事——没有它整个部署是盲的。
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# 非阻塞写：fmt 默认同步写 stdout——部署把 stdout 接了不排水的管道时，
-# 每一行日志都可能永久 park 一个 worker 线程，最终全灭成"卡阻"。
-tracing-appender = "0.2"
 # 任务队列：apalis Postgres 后端 + worker runtime 门面。
-rushwind-transport-cron = { git = "https://github.com/tx7do/rushwind", rev = "3f14461" }
-rushwind-apalis-postgres = { git = "https://github.com/tx7do/rushwind", rev = "3f14461" }
+rushwind-transport-cron = { git = "https://github.com/tx7do/rushwind", rev = "d7a63f7" }
+rushwind-apalis-postgres = { git = "https://github.com/tx7do/rushwind", rev = "d7a63f7" }
 apalis-core = { version = "0.7", features = ["json", "sleep"] }
 bcrypt = "0.15"
 aes = "0.8"

@@ -360,7 +360,7 @@ rushwind-admin/
 │           │   └── modules/        #   ★ fork 自有的一切（copy-rename template 起步）
 │           └── tests/              #   线契约守卫 + 模板守卫 + 等值守卫
 ├── frontend/                       # 三套前端同步快照（sync-frontend.sh + 双清单门 + RushWind 品牌覆写）
-├── docs/                           # 项目文档（教程 tutorial / 索引 README / binding-spec / development-plan / operator-matrix / screenshots）
+├── docs/                           # 项目文档（教程 tutorial / 索引 README / logging / binding-spec / development-plan / operator-matrix / screenshots）
 └── .github/workflows/              # CI（契约同步门 + 三道前端快照门 + fmt / clippy / test）
 ```
 
@@ -372,7 +372,7 @@ rushwind-admin/
 
 教程与参考文档体系从 [docs/README.md](./docs/README.md) 进入：
 
-- **教程层**（[docs/tutorial/](./docs/tutorial/README.md)）—— 九章渐进：架构全景 → 从零跑起来 → 契约与生成链路 → 第一个服务模块 → 权限模型 → 多租户与行级隔离 → 审计与等保 → 部署上线 → 写你的第一个业务模块（fork 工作流）
+- **教程层**（[docs/tutorial/](./docs/tutorial/README.md)）—— 十章渐进：架构全景 → 从零跑起来 → 契约与生成链路 → 第一个服务模块 → 权限模型 → 多租户与行级隔离 → 审计与等保 → 部署上线 → 写你的第一个业务模块（fork 工作流）→ 日志与可观测
 - **参考层** —— [binding-spec](./docs/binding-spec.md)（线上字节契约基准）等工程档案，动对应子系统前必读
 
 ---

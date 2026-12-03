@@ -12,6 +12,7 @@
 | `auth.yaml` | 鉴权面：JWT 算法与双钥、authz 引擎类型 | `config.rs` | **必需** |
 | `data.yaml` | PostgreSQL 连接、Redis 连接、迁移开关 | `config.rs` | **必需** |
 | `oss.yaml` | MinIO endpoint / 桶凭据 / 上传下载 host | `config.rs` | 可选（缺省=不启用对象存储；**存在但损坏=启动失败**） |
+| `logger.yaml` | 运行日志多路输出（stdout/stderr/file/database/fluent/http；见[第 10 章](./10-logging.md)） | `main.rs::init_logging` 读盘 | 可选（缺省=stdout+text+info；**存在但损坏=启动失败**） |
 | `jwt_public_key.pem` | 校验公钥兜底（auth.yaml 未配 public_key 时用） | `main.rs` 读盘 | 可选（三者皆无才失败） |
 
 **配置目录的解析**（`config::config_dir`）：
@@ -111,7 +112,7 @@ loader（`config.rs` + `crypto.rs`）认的键就这 12 个，**生产必改**�
 | `RUSHWIND_CAPTCHA_REQUIRED_FAILURES` | 渐进式验证码阈值：同一 ip+用户名登录失败达此次数后要求验证码（**限定 1–4**，越界收敛） | 3 | 可调 |
 | `RUSHWIND_PASSWORD_RSA_PRIVATE_KEY` | 口令传输信封的 RSA 私钥（PEM，单行 `\n` 转义可注入） | 仓内开发私钥 | **必改**（§5） |
 | `RUSHWIND_CRYPTO_KEY` | `enc:` 静密钥（MFA secret 落库的 AES-256-GCM） | 未设=明文存储 | **必改** |
-| `RUST_LOG` | tracing 过滤器（**标准 tracing 语法，非 RUSHWIND_ 前缀**）。缺省 `info`：每请求一行 access 日志（`rushwind.http`：method/path/request_id/status/latency）+ warn/error 全量；每条 SQL 语句也在此级别可见（`sqlx::query`），嫌噪可 `RUST_LOG=info,sqlx=off`；深挖单层用 `RUST_LOG=info,sqlx=debug,rushwind.admin.redis=debug` | `info` | 按需 |
+| `RUST_LOG` | tracing 过滤器（**标准 tracing 语法，非 RUSHWIND_ 前缀**）。缺省 `info`：每请求一行 access 日志（`rushwind.http`：method/path/request_id/status/latency）+ warn/error 全量；**每条 SQL 语句也在 info 级别**（sea-orm 默认语句级别，`sqlx::query`），生产建议 `RUST_LOG=info,sqlx=warn`（去掉逐语句洪水，保留 ≥1s 的慢语句 WARN）；更省可 `warn,rushwind.http=info`。改完需重启（启动时读一次），完整语义与配方见[第 10 章](./10-logging.md) | `info` | **按需（生产建议加 `sqlx=warn`）** |
 
 三处边界要知情：
 
@@ -122,17 +123,21 @@ loader（`config.rs` + `crypto.rs`）认的键就这 12 个，**生产必改**�
 ## 4. 启动序列与进程形态
 
 ```text
-Config::load（yaml + env）→ 开发私钥告警检查 → JWT 校验引擎（RS256）
+main::init_logging（logger.yaml → Registry 订阅者，多路输出）
+→ Config::load（yaml + env）→ 开发私钥告警检查 → JWT 校验引擎（RS256）
 → AppState::connect（Postgres 池 25/25、连接超时 10s；Redis 连接管理器；
    JWT 签发引擎——私钥缺失启动即退；五桶 MinIO 引擎逐桶建，冲突=已存在即好）
-→ migrate（database.migrate 开关：admin 链 → 模块链）→ seed（幂等播种：admin → 模块）
+→ migrate（database.migrate 开关：admin 链 → 模块链）
+→ logging.start（框架插件：database 输出启用时自动建 sys_runtime_logs；失败只禁用该路）
+→ seed（幂等播种：admin → 模块）
 → TaskQueue（apalis-postgres，队列 default）→ Bootstrap：route_pack ×2 + cron ×3 + 工厂 ×2
-→ build().await → run（生命周期持 OS 信号关停路径）
+→ build().await → run（生命周期持 OS 信号关停路径）→ shutdown（排空日志队列/冲刷 guard）
 ```
 
 对应源文件 `apps/admin/src/main.rs`（百行上下，值得整个读一遍）。要点：
 
 - 中间件不可达时**启动即退出**——Postgres/Redis 连不上、JWT 私钥缺失都在 `connect` 阶段 `Err` 返回，把"配置错了"拦在启动期，不带病运行；
+- **日志输出**：`logger.yaml` 先于配置加载装配；stdout/stderr 要有排水方，file 目录要可写，database 依赖迁移建表（`database.migrate=false` 且表不存在时该路自动禁用），fluent/http 失败只丢弃不阻塞。完整矩阵见[第 10 章](./10-logging.md)；
 - `enable_swagger` / `enable_redoc` 生产建议关闭（文档端点免鉴权，`/q/openapi.yaml` 会把 admin 契约面吐出去；`business-surface` 的同名开关控制 `/template/openapi.yaml` 的 fork 模块文档面——同样建议关闭）；
 - 反向代理注意：SSE 是独立端口（:7789）的长连接流，网关侧不要缓冲响应体、超时要放宽；前端经 Cookie 跨域携带 refresh 令牌，代理必须保留 `Set-Cookie` 与 `Origin` 相关头。Cookie 的 `Secure` 标记按请求头 `x-forwarded-proto` 自适应——**代理必须透传这个头**，否则 HTTPS 部署下 Cookie 语义降级。
 
@@ -245,6 +250,8 @@ location /events {
 - [ ] **JWT 双钥已更换**（演示钥下线）：`grep -c "BEGIN PRIVATE KEY" your.env` 确认注入的是新钥；启动日志无 JWT 相关错误
 - [ ] **口令信封私钥已换**：启动日志**没有** `RUSHWIND_PASSWORD_RSA_PRIVATE_KEY 未配置` 告警行；前端 `VITE_PASSWORD_RSA_PUB` 与后端私钥同对（登录一次即验证）
 - [ ] `RUSHWIND_CRYPTO_KEY` 已设置，且在用户绑定 MFA 前定下
+- [ ] **日志输出组合已定**（`logger.yaml`）：stdout/stderr 有排水方（容器/journald/采集器），file 的 `dir` 可写且 `max_files` 合理，database 路 `level: warn` 且已规划 `sys_runtime_logs` 保留（定期 DELETE 或分区），fluent/http 的 endpoint/凭据可达；`RUST_LOG` 用 `info,sqlx=warn` 起步。
+  验证：起服后看 stdout 有一行访问日志；启用 file 时 `ls logs/` 有文件；启用 database 时 `SELECT count(*) FROM sys_runtime_logs;` 随 warn/error 增长且没有 `target='sqlx::query'` 行；stderr 无 `[rushwind.logging] … sink …` 限频提示。
 - [ ] Redis / MinIO 凭据全部改掉（MinIO 凭据改 `oss.yaml` 重建镜像）；`server.yaml` CORS origins 改为生产前端域名：
 
   ```bash

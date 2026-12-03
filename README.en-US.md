@@ -358,7 +358,7 @@ rushwind-admin/
 │           └── tests/              #   wire-contract guards + module guards + gate-status equivalence
 ├── testbed/admin-diff/             # the URL-driven differential harness (parity vs the Go reference)
 ├── frontend/                       # three synced frontend snapshots (sync-frontend.sh + dual manifests + RushWind brand overlay)
-├── docs/                           # project docs (tutorial / doc index / binding-spec / development-plan / operator-matrix / screenshots)
+├── docs/                           # project docs (tutorial / doc index / logging / binding-spec / development-plan / operator-matrix / screenshots)
 └── .github/workflows/              # CI (fmt / clippy / test / contract sync gates)
 ```
 
@@ -370,7 +370,7 @@ Ownership in one line: **upstream sync lands ONLY in `src/admin/` and `api/proto
 
 The tutorial and reference documentation starts at [docs/README.md](./docs/README.md):
 
-- **Tutorial layer** ([docs/tutorial/](./docs/tutorial/README.md)) — eight progressive chapters: architecture overview → get it running → contract & codegen chain → first service module → permission model → multi-tenant isolation → audit & compliance → deployment
+- **Tutorial layer** ([docs/tutorial/](./docs/tutorial/README.md)) — ten progressive chapters: architecture overview → get it running → contract & codegen chain → first service module → permission model → multi-tenant isolation → audit & compliance → deployment → writing your first business module (fork workflow) → logging & observability
 - **Reference layer** — engineering baselines such as [binding-spec](./docs/binding-spec.md) (the wire-contract alignment spec); required reading before touching the corresponding subsystem
 
 ---

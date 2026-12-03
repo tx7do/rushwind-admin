@@ -68,8 +68,6 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
- "tracing-appender",
- "tracing-subscriber 0.3.23",
  "uuid",
 ]
 
@@ -3863,6 +3861,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rmp"
+version = "0.8.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ba8be72d372b2c9b35542551678538b562e7cf86c3315773cae48dfbfe7790c"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "rmp-serde"
+version = "1.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72f81bee8c8ef9b577d1681a70ebbc962c232461e397b22c208c43c04b67a155"
+dependencies = [
+ "rmp",
+ "serde",
+]
+
+[[package]]
 name = "rsa"
 version = "0.9.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3885,7 +3902,7 @@ dependencies = [
 [[package]]
 name = "rushwind-ai"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "futures-core",
  "serde",
@@ -3895,7 +3912,7 @@ dependencies = [
 [[package]]
 name = "rushwind-apalis-postgres"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "apalis-core",
  "chrono",
@@ -3910,7 +3927,7 @@ dependencies = [
 [[package]]
 name = "rushwind-authn"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "rushwind-transport",
  "serde_json",
@@ -3919,7 +3936,7 @@ dependencies = [
 [[package]]
 name = "rushwind-authn-gate"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "async-trait",
  "axum",
@@ -3932,7 +3949,7 @@ dependencies = [
 [[package]]
 name = "rushwind-authn-jwt"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "jsonwebtoken",
  "rushwind-authn",
@@ -3942,7 +3959,7 @@ dependencies = [
 [[package]]
 name = "rushwind-authz"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "serde",
  "serde_json",
@@ -3951,7 +3968,7 @@ dependencies = [
 [[package]]
 name = "rushwind-bootstrap"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "axum",
  "getrandom 0.4.3",
@@ -3965,6 +3982,22 @@ dependencies = [
  "rushwind-core",
  "rushwind-http",
  "rushwind-lock",
+ "rushwind-logging",
+ "rushwind-logging-archive",
+ "rushwind-logging-database",
+ "rushwind-logging-file",
+ "rushwind-logging-fluent",
+ "rushwind-logging-governor",
+ "rushwind-logging-http",
+ "rushwind-logging-journald",
+ "rushwind-logging-loki",
+ "rushwind-logging-memory",
+ "rushwind-logging-nats",
+ "rushwind-logging-null",
+ "rushwind-logging-otlp",
+ "rushwind-logging-redis",
+ "rushwind-logging-stdout",
+ "rushwind-logging-syslog",
  "rushwind-metrics",
  "rushwind-oss",
  "rushwind-panic",
@@ -3986,7 +4019,7 @@ dependencies = [
 [[package]]
 name = "rushwind-broker"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "rushwind-panic",
  "rushwind-transport",
@@ -3998,7 +4031,7 @@ dependencies = [
 [[package]]
 name = "rushwind-cache"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "rushwind-transport",
  "tokio",
@@ -4007,7 +4040,7 @@ dependencies = [
 [[package]]
 name = "rushwind-circuitbreaker"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "rushwind-transport",
  "tokio",
@@ -4016,7 +4049,7 @@ dependencies = [
 [[package]]
 name = "rushwind-config"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "futures",
 ]
@@ -4024,7 +4057,7 @@ dependencies = [
 [[package]]
 name = "rushwind-core"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "futures",
  "rushwind-transport",
@@ -4034,7 +4067,7 @@ dependencies = [
 [[package]]
 name = "rushwind-gen-http"
 version = "0.1.0"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "heck 0.5.0",
  "prost-reflect",
@@ -4043,7 +4076,7 @@ dependencies = [
 [[package]]
 name = "rushwind-http"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "axum",
  "futures",
@@ -4062,7 +4095,7 @@ dependencies = [
 [[package]]
 name = "rushwind-http-binding"
 version = "0.1.0"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4078,17 +4111,218 @@ dependencies = [
 [[package]]
 name = "rushwind-lock"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+
+[[package]]
+name = "rushwind-logging"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tokio",
+ "tracing",
+ "tracing-subscriber 0.3.23",
+]
+
+[[package]]
+name = "rushwind-logging-archive"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "flate2",
+ "rushwind-logging",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zstd",
+]
+
+[[package]]
+name = "rushwind-logging-database"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "rushwind-logging",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "rushwind-logging-file"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "rushwind-logging",
+ "serde",
+ "tracing-appender",
+ "tracing-subscriber 0.3.23",
+]
+
+[[package]]
+name = "rushwind-logging-fluent"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "rmp-serde",
+ "rushwind-logging",
+ "serde",
+ "tokio",
+]
+
+[[package]]
+name = "rushwind-logging-governor"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "rushwind-logging",
+ "serde",
+ "serde_yaml",
+ "tracing-subscriber 0.3.23",
+]
+
+[[package]]
+name = "rushwind-logging-http"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "reqwest",
+ "rushwind-logging",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "rushwind-logging-journald"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "rushwind-logging",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "rushwind-logging-loki"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "reqwest",
+ "rushwind-logging",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "rushwind-logging-memory"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "rushwind-logging",
+ "serde",
+]
+
+[[package]]
+name = "rushwind-logging-nats"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "rushwind-logging",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "rushwind-logging-null"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "rushwind-logging",
+ "tracing-subscriber 0.3.23",
+]
+
+[[package]]
+name = "rushwind-logging-otlp"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "reqwest",
+ "rushwind-logging",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "rushwind-logging-redis"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "redis",
+ "rushwind-logging",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "rushwind-logging-stdout"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "rushwind-logging",
+ "serde",
+ "tracing-appender",
+ "tracing-subscriber 0.3.23",
+]
+
+[[package]]
+name = "rushwind-logging-syslog"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "rushwind-logging",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "webpki-roots",
+]
 
 [[package]]
 name = "rushwind-metrics"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 
 [[package]]
 name = "rushwind-oss"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "rushwind-transport",
  "serde",
@@ -4098,7 +4332,7 @@ dependencies = [
 [[package]]
 name = "rushwind-oss-local"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "rushwind-oss",
  "tokio",
@@ -4107,7 +4341,7 @@ dependencies = [
 [[package]]
 name = "rushwind-oss-s3"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "reqwest",
  "rushwind-oss",
@@ -4121,7 +4355,7 @@ dependencies = [
 [[package]]
 name = "rushwind-panic"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "tracing",
 ]
@@ -4129,7 +4363,7 @@ dependencies = [
 [[package]]
 name = "rushwind-ratelimit"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "rushwind-transport",
  "tokio",
@@ -4138,7 +4372,7 @@ dependencies = [
 [[package]]
 name = "rushwind-redact"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "prost-reflect",
 ]
@@ -4146,7 +4380,7 @@ dependencies = [
 [[package]]
 name = "rushwind-registry"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "rushwind-transport",
  "serde",
@@ -4156,7 +4390,7 @@ dependencies = [
 [[package]]
 name = "rushwind-script"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "futures",
  "tokio",
@@ -4165,12 +4399,12 @@ dependencies = [
 [[package]]
 name = "rushwind-storage"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 
 [[package]]
 name = "rushwind-storage-axum"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "axum",
  "rushwind-storage",
@@ -4181,7 +4415,7 @@ dependencies = [
 [[package]]
 name = "rushwind-storage-proto"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "pbjson",
  "pbjson-build",
@@ -4197,7 +4431,7 @@ dependencies = [
 [[package]]
 name = "rushwind-storage-seaorm-migration"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "sea-orm",
  "sea-orm-migration",
@@ -4206,7 +4440,7 @@ dependencies = [
 [[package]]
 name = "rushwind-storage-seaorm-support"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "chrono",
  "pbjson-types",
@@ -4219,7 +4453,7 @@ dependencies = [
 [[package]]
 name = "rushwind-transport"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "tokio-util",
 ]
@@ -4227,7 +4461,7 @@ dependencies = [
 [[package]]
 name = "rushwind-transport-axum"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "axum",
  "rushwind-transport",
@@ -4237,7 +4471,7 @@ dependencies = [
 [[package]]
 name = "rushwind-transport-cron"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "chrono",
  "futures",
@@ -4248,7 +4482,7 @@ dependencies = [
 [[package]]
 name = "rushwind-transport-sse"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 dependencies = [
  "axum",
  "futures",
@@ -4265,7 +4499,7 @@ dependencies = [
 [[package]]
 name = "rushwind-vector"
 version = "0.0.1"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461#3f14461e5745801fb48c4c6b9901539f10eddaa8"
+source = "git+https://github.com/tx7do/rushwind?rev=d7a63f7#d7a63f7ddc74cad035f5f564a6dd2773aac75916"
 
 [[package]]
 name = "rust-utils"
@@ -4366,6 +4600,15 @@ dependencies = [
  "rustls-webpki",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "rustls-pemfile"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
+dependencies = [
+ "rustls-pki-types",
 ]
 
 [[package]]
@@ -5608,6 +5851,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracing-serde"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704b1aeb7be0d0a84fc9828cae51dab5970fee5088f83d1dd7ee6f6246fc6ff1"
+dependencies = [
+ "serde",
+ "tracing-core",
+]
+
+[[package]]
 name = "tracing-subscriber"
 version = "0.2.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5626,7 +5879,7 @@ dependencies = [
  "tracing",
  "tracing-core",
  "tracing-log 0.1.4",
- "tracing-serde",
+ "tracing-serde 0.1.3",
 ]
 
 [[package]]
@@ -5639,12 +5892,15 @@ dependencies = [
  "nu-ansi-term",
  "once_cell",
  "regex-automata 0.4.18",
+ "serde",
+ "serde_json",
  "sharded-slab",
  "smallvec",
  "thread_local",
  "tracing",
  "tracing-core",
  "tracing-log 0.2.0",
+ "tracing-serde 0.2.0",
 ]
 
 [[package]]
@@ -6383,3 +6639,31 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zstd"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.0+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
+dependencies = [
+ "cc",
+ "pkg-config",
+]

@@ -24,13 +24,14 @@
 | [07 审计与等保](./tutorial/07-audit-compliance.md) | 六类审计日志的采集与留存、身份鉴别三件套、MFA | 01 | 知道审计能力怎么用、边界在哪 |
 | [08 部署上线](./tutorial/08-deployment.md) | 配置模型、装配文档、生产密钥、启动序列、上线检查单 | 02 | 把系统安全地放到生产 |
 | [09 写下游：加你的第一个业务模块](./tutorial/09-write-your-first-module.md) | fork 工作流、template 解剖、main.rs 四行装配、跟进上游 SOP | 04, 06 | 业务模块以独立目录长在基座上，且与上游零冲突可合并 |
+| [10 日志与可观测](./tutorial/10-logging.md) | 框架插件化多路输出（`logger.yaml`：stdout/文件/数据库/fluent/HTTP）、事件面与 target、`RUST_LOG` 过滤、请求 ID 关联、生产收日志与告警 | 02, 08 | 能从一行日志定位请求/故障，并把日志接进生产采集 |
 
 ### 按角色的推荐路线
 
 - **全栈采用者**：01 → 02 → 03 → 04 → 05 → 06 → 08 → 09；07 按需。
 - **后端开发者**：01 → 02 → 03 → 04 → 06 → 07，再按子系统读参考层。
 - **前端开发者**：01 → 02 → 03（重点 TS 客户端面）→ 05，再读 `frontend/admin/react` 内的说明文档。
-- **运维 / 安全**：01 → 02 → 07 → 08。
+- **运维 / 安全**：01 → 02 → 07 → 08 → 10。
 - **给本仓提 PR 的贡献者**：全部教程 + 根 [`CONTRIBUTING.md`](../CONTRIBUTING.md)。
 
 ---
@@ -43,6 +44,7 @@
 |---|---|---|
 | [binding-spec.md](./binding-spec.md) | **线上字节契约基准**：路由模型、请求绑定、响应序列化、错误信封、CORS、SSE 通道的对齐规格，差分测试以它为验收面 | 改绑定 / 序列化 / 错误信封 / CORS / SSE 前后 |
 | [operator-matrix.md](./operator-matrix.md) | **列表查询协议算子矩阵**：前端别名 × 过滤语法的映射、丢弃与拒绝三集，服务层 `query` 参数处理的输入契约 | 写列表查询、动过滤算子、定差分豁免前 |
+| [logging.md](./logging.md) | **进程日志与可观测边界**：框架 `rushwind-logging` 插件架构与 `logging-*` features、`logger.yaml` 多路输出（stdout/stderr/file/database/fluent/http/syslog/loki/otlp/journald/redis/discard/memory/archive/nats/sampling/rate_limit）、database 插件自动建表、框架/应用/sqlx 事件面、`RUST_LOG` 语义、关联 ID 差异、生产收集与告警锚点 | 接日志采集、排障、加日志点、评估 metrics/OTLP 前 |
 | [architecture-decisions.md](./architecture-decisions.md) | **架构决策与演进路线**：单应用形态的定稿依据与已否决替代、契约双区制与 BFF 投影层（i_* 规则）、业务域按需打包的分级路线（部署级 feature 门 / 分发级三 crate）与触发条件 | 动仓库布局前、评估"业务域要不要拆独立 lib"前、全量上游同步前 |
 | [services-evolution.md](./services-evolution.md) | **服务演进路线**：从单体模块到多服务的五级阶梯（触发信号与反信号）、rushwind-cms 参考形态解剖（core 纯域 + BFF 生成代理 + 契约双面）、单体产物到服务的迁移映射 | 某个域长出单体边界（独立伸缩/部署/团队）时；规划多服务拓扑时 |
 | [development-plan.md](./development-plan.md) | 开发评估与分阶段计划：硬约束、能力映射、差距决策、里程碑与风险登记册、各会话回填 | 了解项目路线与既有决策前 |

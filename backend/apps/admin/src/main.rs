@@ -1,13 +1,13 @@
-//! The application assembly entry: loads the embedded config defaults
-//! (env overrides win), connects Postgres + Redis, builds the JWT
-//! engines (RS256 verify + mint), runs the migration chains (admin
+//! The application assembly entry: loads the runtime config files
+//! (environment overrides win), connects Postgres + Redis, builds the
+//! JWT engines (RS256 verify + mint), runs the migration chains (admin
 //! first — the module seeds address its tables — then each business
-//! module's own chain) and the idempotent seeds, and hands the
-//! transports — the REST edge (BOTH route packs: the admin surface and
-//! the business modules ride one http server, one edge, one audit
-//! layer), the SSE notification server, the task-queue worker, the
-//! cron producer — to the config-driven lifecycle assembler (the
-//! embedded server document, one `App`, one shutdown path).
+//! module's own chain, then the runtime-log chain) and the idempotent
+//! seeds, and hands the transports — the REST edge (BOTH route packs:
+//! the admin surface and the business modules ride one http server, one
+//! edge, one audit layer), the SSE notification server, the task-queue
+//! worker, the cron producer — to the config-driven lifecycle assembler
+//! (the runtime server document, one `App`, one shutdown path).
 //!
 //! Adding a business module is four lines in this file: the migration
 //! chain, the seed, the route pack — and the `mod` declaration beside
@@ -30,37 +30,27 @@ use rushwind_transport::StopSignal;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The observability substrate, first of all: the framework layers
-    // only EMIT tracing events — the per-request access lines
-    // (rushwind.http: method/path/request_id/status/latency), the
-    // panic reports (rushwind.panic), the lifecycle terminal
-    // (rushwind.bootstrap) — and never install a subscriber. Without
-    // this, every event lands in a no-op and the deployment is blind:
-    // a failing dependency shows up as silent 10-second timeouts with
-    // no line anywhere. `RUST_LOG` wins when set; the `info` default
-    // keeps access lines, warns and errors visible everywhere (turn
-    // statement/redis detail up per-target, e.g.
-    // `RUST_LOG=info,sqlx=debug`).
-    //
-    // The writer is NON-BLOCKING on purpose: fmt's default writes
-    // stdout synchronously, and a deployment that pipes stdout
-    // somewhere nobody drains turns every log line into a worker
-    // thread parked forever — the exact "process alive, everything
-    // silent" jam. The appender's background thread owns the pipe;
-    // emitters never block. ANSI is off so log files stay greppable.
-    let (log_writer, log_guard) = tracing_appender::non_blocking(std::io::stdout());
-    tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(log_writer)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
-    // The worker guard must outlive every emit — main runs for the
-    // process lifetime, so the binding here is the lifetime.
-    let _log_guard = log_guard;
+    // The framework owns the logging subsystem; this entry only points
+    // it at the runtime config file. `logger.yaml` decides the
+    // destinations (stdout/stderr/file/database/fluent/http); a missing
+    // file keeps the historical stdout-only behavior. `RUST_LOG`
+    // remains the master filter.
+    let mut logging_guard = init_logging()?;
+    let result = run(&mut logging_guard).await;
+    logging_guard.shutdown().await;
+    result
+}
 
+fn init_logging() -> Result<rushwind_bootstrap::logging::Logging, Box<dyn std::error::Error>> {
+    let directory =
+        admin::config::config_dir().map_err(|error| format!("config directory: {error}"))?;
+    let path = directory.join("logger.yaml");
+    Ok(rushwind_bootstrap::logging::init_from_file(path)?)
+}
+
+async fn run(
+    logging_guard: &mut rushwind_bootstrap::logging::Logging,
+) -> Result<(), Box<dyn std::error::Error>> {
     let cfg = Config::load()?;
     // P3 hardening (the dev-key warning): the dev private key still
     // answering password envelopes means anyone holding this repo can
@@ -100,6 +90,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         admin::migration::run(&state.db).await?;
         template::migration::run(&state.db).await?;
     }
+    // Framework logging plugins that need runtime resources start here
+    // (the database sink connects and auto-creates its table when that
+    // output is configured); a failing plugin disables only its output.
+    logging_guard
+        .start(&rushwind_bootstrap::logging::RuntimeContext {
+            database_source: Some(state.cfg.database_source.as_str()),
+        })
+        .await;
     // The seeds run after ALL migrations; the module seeds depend on
     // the admin seeds' roles existing, so admin seeds go first.
     admin::seed::run(&state).await?;

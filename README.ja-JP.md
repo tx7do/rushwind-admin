@@ -358,7 +358,7 @@ rushwind-admin/
 │           └── tests/              #   ワイヤ契約ガード + モジュールガード + ゲートステータス等価ガード
 ├── testbed/admin-diff/             # URL 駆動の差分台架（Go リファレンス実装と対拍）
 ├── frontend/                       # 3 フロントエンド同期スナップショット（sync-frontend.sh + 双マニフェストゲート + RushWind ブランドオーバーレイ）
-├── docs/                           # プロジェクトドキュメント（チュートリアル tutorial / 索引 README / binding-spec / development-plan / operator-matrix / screenshots）
+├── docs/                           # プロジェクトドキュメント（チュートリアル tutorial / 索引 README / logging / binding-spec / development-plan / operator-matrix / screenshots）
 └── .github/workflows/              # CI（fmt / clippy / test / 契約同期ゲート）
 ```
 
@@ -370,7 +370,7 @@ rushwind-admin/
 
 チュートリアルとリファレンスは [docs/README.md](./docs/README.md) から：
 
-- **チュートリアル層**（[docs/tutorial/](./docs/tutorial/README.md)）—— 全 8 章の段階的学習：アーキテクチャ概観 → ローカル起動 → 契約とコード生成 → 最初のサービスモジュール → 権限モデル → マルチテナント分離 → 監査とコンプライアンス → デプロイ
+- **チュートリアル層**（[docs/tutorial/](./docs/tutorial/README.md)）—— 全 10 章の段階的学習：アーキテクチャ概観 → ローカル起動 → 契約とコード生成 → 最初のサービスモジュール → 権限モデル → マルチテナント分離 → 監査とコンプライアンス → デプロイ → 最初の業務モジュール追加（fork ワークフロー）→ ログと可観測性
 - **リファレンス層** —— [binding-spec](./docs/binding-spec.md)（ワイヤ契約の整列仕様）などのエンジニアリング基準。該当サブシステムに手を入れる前の必読文書
 
 ---

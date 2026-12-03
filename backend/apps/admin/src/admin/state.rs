@@ -58,10 +58,10 @@ impl AppState {
         opts.max_connections(25)
             .min_connections(25)
             .connect_timeout(std::time::Duration::from_secs(10))
-            // Every statement surfaces under `sqlx::query` at debug —
-            // `RUST_LOG=info,sqlx=debug` turns the database face from
-            // a silent dependency into a narrated one (a failing
-            // query then names itself, its table, and its SQL).
+            // Every statement surfaces under `sqlx::query` at info —
+            // sea-orm's default statement level. `RUST_LOG=info,sqlx=warn`
+            // drops the per-statement flood but keeps slow-statement
+            // warnings (≥1s, WARN); `sqlx=debug` adds sqlx internals.
             .sqlx_logging(true);
         let db = Database::connect(opts)
             .await

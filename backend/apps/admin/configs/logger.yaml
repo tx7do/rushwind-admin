@@ -1,0 +1,114 @@
+# 进程日志：多路可组合输出（框架 rushwind-logging 插件；本文件由应用在启动最早期交给 bootstrap）。
+# 本文件缺失时保持历史行为（stdout + text + info）。RUST_LOG 仍是总闸（启动时读一次），
+# 每路的 level 只能进一步收紧。改完重启生效；轮转/保留/采集由部署侧负责。
+
+logger:
+  outputs:
+    - kind: stdout
+      level: info
+      format: text        # text | json
+      ansi: false
+
+    # 文件（按天滚动，保留 14 个；目录相对进程 cwd）
+    # - kind: file
+    #   level: info
+    #   format: json
+    #   dir: ./logs
+    #   filename_prefix: admin
+    #   filename_suffix: .log
+    #   rotation: daily    # minutely | hourly | daily | never
+    #   max_files: 14
+
+    # 数据库（database 插件在 start 时自动建 sys_runtime_logs 表 + 索引；
+    # auto_create: false 时要求表已存在，否则只禁用这一路，其他路继续）
+    # - kind: database
+    #   level: warn        # 建议 warn：access 行量太大
+    #   table: sys_runtime_logs
+    #   auto_create: true
+    #   queue_capacity: 8192
+    #   batch_size: 100
+    #   flush_interval: 1s
+
+    # Fluentd forward（TCP + MessagePack；断线重连，失败丢弃不阻塞）
+    # - kind: fluent
+    #   level: info
+    #   endpoint: "tcp://127.0.0.1:24224"
+    #   tag: rushwind.admin
+
+    # HTTP webhook（云厂商采集器/Vector/Fluent Bit 桥接；批量 JSON 数组 POST）
+    # - kind: http
+    #   level: warn
+    #   endpoint: "https://collector.example/ingest"
+    #   headers:
+    #     Authorization: "Bearer <token>"
+    #   batch_size: 50
+    #   flush_interval: 2s
+    #   timeout: 5s
+
+    # OTLP/HTTP logs（OpenTelemetry collector 的 /v1/logs）
+    # - kind: otlp
+    #   level: info
+    #   endpoint: "http://127.0.0.1:4318/v1/logs"
+    #   service_name: rushwind-admin
+    #   service_version: "0.1.0"
+
+    # syslog（RFC 5424；UDP/TCP/TLS，MSG 为结构化 JSON）
+    # - kind: syslog
+    #   level: info
+    #   endpoint: "udp://127.0.0.1:514"
+    #   app_name: rushwind-admin
+    #   facility: 1
+    # TLS 示例：endpoint: "tls://syslog.example:6514" + 可选 ca_file: /etc/ssl/ca.pem
+
+    # Grafana Loki push（按 labels + level 分组 streams）
+    # - kind: loki
+    #   level: info
+    #   endpoint: "http://127.0.0.1:3100/loki/api/v1/push"
+    #   labels: { job: rushwind-admin }
+
+    # Redis Streams（XADD；可选 MAXLEN ~）
+    # - kind: redis
+    #   level: warn
+    #   endpoint: "redis://127.0.0.1:6379"
+    #   stream: rushwind:logs
+    #   maxlen: 100000
+
+    # journald（Unix 原生字段；非 Unix 构建会禁用这一路）
+    # - kind: journald
+    #   level: info
+    #   identifier: rushwind-admin
+
+    # 压缩归档（JSONL + gzip/zstd，按天/时滚动，max_files 保留）
+    # - kind: archive
+    #   level: info
+    #   dir: ./logs/archive
+    #   rotation: daily       # hourly | daily
+    #   compression: gzip     # gzip | zstd | none
+    #   max_files: 30
+    #   max_size_mb: 100      # 可选：单文件按大小切分
+
+    # 进程内 ring buffer（最近 N 条，供诊断端点；代码里用
+    # rushwind_bootstrap::logging::recent(n) 读取）
+    # - kind: memory
+    #   level: warn
+    #   capacity: 1024
+
+    # NATS core 协议（PUB JSON payload；无 TLS）
+    # - kind: nats
+    #   level: warn
+    #   endpoint: "nats://127.0.0.1:4222"
+    #   subject: rushwind.logs
+
+    # 装饰器：sampling 每 N 条留 1；rate_limit 每秒上限；inner 写正常 sink 配置
+    # - kind: sampling
+    #   level: info
+    #   every: 10
+    #   inner:
+    #     kind: file
+    #     dir: ./logs/sampled
+    # - kind: rate_limit
+    #   level: warn
+    #   max_per_second: 200
+    #   inner:
+    #     kind: http
+    #     endpoint: "https://collector.example/ingest"
