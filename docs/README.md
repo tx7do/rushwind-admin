@@ -24,7 +24,7 @@
 | [07 审计与等保](./tutorial/07-audit-compliance.md) | 六类审计日志的采集与留存、身份鉴别三件套、MFA | 01 | 知道审计能力怎么用、边界在哪 |
 | [08 部署上线](./tutorial/08-deployment.md) | 配置模型、装配文档、生产密钥、启动序列、上线检查单 | 02 | 把系统安全地放到生产 |
 | [09 写下游：加你的第一个业务模块](./tutorial/09-write-your-first-module.md) | fork 工作流、template 解剖、main.rs 四行装配、跟进上游 SOP | 04, 06 | 业务模块以独立目录长在基座上，且与上游零冲突可合并 |
-| [10 日志与可观测](./tutorial/10-logging.md) | 框架插件化多路输出（`logger.yaml`：stdout/文件/数据库/fluent/HTTP）、事件面与 target、`RUST_LOG` 过滤、请求 ID 关联、生产收日志与告警 | 02, 08 | 能从一行日志定位请求/故障，并把日志接进生产采集 |
+| [10 日志与可观测](./tutorial/10-logging.md) | 框架插件化多路输出（`logger.yaml`：stdout/文件/数据库/fluent/HTTP/归档等）、事件面与 target、`RUST_LOG` 过滤、请求 ID 关联、生产收日志与告警 | 02, 08 | 能从一行日志定位请求/故障，并把日志接进生产采集 |
 
 ### 按角色的推荐路线
 

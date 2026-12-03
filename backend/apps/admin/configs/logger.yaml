@@ -17,6 +17,7 @@ logger:
     #   dir: ./logs
     #   filename_prefix: admin
     #   filename_suffix: .log
+    #   label: admin-file   # 可选：多路同名 kind 时区分（sink_stats/诊断）
     #   rotation: daily    # minutely | hourly | daily | never
     #   max_files: 14
     #   max_size_mb: 100
@@ -102,6 +103,8 @@ logger:
     #     path_style: true         # MinIO 默认；AWS 可设 false 走 virtual-host
     #     backfill: true           # 启动时补传无标记的本地文件
     #     retry_interval: 5m       # 周期重扫未上传文件
+    #     delete_after_upload: false  # true 则上传后删本地（对象键加 run 后缀）
+    #     server_side_encryption: AES256  # 可选：AES256 | aws:kms
     #     timeout: 10s
 
     # 进程内 ring buffer（最近 N 条，供诊断端点；代码里用

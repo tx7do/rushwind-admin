@@ -372,7 +372,7 @@ pub fn redact_plan() -> &'static rushwind_redact::RedactPlan { /* OnceLock，fai
 | 数据范围 | 角色级行过滤（五档），令牌承载聚合结果（`ds`/`dss` 声明） | 仓储谓词 + 令牌载荷 | 第 6 章 |
 | 字段级权限 | 角色黑名单字段（`hfs` 声明），服务端响应裁剪 + 前端隐藏 | `services/admin_portal.rs`、`role.rs` | 第 5 章 |
 | 审计日志 | 六类日志全覆盖：登录（含风控打分）/操作/API/数据访问/权限变更/策略评估 | `apps/admin/src/admin/audit/`（中间件层） | 第 7 章 |
-| 进程日志 | 框架 `rushwind-logging` 订阅者骨架 + `kind` 插件注册表；`logger.yaml` 组合 stdout/stderr/file/database/fluent/http，`RUST_LOG` 总闸 | 框架 `rushwind-logging*` + `rushwind-bootstrap` 的 `logging-*` feature；应用 `main.rs` 只 init/start/shutdown | 第 10 章 |
+| 进程日志 | 框架 `rushwind-logging` 订阅者骨架 + `kind` 插件注册表；`logger.yaml` 组合 stdout/stderr/file/database/fluent/http/归档/采集器 sink，`RUST_LOG` 总闸 | 框架 `rushwind-logging*` + `rushwind-bootstrap` 的 `logging-*` feature；应用 `main.rs` 只 init/start/shutdown | 第 10 章 |
 | 异步任务 | Postgres 队列 + cron 生产者（系统任务 + sys_tasks 表驱动任务） | `apps/admin/src/admin/server/apalis.rs` | [docs/README.md](../README.md) 工程档案 |
 | SSE 推送 | 站内信/通知推送；Hub 广播 + 逐收件人投递 | `apps/admin/src/admin/server/sse.rs` | [docs/README.md](../README.md) 工程档案 |
 | 参数管理 | 平台全局参数键值（sys_config），缓存读取 + Redis 发布订阅多实例失效 | `apps/admin/src/admin/services/config.rs` | — |

@@ -12,7 +12,7 @@
 | `auth.yaml` | 鉴权面：JWT 算法与双钥、authz 引擎类型 | `config.rs` | **必需** |
 | `data.yaml` | PostgreSQL 连接、Redis 连接、迁移开关 | `config.rs` | **必需** |
 | `oss.yaml` | MinIO endpoint / 桶凭据 / 上传下载 host | `config.rs` | 可选（缺省=不启用对象存储；**存在但损坏=启动失败**） |
-| `logger.yaml` | 运行日志多路输出（stdout/stderr/file/database/fluent/http；见[第 10 章](./10-logging.md)） | `main.rs::init_logging` 读盘 | 可选（缺省=stdout+text+info；**存在但损坏=启动失败**） |
+| `logger.yaml` | 运行日志多路输出（stdout/stderr/file/database/fluent/http/归档等；见[第 10 章](./10-logging.md)） | `main.rs::init_logging` 读盘 | 可选（缺省=stdout+text+info；**存在但损坏=启动失败**） |
 | `jwt_public_key.pem` | 校验公钥兜底（auth.yaml 未配 public_key 时用） | `main.rs` 读盘 | 可选（三者皆无才失败） |
 
 **配置目录的解析**（`config::config_dir`）：
@@ -137,7 +137,7 @@ main::init_logging（logger.yaml → Registry 订阅者，多路输出）
 对应源文件 `apps/admin/src/main.rs`（百行上下，值得整个读一遍）。要点：
 
 - 中间件不可达时**启动即退出**——Postgres/Redis 连不上、JWT 私钥缺失都在 `connect` 阶段 `Err` 返回，把"配置错了"拦在启动期，不带病运行；
-- **日志输出**：`logger.yaml` 先于配置加载装配；stdout/stderr 要有排水方，file 目录要可写，database 依赖迁移建表（`database.migrate=false` 且表不存在时该路自动禁用），fluent/http 失败只丢弃不阻塞。完整矩阵见[第 10 章](./10-logging.md)；
+- **日志输出**：`logger.yaml` 先于配置加载装配；stdout/stderr 要有排水方，file 目录要可写，database 插件在 `start` 自动建表（`auto_create: false` 且表不存在时该路自动禁用），fluent/http 失败只丢弃不阻塞。完整矩阵见[第 10 章](./10-logging.md)；
 - `enable_swagger` / `enable_redoc` 生产建议关闭（文档端点免鉴权，`/q/openapi.yaml` 会把 admin 契约面吐出去；`business-surface` 的同名开关控制 `/template/openapi.yaml` 的 fork 模块文档面——同样建议关闭）；
 - 反向代理注意：SSE 是独立端口（:7789）的长连接流，网关侧不要缓冲响应体、超时要放宽；前端经 Cookie 跨域携带 refresh 令牌，代理必须保留 `Set-Cookie` 与 `Origin` 相关头。Cookie 的 `Secure` 标记按请求头 `x-forwarded-proto` 自适应——**代理必须透传这个头**，否则 HTTPS 部署下 Cookie 语义降级。
 
@@ -250,7 +250,7 @@ location /events {
 - [ ] **JWT 双钥已更换**（演示钥下线）：`grep -c "BEGIN PRIVATE KEY" your.env` 确认注入的是新钥；启动日志无 JWT 相关错误
 - [ ] **口令信封私钥已换**：启动日志**没有** `RUSHWIND_PASSWORD_RSA_PRIVATE_KEY 未配置` 告警行；前端 `VITE_PASSWORD_RSA_PUB` 与后端私钥同对（登录一次即验证）
 - [ ] `RUSHWIND_CRYPTO_KEY` 已设置，且在用户绑定 MFA 前定下
-- [ ] **日志输出组合已定**（`logger.yaml`）：stdout/stderr 有排水方（容器/journald/采集器），file 的 `dir` 可写且 `max_files` 合理，database 路 `level: warn` 且已规划 `sys_runtime_logs` 保留（定期 DELETE 或分区），fluent/http 的 endpoint/凭据可达；`RUST_LOG` 用 `info,sqlx=warn` 起步。
+- [ ] **日志输出组合已定**（`logger.yaml`）：stdout/stderr 有排水方（容器/journald/采集器），file 的 `dir` 可写且 `max_files`/`max_size_mb` 合理，database 路 `level: warn` 并开启 `retention_days`，fluent/http 的 endpoint/凭据可达；`RUST_LOG` 用 `info,sqlx=warn` 起步。
   验证：起服后看 stdout 有一行访问日志；启用 file 时 `ls logs/` 有文件；启用 database 时 `SELECT count(*) FROM sys_runtime_logs;` 随 warn/error 增长且没有 `target='sqlx::query'` 行；stderr 无 `[rushwind.logging] … sink …` 限频提示。
 - [ ] Redis / MinIO 凭据全部改掉（MinIO 凭据改 `oss.yaml` 重建镜像）；`server.yaml` CORS origins 改为生产前端域名：
 

@@ -4,7 +4,7 @@
 >
 > 两套"日志"不要混：本文讲**运行日志**（给人看/给采集器收）；**审计日志**是六张业务表（登录/操作/API/数据访问/权限变更/策略评估），由审计中间件与 authz 评估器写库，见[教程第 7 章](./tutorial/07-audit-compliance.md)。
 >
-> 代码锚点基于当前 `main`（框架 rev `77d9680`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http,syslog,loki,otlp,journald,redis,memory,archive,nats,governor,null}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
+> 代码锚点基于当前 `main`（框架 rev `316d402`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http,syslog,loki,otlp,journald,redis,memory,archive,nats,governor,null}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
 >
 > **与 Go 参照的关系**：Go 的 `logger.yaml` 是**单选** `logger.type`（std/fluent/logrus/zap/aliyun/tencent/zerolog），仓里只编译了 `std`（stderr、text、Info、同步），没有 file 后端、没有数据库 sink。Rust 按采用者需求做成**多路可组合**超集：Go 的 `std` ↔ `stdout`/`stderr`，zap/zerolog 的文件 ↔ `file`，fluent ↔ `fluent`，aliyun/tencent ↔ `http`（官方 collector 桥接），`database` 是 Rust 扩展。
 
@@ -93,6 +93,7 @@ logger:
 - 每路 `level` 是**进一步收紧**，不能越过 `RUST_LOG`：`RUST_LOG=info` 时某路写 `debug` 也看不到 debug；
 - `exclude_targets`（每路可选）按 target **前缀**排除；`database` 额外**硬性排除 `sqlx`**（防递归，见 §3.2）；
 - `redact_fields`（每路可选）把同名字段值替换为 `[REDACTED]`：record sinks 入队前脱敏，stdout/file 的 text 用自定义 FormatFields、JSON 用 `RedactingJson` 事件格式化器（含 span/spans），只匹配顶层字段名，message 不脱敏；
+- `label`（每路可选）是诊断与 `sink_stats()` 里的输出名，缺省等于 `kind`；同一 kind 多路时建议显式区分；
 - 插件设置**拒绝未知键**：字段名拼错是启动错误，不再静默忽略；
 - 文件目录相对进程 cwd（`./logs` 等），启动时创建；无法创建/滚动参数非法 = 启动失败。
 
@@ -177,15 +178,19 @@ logger:
     path_style: true                    # true 走 /bucket/key（MinIO）；false 走 bucket.host（AWS）
     backfill: true                      # 启动时补传无标记的本地文件
     retry_interval: 5m                  # 周期重扫未上传文件
+    delete_after_upload: false          # true 则上传后删本地（对象键加 run 后缀）
+    server_side_encryption: AES256      # 可选：AES256 | aws:kms
+    sse_kms_key_id: ""                  # 可选：aws:kms key id
     timeout: 10s
 ```
 
 - 成功上传后写 `<dir>/.uploaded/<文件名>` 标记；启动扫描与周期重扫只补传没有标记的文件，`max_files` 清理旧文件时一并删标记；正在追加的活动文件不会被重扫。
 - 上传失败重试一次，仍失败保留本地文件 + stderr 限频告警，等待下一轮重扫；停止时最后一个文件只给 2s 上传预算，超时保留本地、下次启动补传。
-- 本地文件不因上传删除，保留期仍由 `max_files` 管；不自动建桶、不做 multipart（单文件需低于 S3 PutObject 5GB 上限）。
+- `delete_after_upload: true` 时成功上传后删本地文件，对象键追加进程级 `.run_id` 后缀避免重启覆盖旧对象。
+- 本地文件不因上传删除（除非显式开启 delete），保留期仍由 `max_files` 管；不自动建桶；单文件超过 5 GiB 明确报错并保留本地（不做 multipart，用 `max_size_mb` 控制）。
 - 不跟随重定向：endpoint 与 `region` 不匹配时 AWS 的 301 会作为错误暴露，而不是把 PUT 重放。
 
-队列型 sink 的 `enqueued`/`dropped`/`queued` 可从 `rushwind_bootstrap::logging::sink_stats()` 读取，应用可挂到 metrics/health 面。
+队列型 sink 的 `enqueued`/`queued`/`dropped` 与 stdout/file 的 `dropped` 可从 `rushwind_bootstrap::logging::sink_stats()` 读取（`label` 区分多路）。当前 admin 未启用 health/metrics 端点，应用代码也尚未消费该快照；需要时可由运维侧或后续管理面接线（框架侧 API 已就绪）。
 
 ### 3.6 背压与失败语义（所有 sink 一致）
 
