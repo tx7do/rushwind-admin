@@ -4,7 +4,7 @@
 >
 > 两套"日志"不要混：本文讲**运行日志**（给人看/给采集器收）；**审计日志**是六张业务表（登录/操作/API/数据访问/权限变更/策略评估），由审计中间件与 authz 评估器写库，见[教程第 7 章](./tutorial/07-audit-compliance.md)。
 >
-> 代码锚点基于当前 `main`（框架 rev `f158250`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
+> 代码锚点基于当前 `main`（框架 rev `6fd9df1`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
 >
 > **与 Go 参照的关系**：Go 的 `logger.yaml` 是**单选** `logger.type`（std/fluent/logrus/zap/aliyun/tencent/zerolog），仓里只编译了 `std`（stderr、text、Info、同步），没有 file 后端、没有数据库 sink。Rust 按采用者需求做成**多路可组合**超集：Go 的 `std` ↔ `stdout`/`stderr`，zap/zerolog 的文件 ↔ `file`，fluent ↔ `fluent`，aliyun/tencent ↔ `http`（官方 collector 桥接），`database` 是 Rust 扩展。
 
@@ -149,8 +149,8 @@ logger:
 | `memory` | 最近 N 条 ring buffer；`rushwind_bootstrap::logging::recent(n)` 读取 |
 | `archive` | JSONL 归档（gzip/zstd/plain、按天/时滚动、`max_files`、`max_size_mb` 按大小切分；block_in_place，需 multi-thread runtime） |
 | `nats` | NATS core 协议 `PUB`，JSON payload；无 TLS |
-| `sampling` | 包装 `inner` sink，`every: N` 只保留 1/N（第一事件保留） |
-| `rate_limit` | 包装 `inner` sink，`max_per_second` 固定窗口限流 |
+| `sampling` | 包装 `inner` sink：`every: N` 保留 1/N 或 `probability: 0.0..=1.0` 概率采样（二者互斥） |
+| `rate_limit` | 包装 `inner` sink：token bucket，`max_per_second` + `burst`（默认等于速率） |
 
 这些插件同样是“一 sink 一 crate + bootstrap `logging-*` feature”；应用只需要在 `logger.yaml` 写 `kind` 并开对应 feature（`logging-all` 已包含全部）。
 
