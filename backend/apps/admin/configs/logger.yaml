@@ -25,6 +25,7 @@ logger:
     #   level: warn        # 建议 warn：access 行量太大
     #   table: sys_runtime_logs
     #   auto_create: true
+    #   redact_fields: [password, token, authorization]
     #   queue_capacity: 8192
     #   batch_size: 100
     #   flush_interval: 1s
