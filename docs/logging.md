@@ -4,7 +4,7 @@
 >
 > 两套"日志"不要混：本文讲**运行日志**（给人看/给采集器收）；**审计日志**是六张业务表（登录/操作/API/数据访问/权限变更/策略评估），由审计中间件与 authz 评估器写库，见[教程第 7 章](./tutorial/07-audit-compliance.md)。
 >
-> 代码锚点基于当前 `main`（框架 rev `4253396`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
+> 代码锚点基于当前 `main`（框架 rev `77d9680`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http,syslog,loki,otlp,journald,redis,memory,archive,nats,governor,null}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
 >
 > **与 Go 参照的关系**：Go 的 `logger.yaml` 是**单选** `logger.type`（std/fluent/logrus/zap/aliyun/tencent/zerolog），仓里只编译了 `std`（stderr、text、Info、同步），没有 file 后端、没有数据库 sink。Rust 按采用者需求做成**多路可组合**超集：Go 的 `std` ↔ `stdout`/`stderr`，zap/zerolog 的文件 ↔ `file`，fluent ↔ `fluent`，aliyun/tencent ↔ `http`（官方 collector 桥接），`database` 是 Rust 扩展。
 
@@ -20,8 +20,8 @@
    main.rs → rushwind_bootstrap::logging::init_from_file：一个 Registry 订阅者
    ├─ EnvFilter（RUST_LOG，总闸）
    ├─ stdout / stderr   fmt layer（text|json，非阻塞）
-   ├─ file              fmt layer（text|json，非阻塞 + 按天/时/分滚动）
-   ├─ database          RecordLayer → 有界队列 → 批量 INSERT
+   ├─ file              fmt layer（text|json，非阻塞 + 时间滚动 + 大小切分）
+   ├─ database          RecordLayer → 有界队列 → 批量 INSERT（可选保留期清理）
    ├─ fluent            RecordLayer → 有界队列 → TCP MessagePack
    └─ http              RecordLayer → 有界队列 → 批量 JSON POST
 ```
@@ -58,6 +58,7 @@ logger:
       filename_suffix: .log
       rotation: daily       # minutely | hourly | daily | never
       max_files: 14         # 0 非法；省略保留全部
+      max_size_mb: 100      # 可选：同一时间键内按大小切分 .001/.002…
     - kind: database
       level: warn
       redact_fields: [password, token, authorization]
@@ -66,6 +67,8 @@ logger:
       queue_capacity: 8192
       batch_size: 100
       flush_interval: 1s
+      retention_days: 30    # 可选：按 created_at 周期分批清理
+      retention_interval: 1h
     - kind: fluent
       level: info
       endpoint: "tcp://127.0.0.1:24224"
@@ -89,7 +92,8 @@ logger:
 - 同一 `kind` 可声明多路（各自建独立 sink）；`stdout`/`stderr` 重复通常无意义，`database` 重复会写同一张表，建议各最多一份；file/fluent/http 可多份（双文件/双 webhook）；
 - 每路 `level` 是**进一步收紧**，不能越过 `RUST_LOG`：`RUST_LOG=info` 时某路写 `debug` 也看不到 debug；
 - `exclude_targets`（每路可选）按 target **前缀**排除；`database` 额外**硬性排除 `sqlx`**（防递归，见 §3.2）；
-- `redact_fields`（每路可选）把同名字段值替换为 `[REDACTED]`：record sinks 入队前脱敏，text 格式 stdout/file 用自定义 FormatFields 脱敏，**JSON 格式 stdout/file 明确拒绝该选项**；只匹配顶层字段名，message 不脱敏；
+- `redact_fields`（每路可选）把同名字段值替换为 `[REDACTED]`：record sinks 入队前脱敏，stdout/file 的 text 用自定义 FormatFields、JSON 用 `RedactingJson` 事件格式化器（含 span/spans），只匹配顶层字段名，message 不脱敏；
+- 插件设置**拒绝未知键**：字段名拼错是启动错误，不再静默忽略；
 - 文件目录相对进程 cwd（`./logs` 等），启动时创建；无法创建/滚动参数非法 = 启动失败。
 
 ## 3. 输出面
@@ -98,7 +102,7 @@ logger:
 
 - 三者都是 `tracing_subscriber::fmt` layer，`format: text`（默认）或 `json`；text 可用 `ansi: true` 加颜色（默认关，日志文件可 grep）。
 - 三者都经 `tracing-appender` 的**非阻塞**写线程：fmt 默认同步写 stdout，部署把 stdout 接了不排水的管道时，同步写会永久 park worker 线程；非阻塞写线程拥有管道，emitter 永不阻塞。
-- 文件路用 `RollingFileAppender`：`rotation` + `filename_prefix/suffix` + `max_files`；文件名为 `<prefix>.<日期时间>.<suffix>`（`never` 时无日期段）。
+- 文件路用自研 `RollingWriter`（仍包在 `tracing-appender` 非阻塞写线程里）：`rotation` + `filename_prefix/suffix` + `max_files`；文件名为 `<prefix>.<日期时间>.<suffix>`（`never` 时无日期段）。`max_size_mb` 开启后同一时间键内按大小切分为 `.001`/`.002`…，重启会接着最后一个分片追加。
 - 缓冲默认 12.8 万行，**满则丢弃且静默**（`tracing-appender` 的计数器未暴露）；`WorkerGuard` 随 `Logging` 生命周期，正常退出时尽力冲刷（每路发送关闭 100ms + 等待 ≤1s）。
 - 行形状与旧版一致：时间戳（UTC）→ 级别 → span 字段（`request{…}`）→ target → 消息/字段。JSON 模式每条事件一个 JSON 对象。
 
@@ -109,6 +113,7 @@ logger:
 - **递归安全**：DB writer 的连接关闭语句日志；DB 这一路的过滤又硬性排除 `sqlx` target。因此日志 INSERT 不会产生新的日志事件。
 - **失败策略**：连接失败、`auto_create: false` 且表不存在 → 只禁用 database 这一路，stderr 打一行 `[rushwind.logging] sink disabled: …`，其他输出继续；批量 INSERT 失败 → 重试一次后丢弃该批，stderr 限频（60s）提示。
 - 队列容量 `queue_capacity`；满则 `try_send` 失败丢弃（首次丢弃 stderr 一行）。
+- **保留期**：`retention_days` 可选。开启后 `start` 立即清理一次，之后每 `retention_interval`（默认 1h）按 `created_at` 每批 1 万行 `DELETE` 更早的行；清理失败只告警（限频），不影响写入。`auto_create: false` 时若表上没有 `created_at` 索引，清理会慢，建议自行补索引。
 - 建议 `level: warn`：access 行（`rushwind.http`）是每请求一行，入 info 会把库撑得很快；要查访问日志用文件/采集器。
 - 典型查询：
 
@@ -170,12 +175,17 @@ logger:
     secret_key: minioadmin              # 缺省读 AWS_SECRET_ACCESS_KEY
     session_token: ""                   # 可选，缺省读 AWS_SESSION_TOKEN
     path_style: true                    # true 走 /bucket/key（MinIO）；false 走 bucket.host（AWS）
+    backfill: true                      # 启动时补传无标记的本地文件
+    retry_interval: 5m                  # 周期重扫未上传文件
     timeout: 10s
 ```
 
-- 上传失败重试一次，仍失败保留本地文件 + stderr 限频告警；停止时最后一个文件只给 2s 上传预算，超时同样保留本地。
+- 成功上传后写 `<dir>/.uploaded/<文件名>` 标记；启动扫描与周期重扫只补传没有标记的文件，`max_files` 清理旧文件时一并删标记；正在追加的活动文件不会被重扫。
+- 上传失败重试一次，仍失败保留本地文件 + stderr 限频告警，等待下一轮重扫；停止时最后一个文件只给 2s 上传预算，超时保留本地、下次启动补传。
 - 本地文件不因上传删除，保留期仍由 `max_files` 管；不自动建桶、不做 multipart（单文件需低于 S3 PutObject 5GB 上限）。
 - 不跟随重定向：endpoint 与 `region` 不匹配时 AWS 的 301 会作为错误暴露，而不是把 PUT 重放。
+
+队列型 sink 的 `enqueued`/`dropped`/`queued` 可从 `rushwind_bootstrap::logging::sink_stats()` 读取，应用可挂到 metrics/health 面。
 
 ### 3.6 背压与失败语义（所有 sink 一致）
 
@@ -318,7 +328,7 @@ HTTP panic 的 `context` 带 `method`/`path`/`request_id`（recovery 层按请�
 
 - **stdout/stderr**：由容器 runtime（Docker `json-file`/`fluent-bit`/`awslogs`）、systemd journald、K8s 容器日志接走；stdout 必须持续排空（否则触发非阻塞缓冲的静默丢弃）。
 - **file**：`dir`/`rotation`/`max_files` 自带轮转；采集器读目录即可。应用不额外做保留策略。
-- **database**：表在业务库里，按 DB 备份/保留策略管理；建议给 `sys_runtime_logs` 单独设保留（定期 DELETE 或分区），并控制这一路 `level: warn`。
+- **database**：表在业务库里，按 DB 备份/保留策略管理；建议开启 `retention_days`（插件周期分批清理），并控制这一路 `level: warn`。
 - **fluent/http**：由 Fluentd/collector/云厂商入口接收；本应用只负责发送，重试一次后丢弃。
 
 ### 7.2 告警锚点

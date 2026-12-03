@@ -10,6 +10,7 @@ logger:
       ansi: false
 
     # 文件（按天滚动，保留 14 个；目录相对进程 cwd）
+    # max_size_mb 可选：同一时间键内按大小切分 .001/.002…；max_files 按时间+序号清理
     # - kind: file
     #   level: info
     #   format: json
@@ -18,9 +19,11 @@ logger:
     #   filename_suffix: .log
     #   rotation: daily    # minutely | hourly | daily | never
     #   max_files: 14
+    #   max_size_mb: 100
 
     # 数据库（database 插件在 start 时自动建 sys_runtime_logs 表 + 索引；
     # auto_create: false 时要求表已存在，否则只禁用这一路，其他路继续）
+    # retention_days 可选：start 后每 retention_interval 分批 DELETE 更早的行
     # - kind: database
     #   level: warn        # 建议 warn：access 行量太大
     #   table: sys_runtime_logs
@@ -29,6 +32,8 @@ logger:
     #   queue_capacity: 8192
     #   batch_size: 100
     #   flush_interval: 1s
+    #   retention_days: 30
+    #   retention_interval: 1h
 
     # Fluentd forward（TCP + MessagePack；断线重连，失败丢弃不阻塞）
     # - kind: fluent
@@ -95,6 +100,8 @@ logger:
     #     access_key: minioadmin   # 省略则读 AWS_ACCESS_KEY_ID
     #     secret_key: minioadmin   # 省略则读 AWS_SECRET_ACCESS_KEY
     #     path_style: true         # MinIO 默认；AWS 可设 false 走 virtual-host
+    #     backfill: true           # 启动时补传无标记的本地文件
+    #     retry_interval: 5m       # 周期重扫未上传文件
     #     timeout: 10s
 
     # 进程内 ring buffer（最近 N 条，供诊断端点；代码里用

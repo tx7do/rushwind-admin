@@ -62,14 +62,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 |---|---|
 | `rushwind-logging` | 契约 + 运行时：一个 `Registry` 订阅者骨架、`EnvFilter`（`RUST_LOG` 总闸）、`kind` 插件注册表、事件+span 字段捕获、`Logging::{start,shutdown}` |
 | `rushwind-logging-stdout` | 插件 `stdout`/`stderr`：text/json、`tracing-appender` 非阻塞 |
-| `rushwind-logging-file` | 插件 `file`：滚动文件（minutely/hourly/daily/never + max_files） |
-| `rushwind-logging-database` | 插件 `database`：有界队列 → 批量 INSERT；start 时自动建表 |
+| `rushwind-logging-file` | 插件 `file`：滚动文件（minutely/hourly/daily/never + max_files + 可选 max_size_mb 分片） |
+| `rushwind-logging-database` | 插件 `database`：有界队列 → 批量 INSERT；start 时自动建表，可选 retention_days 保留期清理 |
 | `rushwind-logging-fluent` | 插件 `fluent`：TCP MessagePack forward |
 | `rushwind-logging-http` | 插件 `http`：批量 JSON 数组 POST |
 | `rushwind-logging-syslog` / `-loki` / `-otlp` / `-journald` / `-redis` / `-memory` / `-archive` / `-nats` / `-governor` / `-null` | 特殊 sink：RFC5424、Loki push、OTLP/HTTP logs、journald（Unix）、Redis Streams、ring buffer、压缩归档、NATS、采样/限流装饰器、丢弃 |
 | `rushwind-bootstrap` | `logging-*` feature 选择内置插件并构建默认 registry；`init_from_file` / `init_with` 门面 |
 
-**插件化**：每种 sink 是独立 crate，实现 `rushwind_logging::LogPlugin`（`kind` + `build` → layer + 可选 `PluginHandle`）；`rushwind-bootstrap` 的 `logging-all` feature 把五种内置插件装进默认 registry。第三方 sink 用自己的 crate 实现 `LogPlugin`，再用 `init_with(config, registry)` 组合，应用不需要改核心。详见框架仓 `docs/logging.md`。
+**插件化**：每种 sink 是独立 crate，实现 `rushwind_logging::LogPlugin`（`kind` + `build` → layer + 可选 `PluginHandle`）；`rushwind-bootstrap` 的 `logging-all` feature 把全部内置插件装进默认 registry。第三方 sink 用自己的 crate 实现 `LogPlugin`，再用 `init_with(config, registry)` 组合，应用不需要改核心。详见框架仓 `docs/logging.md`。
 
 **为什么必须最先装**：没有订阅者时所有 `tracing` 调用是 no-op，依赖故障只剩 10 秒超时、没有一行日志。但 panic 汇报更晚——`panic_reporting` 钩子在 `Bootstrap::build()` 末尾才插上，**装配期**（配置加载、DB/Redis 连接、迁移、种子）的 panic 只有 stderr 的 std 默认输出，没有 `rushwind.panic` 行。
 
@@ -100,6 +100,7 @@ logger:
     #   filename_suffix: .log
     #   rotation: daily       # minutely | hourly | daily | never
     #   max_files: 14
+    #   max_size_mb: 100      # 可选：同一时间键内按大小切分
     # - kind: database
     #   level: warn
     #   table: sys_runtime_logs
@@ -107,6 +108,8 @@ logger:
     #   queue_capacity: 8192
     #   batch_size: 100
     #   flush_interval: 1s
+    #   retention_days: 30    # 可选：周期清理更早的行
+    #   retention_interval: 1h
     # - kind: fluent
     #   level: info
     #   endpoint: "tcp://127.0.0.1:24224"
@@ -140,7 +143,7 @@ curl -s -H 'x-request-id: file-demo' http://127.0.0.1:7788/admin/v1/captcha > /d
 ls logs/ && tail -n 3 logs/admin.*.log
 ```
 
-你会看到同一条访问行同时落在 stdout 与文件；文件是 JSON 时每行一个对象（含 `request` span 字段）。`max_files` 只影响轮转后的旧文件保留数。
+你会看到同一条访问行同时落在 stdout 与文件；文件是 JSON 时每行一个对象（含 `request` span 字段）。`max_files` 只影响轮转后的旧文件保留数；`max_size_mb` 开启后同一时间键内会出现 `admin.<日期>.001.log` 这类分片。
 
 ### 3.2 实验：database 一路
 
@@ -163,6 +166,8 @@ FROM sys_runtime_logs ORDER BY id DESC LIMIT 10;
 ```
 
 `request_id` 从访问 span 的 `http.request_id`（或事件字段 `request_id`）提取；`fields` 是事件字段 + 父 span 字段的 JSON。确认表里**没有 `target='sqlx::query'` 的行**——那是递归保护在生效。
+
+需要自动清理时加 `retention_days: 30`（可选 `retention_interval: 1h`）：插件在 `start` 后立即清理一次，之后按 `created_at` 每批 1 万行删除更早的行；写路径不受影响。
 
 如果 `auto_create: false` 且表不存在，启动后 stderr 会有一行 `[rushwind.logging] sink disabled: table ... is missing…`，stdout/file 照常工作。
 
