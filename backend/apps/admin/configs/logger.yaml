@@ -87,6 +87,15 @@ logger:
     #   compression: gzip     # gzip | zstd | none
     #   max_files: 30
     #   max_size_mb: 100      # 可选：单文件按大小切分
+    #   upload:               # 可选：每个完成文件上传 S3/MinIO（SigV4 PutObject）
+    #     endpoint: "http://127.0.0.1:9000"
+    #     bucket: rushwind-logs
+    #     region: us-east-1
+    #     prefix: admin
+    #     access_key: minioadmin   # 省略则读 AWS_ACCESS_KEY_ID
+    #     secret_key: minioadmin   # 省略则读 AWS_SECRET_ACCESS_KEY
+    #     path_style: true         # MinIO 默认；AWS 可设 false 走 virtual-host
+    #     timeout: 10s
 
     # 进程内 ring buffer（最近 N 条，供诊断端点；代码里用
     # rushwind_bootstrap::logging::recent(n) 读取）

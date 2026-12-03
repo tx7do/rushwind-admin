@@ -62,8 +62,8 @@ futures-util = "0.3"
 # 订阅者是应用的事——没有它整个部署是盲的。
 tracing = "0.1"
 # 任务队列：apalis Postgres 后端 + worker runtime 门面。
-rushwind-transport-cron = { git = "https://github.com/tx7do/rushwind", rev = "3aab993" }
-rushwind-apalis-postgres = { git = "https://github.com/tx7do/rushwind", rev = "3aab993" }
+rushwind-transport-cron = { git = "https://github.com/tx7do/rushwind", rev = "b6d2cfa" }
+rushwind-apalis-postgres = { git = "https://github.com/tx7do/rushwind", rev = "b6d2cfa" }
 apalis-core = { version = "0.7", features = ["json", "sleep"] }
 bcrypt = "0.15"
 aes = "0.8"

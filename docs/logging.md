@@ -147,12 +147,35 @@ logger:
 | `redis` | Redis Streams `XADD`，可选 `MAXLEN ~`，批量 pipeline；连接失败只禁用这一路 |
 | `discard` | 丢弃所有事件（测试/压测/临时关一路） |
 | `memory` | 最近 N 条 ring buffer；`rushwind_bootstrap::logging::recent(n)` 读取 |
-| `archive` | JSONL 归档（gzip/zstd/plain、按天/时滚动、`max_files`、`max_size_mb` 按大小切分；block_in_place，需 multi-thread runtime） |
+| `archive` | JSONL 归档（gzip/zstd/plain、按天/时滚动、`max_files`、`max_size_mb` 按大小切分）；可选 `upload` 把每个完成文件上传 S3/MinIO（SigV4 PutObject）；block_in_place，需 multi-thread runtime |
 | `nats` | NATS core 协议 `PUB`，JSON payload；无 TLS |
 | `sampling` | 包装 `inner` sink：`every: N` 或 `probability: 0.0..=1.0`（互斥）；`rules` 按 target 前缀覆盖策略（最长前缀优先），未命中用顶层策略；`targets` 前缀列表只治理匹配 target，其余透传 |
 | `rate_limit` | 包装 `inner` sink：token bucket，`max_per_second` + `burst`；`rules` 按 target 前缀给专属桶（最长前缀优先）；`targets` 前缀列表只治理匹配 target |
 
 这些插件同样是“一 sink 一 crate + bootstrap `logging-*` feature”；应用只需要在 `logger.yaml` 写 `kind` 并开对应 feature（`logging-all` 已包含全部）。
+
+`archive` 的 `upload` 段（可选）在每个文件轮转完成时发一个 SigV4 签名的 `PutObject`：
+
+```yaml
+- kind: archive
+  dir: ./logs/archive
+  rotation: daily
+  max_size_mb: 100
+  upload:
+    endpoint: "http://127.0.0.1:9000"   # MinIO；AWS 用区域端点
+    bucket: rushwind-logs
+    region: us-east-1                   # 缺省读 AWS_REGION / AWS_DEFAULT_REGION
+    prefix: admin                       # 对象键 = {prefix}/{归档文件名}
+    access_key: minioadmin              # 缺省读 AWS_ACCESS_KEY_ID
+    secret_key: minioadmin              # 缺省读 AWS_SECRET_ACCESS_KEY
+    session_token: ""                   # 可选，缺省读 AWS_SESSION_TOKEN
+    path_style: true                    # true 走 /bucket/key（MinIO）；false 走 bucket.host（AWS）
+    timeout: 10s
+```
+
+- 上传失败重试一次，仍失败保留本地文件 + stderr 限频告警；停止时最后一个文件只给 2s 上传预算，超时同样保留本地。
+- 本地文件不因上传删除，保留期仍由 `max_files` 管；不自动建桶、不做 multipart（单文件需低于 S3 PutObject 5GB 上限）。
+- 不跟随重定向：endpoint 与 `region` 不匹配时 AWS 的 301 会作为错误暴露，而不是把 PUT 重放。
 
 ### 3.6 背压与失败语义（所有 sink 一致）
 
