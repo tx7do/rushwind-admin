@@ -149,8 +149,8 @@ logger:
 | `memory` | 最近 N 条 ring buffer；`rushwind_bootstrap::logging::recent(n)` 读取 |
 | `archive` | JSONL 归档（gzip/zstd/plain、按天/时滚动、`max_files`、`max_size_mb` 按大小切分；block_in_place，需 multi-thread runtime） |
 | `nats` | NATS core 协议 `PUB`，JSON payload；无 TLS |
-| `sampling` | 包装 `inner` sink：`every: N` 或 `probability: 0.0..=1.0`（互斥）；`targets` 前缀列表只治理匹配 target，其余透传 |
-| `rate_limit` | 包装 `inner` sink：token bucket，`max_per_second` + `burst`；`targets` 前缀列表只治理匹配 target |
+| `sampling` | 包装 `inner` sink：`every: N` 或 `probability: 0.0..=1.0`（互斥）；`rules` 按 target 前缀覆盖策略（最长前缀优先），未命中用顶层策略；`targets` 前缀列表只治理匹配 target，其余透传 |
+| `rate_limit` | 包装 `inner` sink：token bucket，`max_per_second` + `burst`；`rules` 按 target 前缀给专属桶（最长前缀优先）；`targets` 前缀列表只治理匹配 target |
 
 这些插件同样是“一 sink 一 crate + bootstrap `logging-*` feature”；应用只需要在 `logger.yaml` 写 `kind` 并开对应 feature（`logging-all` 已包含全部）。
 
