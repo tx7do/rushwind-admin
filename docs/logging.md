@@ -4,7 +4,7 @@
 >
 > 两套"日志"不要混：本文讲**运行日志**（给人看/给采集器收）；**审计日志**是六张业务表（登录/操作/API/数据访问/权限变更/策略评估），由审计中间件与 authz 评估器写库，见[教程第 7 章](./tutorial/07-audit-compliance.md)。
 >
-> 代码锚点基于当前 `main`（框架 rev `6a32cdb`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http,syslog,loki,otlp,journald,redis,memory,archive,nats,governor,null}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
+> 代码锚点基于当前 `main`（框架 rev `47378c7`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http,syslog,loki,otlp,journald,redis,memory,archive,nats,governor,null}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
 >
 > **与 Go 参照的关系**：Go 的 `logger.yaml` 是**单选** `logger.type`（std/fluent/logrus/zap/aliyun/tencent/zerolog），仓里只编译了 `std`（stderr、text、Info、同步），没有 file 后端、没有数据库 sink。Rust 按采用者需求做成**多路可组合**超集：Go 的 `std` ↔ `stdout`/`stderr`，zap/zerolog 的文件 ↔ `file`，fluent ↔ `fluent`，aliyun/tencent ↔ `http`（官方 collector 桥接），`database` 是 Rust 扩展。
 
@@ -158,6 +158,7 @@ logger:
 | `kafka` | 经框架 `rushwind-broker-kafka` 引擎：`endpoint` 是逗号分隔 bootstrap 列表，每条记录一个 JSON 消息；`request_id` 作 Kafka 分区键（同请求同分区有序）；失败重试一次（重试前重连）仍失败丢弃 + 限频 stderr |
 | `amqp` | 经框架 `rushwind-broker-rabbitmq` 引擎：JSON 记录发 `amq.topic`，`topic` 是 routing key；断线由引擎后台重拨，重试一次后丢弃 + 限频 stderr |
 | `pulsar` | 经框架 `rushwind-broker-pulsar` 引擎：`request_id` 作分区键；失败重试一次（重试前重连）仍失败丢弃 + 限频 stderr |
+| `eventlog` | Windows Event Log（Application 日志，仅 Windows）：classic `ReportEvent`，每条记录一行 `target: message {fields}`（超 31.8K 截断）；`register: true` 时 start 尝试注册源（需管理员，失败仅告警）；未注册源的事件在日志里但查看器无法渲染消息文本（系统限制）；非 Windows 构建明确报错 |
 | `sampling` | 包装 `inner` sink：`every: N` 或 `probability: 0.0..=1.0`（互斥）；`rules` 按 target 前缀覆盖策略（最长前缀优先），未命中用顶层策略；`targets` 前缀列表只治理匹配 target，其余透传 |
 | `rate_limit` | 包装 `inner` sink：token bucket，`max_per_second` + `burst`；`rules` 按 target 前缀给专属桶（最长前缀优先）；`targets` 前缀列表只治理匹配 target |
 

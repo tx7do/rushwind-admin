@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `rushwind-logging-database` | 插件 `database`：有界队列 → 批量 INSERT；start 时自动建表，可选 retention_days 保留期清理 |
 | `rushwind-logging-fluent` | 插件 `fluent`：TCP MessagePack forward |
 | `rushwind-logging-http` | 插件 `http`：批量 JSON 数组 POST |
-| `rushwind-logging-syslog` / `-loki` / `-otlp` / `-journald` / `-redis` / `-memory` / `-archive` / `-nats` / `-kafka` / `-amqp` / `-pulsar` / `-governor` / `-null` | 特殊 sink：RFC5424、Loki push、OTLP/HTTP logs、journald（Unix）、Redis Streams、ring buffer、压缩归档、NATS、Kafka/AMQP/Pulsar（复用框架 broker 引擎）、采样/限流装饰器、丢弃 |
+| `rushwind-logging-syslog` / `-loki` / `-otlp` / `-journald` / `-redis` / `-memory` / `-archive` / `-nats` / `-kafka` / `-amqp` / `-pulsar` / `-eventlog` / `-governor` / `-null` | 特殊 sink：RFC5424、Loki push、OTLP/HTTP logs、journald（Unix）、Redis Streams、ring buffer、压缩归档、NATS、Kafka/AMQP/Pulsar（复用框架 broker 引擎）、Windows Event Log（Windows）、采样/限流装饰器、丢弃 |
 | `rushwind-bootstrap` | `logging-*` feature 选择内置插件并构建默认 registry；`init_from_file` / `init_with` 门面 |
 
 **插件化**：每种 sink 是独立 crate，实现 `rushwind_logging::LogPlugin`（`kind` + `build` → layer + 可选 `PluginHandle`）；`rushwind-bootstrap` 的 `logging-all` feature 把全部内置插件装进默认 registry。第三方 sink 用自己的 crate 实现 `LogPlugin`，再用 `init_with(config, registry)` 组合，应用不需要改核心。详见框架仓 `docs/logging.md`。
