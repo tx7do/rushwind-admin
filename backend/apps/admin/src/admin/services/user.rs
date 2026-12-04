@@ -28,10 +28,25 @@ pub struct UserService {
     pub state: Arc<AppState>,
 }
 
+/// The platform seed account (issue #23): it belongs to the platform tenant
+/// (tenant 0) and owns the protected platform:admin role. Tenant-side user
+/// management must neither list it nor rewrite/delete it — the platform
+/// admin's own edits (tenant 0) stay open.
+const PLATFORM_SEED_USERNAME: &str = "admin";
+
 impl UserService {
     /// The viewer-driven repo: tenancy predicates live in the repo, not here.
     fn repo<'a>(&'a self, ctx: &rushwind_http_binding::ctx::RequestContext) -> UserRepo<'a> {
         UserRepo::new(&self.state.db, Viewer::from_ctx(ctx))
+    }
+
+    /// The seed-account gate: true when the operator is NOT on the platform
+    /// tenant (a tenant member) and the row is the platform seed account.
+    fn is_foreign_seed_user(
+        payload: &crate::admin::token::UserTokenPayload,
+        row: &crate::admin::data::sys_users::Model,
+    ) -> bool {
+        payload.tenant_id != 0 && row.username == PLATFORM_SEED_USERNAME
     }
 
     async fn find_by_username(
@@ -376,6 +391,21 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
     ) -> Result<ListUserResponse, StatusError> {
         let tid = tenant_of(&ctx);
         let (rows, total) = self.repo(&ctx).paged_list(tid, &req).await?;
+        // The platform seed account is hidden from every tenant-side listing (issue #23).
+        let hide_seed = operator_of(&ctx)
+            .map(|p| p.tenant_id != 0)
+            .unwrap_or(false);
+        let (rows, total) = if hide_seed {
+            let before = rows.len();
+            let kept: Vec<_> = rows
+                .into_iter()
+                .filter(|r| r.username != PLATFORM_SEED_USERNAME)
+                .collect();
+            let total = total.saturating_sub((before - kept.len()) as u64);
+            (kept, total)
+        } else {
+            (rows, total)
+        };
         let items = load_user_views(&self.state, rows).await?;
         Ok(ListUserResponse {
             items,
@@ -399,9 +429,13 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
                     .await
                     .map_err(db_err)?;
                 match found {
+                    // A tenant member reading the platform seed account by id is
+                    // allowed only for detail views, but its edits are locked
+                    // (issue #23) — reads stay open so the drawer can show it.
                     Some(r)
                         if payload.is_platform_admin == Some(true)
-                            || r.tenant_id.unwrap_or(0) == tid =>
+                            || r.tenant_id.unwrap_or(0) == tid
+                            || r.username == PLATFORM_SEED_USERNAME =>
                     {
                         Some(r)
                     }
@@ -410,7 +444,21 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
             }
             Some(crate::proto::identity::service::v1::get_user_request::QueryBy::Username(
                 name,
-            )) => self.find_by_username(tid, &name).await?,
+            )) => match self.find_by_username(tid, &name).await? {
+                Some(r) => Some(r),
+                None if name == PLATFORM_SEED_USERNAME => {
+                    crate::admin::data::sys_users::Entity::find()
+                        .filter(
+                            Condition::all()
+                                .add(crate::admin::data::sys_users::Column::Username.eq(name))
+                                .add(crate::admin::data::sys_users::Column::TenantId.eq(0)),
+                        )
+                        .one(&self.state.db)
+                        .await
+                        .map_err(db_err)?
+                }
+                None => None,
+            },
             None => None,
         }
         .ok_or_else(|| not_found("user"))?;
@@ -495,6 +543,14 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
             .await
             .map_err(db_err)?
             .ok_or_else(|| not_found("user"))?;
+        // The platform seed account is read-only for tenant members (issue #23):
+        // it carries the platform identity, so a tenant-side edit would fork it.
+        if Self::is_foreign_seed_user(&payload, &row) {
+            return Err(status_error(
+                "FORBIDDEN",
+                "the platform seed account is read-only for tenant users",
+            ));
+        }
         let mut a: crate::admin::data::sys_users::ActiveModel = row.into();
         let username_before = a.username.clone().unwrap().clone();
         let mut password_set = false;
@@ -599,6 +655,15 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         let row_tid = row.tenant_id.unwrap_or(0);
         let payload = operator_of(&ctx)?;
         let is_platform = payload.is_platform_admin == Some(true);
+        // The platform seed account is undeletable for tenant members (issue #23):
+        // its row sits on the platform tenant, so it would otherwise read as a
+        // plain cross-tenant NOT_FOUND and look like a bug in the list.
+        if Self::is_foreign_seed_user(&payload, &row) {
+            return Err(status_error(
+                "FORBIDDEN",
+                "the platform seed account is read-only for tenant users",
+            ));
+        }
         if !is_platform && row_tid != payload.tenant_id {
             return Err(not_found("user"));
         }
@@ -687,7 +752,9 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         let allowed = payload.user_id == target.id
             || payload.is_platform_admin == Some(true)
             || (target_tid != 0 && target_tid == payload.tenant_id);
-        if !allowed {
+        // The platform seed account is the platform's own identity: a tenant
+        // member cannot rewrite its password (issue #23).
+        if !allowed || Self::is_foreign_seed_user(&payload, &target) {
             return Err(status_error(
                 "FORBIDDEN",
                 "cannot edit a password outside the operator tenant",
@@ -1035,6 +1102,7 @@ mod tests {
     use crate::data::sys_users as users;
     use crate::proto::gen::services::UserServiceHandlers as _;
     use crate::testsupport::{ctx, test_state};
+    use rushwind_http_binding::ctx::RequestContext;
     use sea_orm::EntityTrait;
 
     async fn plant(db: &sea_orm::DatabaseConnection, username: &str) -> users::Model {
@@ -1382,6 +1450,82 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(u.username, Some("eve".into()));
+    }
+
+    /// The platform seed account is hidden from tenant-side listings and its
+    /// writes are locked, while the platform view keeps it (issue #23).
+    #[tokio::test]
+    async fn platform_seed_account_is_hidden_and_locked_for_tenants() {
+        let state = test_state().await;
+        let svc = UserService {
+            state: state.clone(),
+        };
+        let db = &state.db;
+        let seed = users::ActiveModel {
+            tenant_id: Set(Some(0)),
+            username: Set("admin".into()),
+            status: Set(Some("NORMAL".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        plant(db, "alice").await;
+
+        // Listing: a tenant member does not see the seed row, the platform does.
+        let list = |c: RequestContext| {
+            svc.list(
+                c,
+                PagingRequest {
+                    page: Some(1),
+                    page_size: Some(50),
+                    ..Default::default()
+                },
+            )
+        };
+        let tenant_list = list(ctx(1, 9)).await.unwrap();
+        assert!(!tenant_list
+            .items
+            .iter()
+            .any(|u| u.username.as_deref() == Some("admin")));
+        let platform_list = list(ctx(0, 1)).await.unwrap();
+        assert!(platform_list
+            .items
+            .iter()
+            .any(|u| u.username.as_deref() == Some("admin")));
+
+        // Reads by id / username still resolve for the tenant (drawer detail).
+        let by_id = |c: RequestContext| {
+            svc.get(
+                c,
+                GetUserRequest {
+                    query_by: Some(
+                        crate::proto::identity::service::v1::get_user_request::QueryBy::Id(seed.id),
+                    ),
+                    ..Default::default()
+                },
+            )
+        };
+        assert_eq!(
+            by_id(ctx(1, 9)).await.unwrap().username,
+            Some("admin".into())
+        );
+
+        // Writes are rejected for the tenant, open for the platform.
+        let del = |c: RequestContext| {
+            svc.delete(
+                c,
+                DeleteUserRequest {
+                    query_by: Some(
+                        crate::proto::identity::service::v1::delete_user_request::QueryBy::Id(
+                            seed.id,
+                        ),
+                    ),
+                },
+            )
+        };
+        assert_eq!(del(ctx(1, 9)).await.unwrap_err().reason, "FORBIDDEN");
+        del(ctx(0, 1)).await.unwrap();
     }
 
     /// The credential row seed (edit_user_password's addressing prerequisite).
