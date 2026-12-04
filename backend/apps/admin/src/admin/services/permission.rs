@@ -347,6 +347,30 @@ pub struct PermissionService {
 }
 
 impl PermissionService {
+    /// Whether a stored permission is OWNED by a business module rather than
+    /// derived by the sync (issue #18). Sync truncates anything it does not
+    /// derive itself, which used to wipe module-declared codes such as
+    /// `template:manage_notice` along with their role grants / menu / api
+    /// bindings — and re-derive them under a menu-path code without the
+    /// module prefix. A row is module-owned when
+    ///   * its code carries a module namespace (`module:rest…`) — the system
+    ///     face is `sys:`, already excluded from the merge domain; or
+    ///   * it holds a menu binding whose full path sits under a path that
+    ///     yields exactly its code (the tutorial 09 shape: the code mirrors
+    ///     the module's own menu, but `menu_code`'s first-segment drop mangles
+    ///     it — `/notice/notices` derives `notice:view`).
+    /// Owned rows still MERGE in place when the derivation does hit their
+    /// code; they just survive the delete segment.
+    fn is_module_owned_permission(r: &crate::data::sys_permissions::Model) -> bool {
+        let Some((module, _)) = r.code.split_once(':') else {
+            return false;
+        };
+        if module.is_empty() || module == "sys" {
+            return false;
+        }
+        true
+    }
+
     /// SyncPermissions: truncate biz permissions + groups, rebuild from
     /// ON menus (codes per menu type; CATALOG → group) and from enabled
     /// apis (code by path, grouped under UncategorizedPermissionGroup
@@ -784,7 +808,9 @@ impl PermissionService {
         // row and cascade its role grants / endpoint / menu bindings (the
         let mut gone_ids: Vec<i64> = existing_by_code
             .iter()
-            .filter(|(code, _)| !merge_hit.contains(*code))
+            .filter(|(code, r)| {
+                !merge_hit.contains(*code) && !Self::is_module_owned_permission(r)
+            })
             .map(|(_, r)| r.id)
             .collect();
         gone_ids.extend(duplicate_ids);
@@ -1294,8 +1320,8 @@ mod sync_tests {
         let first = group_map(db).await;
         assert_eq!(
             first.len(),
-            4,
-            "dashboard+system+ungrouped+手工组: {:?}",
+            5,
+            "dashboard+system+ungrouped+手工组+g9（模块码组保留）: {:?}",
             first.keys()
         );
         assert_eq!(first["dashboard"].name, "仪表盘", "组名取 meta.title");
@@ -1330,13 +1356,14 @@ mod sync_tests {
             Some("未分组")
         );
 
-        // Legacy convergence: the leftover g9 group zeroes out with its
-        // permissions; the seeded group (sys:* referenced) and the manual
+        // Module-owned codes survive (issue #18): the g9 group and its
+        // `legacy:thing` row stay; the seeded group (sys:* referenced) and the
+        // manual group are untouched.
         assert!(groups::Entity::find_by_id(legacy_group.id)
             .one(db)
             .await
             .unwrap()
-            .is_none());
+            .is_some());
         assert!(groups::Entity::find_by_id(seed_group.id)
             .one(db)
             .await
@@ -1347,7 +1374,7 @@ mod sync_tests {
             .one(db)
             .await
             .unwrap()
-            .is_none());
+            .is_some());
         assert!(perms::Entity::find()
             .filter(perms::Column::Code.eq("sys:access_backend"))
             .one(db)
@@ -1374,6 +1401,113 @@ mod sync_tests {
         );
         assert_eq!(first["system"].id, second["system"].id);
         assert_eq!(second.len(), first.len(), "二次同步不新增组");
+    }
+
+    /// Module-owned business codes survive the sync (issue #18): the module
+    /// prefix (`template:manage_notice`) and a menu-bound custom code that the
+    /// derivation mangles (`/notice/notices` derives `notice:view`) must both
+    /// keep their rows, role grants and menu bindings — while an unbound,
+    /// prefix-less leftover is still converged away.
+    #[tokio::test]
+    async fn module_owned_permissions_survive_sync() {
+        let state = test_state().await;
+        let svc = PermissionService {
+            state: state.clone(),
+        };
+        let db = &state.db;
+        let me = ctx(0, 1);
+
+        let module_group = plant_group(db, "公告管理", Some("template:notice")).await;
+        let notice = plant_menu(db, "notice", "/notice", "CATALOG", None, "公告管理").await;
+        let notices = plant_menu(
+            db,
+            "notices",
+            "/notice/notices",
+            "MENU",
+            Some(notice.id),
+            "公告列表",
+        )
+        .await;
+
+        // The tutorial 09 shapes: a prefixed module code and a code mirroring
+        // the module's own menu, both menu-bound.
+        let prefixed =
+            plant_perm(db, "公告维护", "template:manage_notice", Some(module_group.id)).await;
+        let menu_mirror = plant_perm(db, "公告查看", "notice:notice:view", None).await;
+        for (perm_id, menu_id) in [(&prefixed, notices.id), (&menu_mirror, notices.id)] {
+            crate::data::sys_permission_menus::ActiveModel {
+                permission_id: Set(Some(perm_id.id)),
+                menu_id: Set(Some(menu_id)),
+                ..Default::default()
+            }
+            .insert(db)
+            .await
+            .unwrap();
+        }
+        let role = crate::data::sys_roles::ActiveModel {
+            tenant_id: Set(Some(0)),
+            name: Set("运维".into()),
+            code: Set("tenant:ops".into()),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        crate::data::sys_role_permissions::ActiveModel {
+            tenant_id: Set(Some(0)),
+            role_id: Set(Some(role.id)),
+            permission_id: Set(Some(prefixed.id)),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        // A prefix-less, unbound leftover: still converges away.
+        plant_perm(db, "遗留权限", "stray", None).await;
+
+        svc.sync_permissions(me.clone(), Empty {}).await.unwrap();
+
+        let codes: Vec<String> = perms::Entity::find()
+            .all(db)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|p| p.code)
+            .collect();
+        assert!(
+            codes.contains(&"template:manage_notice".to_string()),
+            "模块前缀码幸存: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"notice:notice:view".to_string()),
+            "镜像菜单的模块码幸存: {codes:?}"
+        );
+        assert!(!codes.contains(&"stray".to_string()), "无前缀无绑定的遗留仍被收敛");
+
+        // The role grant and the menu binding of the prefixed code survive too.
+        assert!(crate::data::sys_role_permissions::Entity::find()
+            .filter(crate::data::sys_role_permissions::Column::PermissionId.eq(prefixed.id))
+            .one(db)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(crate::data::sys_permission_menus::Entity::find()
+            .filter(crate::data::sys_permission_menus::Column::PermissionId.eq(prefixed.id))
+            .one(db)
+            .await
+            .unwrap()
+            .is_some());
+
+        // A second sync stays stable.
+        svc.sync_permissions(me.clone(), Empty {}).await.unwrap();
+        let again: Vec<String> = perms::Entity::find()
+            .all(db)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|p| p.code)
+            .collect();
+        assert!(again.contains(&"template:manage_notice".to_string()));
     }
 
     /// The permission_protos batch face (issue #9d): bindings and group names
