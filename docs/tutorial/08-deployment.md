@@ -267,7 +267,15 @@ location /events {
   curl -I http://<backend>:7788/q/swagger-ui     # 期望 404/405 而不是 200
   ```
 
-- [ ] REST 探活（免鉴权端点）：
+- [ ] 探活与指标（免鉴权，`server.yaml` 的 `mounts` 已开）：
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' http://<backend>:7788/healthz   # 200 liveness
+  curl -s -o /dev/null -w '%{http_code}\n' http://<backend>:7788/readyz    # 200 readiness（暂无 checker，恒过）
+  curl -s http://<backend>:7788/metrics | grep '^rushwind_logging_sink_'   # sink 统计 gauge
+  ```
+
+  业务免鉴权端点（`/admin/v1/captcha`）仍可作为端到端探活：
 
   ```bash
   curl -s http://<backend>:7788/admin/v1/captcha | head -c 200
