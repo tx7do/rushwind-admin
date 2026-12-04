@@ -1,6 +1,7 @@
 # 进程日志：多路可组合输出（框架 rushwind-logging 插件；本文件由应用在启动最早期交给 bootstrap）。
 # 本文件缺失时保持历史行为（stdout + text + info）。RUST_LOG 仍是总闸（启动时读一次），
-# 每路的 level 只能进一步收紧。改完重启生效；轮转/保留/采集由部署侧负责。
+# 每路的 level 只能进一步收紧。每路 level/exclude_targets 改文件热生效（reload_interval
+# 默认 5s 轮询；0s 关闭）；sink 拓扑改动仍需重启。轮转/保留/采集由部署侧负责。
 
 logger:
   outputs:

@@ -13,9 +13,18 @@ app:
 # 显式落节只为让运维找得到这个开关。
 panic_reporting:
   enabled: true
+# 域挂载的聚合器：health 挂 /healthz + /readyz（当前无注册 checker，readiness 恒过），
+# metrics 挂 /metrics（内置 prometheus 引擎，rushwind.http 行与 sink 统计打点 ride 它）。
+health: {}          # timeout_ms 可选（默认 5s）
+metrics:
+  engine: prometheus
+  settings: {}
 servers:
   - kind: http
     bind: ":7788"
+    mounts:
+      health: true
+      metrics: true
     edge:
       timeout: 10s
       cors:

@@ -126,6 +126,7 @@ logger:
 
 规则与边界：
 
+- **热更新**：每路 `level`/`exclude_targets` 改 `logger.yaml` 即生效（默认 5s 轮询，`reload_interval: 0s` 关闭）；sink 拓扑改动仍需重启；
 - **可组合**：任意多路同时输出；同一 `kind` 可声明多路（各自建 sink），但 stdout/stderr 重复通常无意义、database 重复会写同一张表，建议各最多一份；file/fluent/http 可多份。
 - **level 只收紧**：`RUST_LOG` 是总闸；`RUST_LOG=info` 时某路写 `debug` 也看不到 debug。
 - **失败只降级这一路**：database 连不上/`auto_create: false` 且表不存在 → stderr 一行 `[rushwind.logging] sink disabled: …`，其他路继续；fluent/http 断线 → 重连/重试一次后丢弃。
@@ -191,7 +192,7 @@ FROM sys_runtime_logs ORDER BY id DESC LIMIT 10;
 
 - **SSE、任务 worker、cron 没有访问行**——它们不走 HTTP edge。它们的运行日志只有应用自己发的事件（§4.2）与 panic 汇报。
 - **panic 的请求没有访问行**：层序是 `request-id → recovery → logging → cors → timeout → 路由`；panic 从 `logging` 的未来里 unwind 出去，事件来不及发，外层 `recovery` 接住回 `500 INTERNAL_PANIC`。看到客户端 500 而访问日志缺行，先 grep `rushwind.panic` 的 `request_id`。
-- **优雅关停没有日志行**：`run_logged` 只在非协作结束时发 `rushwind.bootstrap`；没有退出行不等于异常。同理，**启动也没有 "listening" 行**，探活用 `curl /admin/v1/captcha`。
+- **优雅关停没有日志行**：`run_logged` 只在非协作结束时发 `rushwind.bootstrap`；没有退出行不等于异常。同理，**启动也没有 "listening" 行**，探活用 `curl /healthz`（server.yaml 的 health 挂载；备选仍可打业务免鉴权端点）。
 
 ### 4.2 应用 target（排障先看哪张表）
 
@@ -374,7 +375,7 @@ tracing::info!(
 | database 表里出现 `sqlx::query` 洪水 | 不应发生（硬排除）；检查是否绕过 crate 自建了 writer | 保持 database 层过滤 `sqlx`，不要用主池写日志 |
 | panic 告警重复两份 | stderr 与 stdout 都被收 | 预期行为；按 target 去重或只对 stdout 告警 |
 | 时间对不上本地时间 | 日志时间戳是 UTC | 换算或让采集器统一时区 |
-| 以为服务没起来（没有启动行） | 本来就没有 "listening" 行 | 用 `curl /admin/v1/captcha` 探活 |
+| 以为服务没起来（没有启动行） | 本来就没有 "listening" 行 | 用 `curl /healthz` 探活 |
 | 日志缺了一段时间 | 采集器/管道停摆或队列满触发丢弃 | 查 stdout 消费端与各 sink 的 stderr 限频提示 |
 
 ## 10. 本章小结
@@ -385,6 +386,6 @@ tracing::info!(
 - 默认 `info` 会带出**每条 SQL**；生产用 `info,sqlx=warn`（或 `warn,rushwind.http=info`）。
 - **访问行、审计行、策略评估行是三套取值链**；入口注入 `x-request-id` 才能串起来。
 - panic 有一条结构化行（进各输出）+ std 默认行（stderr）；panic 的请求没有访问行。
-- 没有 OTLP/metrics/health，也没有启动宣告行；云厂商走 http webhook/collector 桥接。
+- 没有 OTLP/trace 与启动宣告行；metrics（/metrics，含 sink 统计 gauge）与 health（/healthz、/readyz）已挂载；云厂商日志走 http webhook/collector 桥接。
 
 **深读**：[进程日志与可观测边界](../logging.md)（多路配置、database 表结构、失败语义、边界与演进）；[第 7 章](./07-audit-compliance.md)（审计日志）；[第 8 章](./08-deployment.md)（部署与环境变量）。

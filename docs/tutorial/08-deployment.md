@@ -12,7 +12,7 @@
 | `auth.yaml` | 鉴权面：JWT 算法与双钥、authz 引擎类型 | `config.rs` | **必需** |
 | `data.yaml` | PostgreSQL 连接、Redis 连接、迁移开关 | `config.rs` | **必需** |
 | `oss.yaml` | MinIO endpoint / 桶凭据 / 上传下载 host | `config.rs` | 可选（缺省=不启用对象存储；**存在但损坏=启动失败**） |
-| `logger.yaml` | 运行日志多路输出（stdout/stderr/file/database/fluent/http/归档等；见[第 10 章](./10-logging.md)） | `main.rs::init_logging` 读盘 | 可选（缺省=stdout+text+info；**存在但损坏=启动失败**） |
+| `logger.yaml` | 运行日志多路输出（stdout/stderr/file/database/fluent/http/归档等；见[第 10 章](./10-logging.md)） | `main.rs::init_logging` 读盘 | 可选（缺省=stdout+text+info；**存在但损坏=启动失败**；每路 level/exclude_targets 改文件热生效） |
 | `jwt_public_key.pem` | 校验公钥兜底（auth.yaml 未配 public_key 时用） | `main.rs` 读盘 | 可选（三者皆无才失败） |
 
 **配置目录的解析**（`config::config_dir`）：

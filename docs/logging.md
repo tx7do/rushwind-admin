@@ -4,7 +4,7 @@
 >
 > 两套"日志"不要混：本文讲**运行日志**（给人看/给采集器收）；**审计日志**是六张业务表（登录/操作/API/数据访问/权限变更/策略评估），由审计中间件与 authz 评估器写库，见[教程第 7 章](./tutorial/07-audit-compliance.md)。
 >
-> 代码锚点基于当前 `main`（框架 rev `47378c7`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http,syslog,loki,otlp,journald,redis,memory,archive,nats,governor,null}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
+> 代码锚点基于当前 `main`（框架 rev `30cb44d`）。多路输出的实现全部在框架仓：`rushwind-logging`（订阅者骨架 + 插件契约 + 记录捕获）与 `rushwind-logging-{stdout,file,database,fluent,http,syslog,loki,otlp,journald,redis,memory,archive,nats,governor,null}`（sink 插件），由 `rushwind-bootstrap` 的 `logging-*` feature 装配；应用只负责读 `logger.yaml`、init、start、shutdown。框架 crate 的事件面在 `rushwind-http/src/logging.rs`、`rushwind-panic/src/lib.rs`、`rushwind-bootstrap/src/lib.rs`。
 >
 > **与 Go 参照的关系**：Go 的 `logger.yaml` 是**单选** `logger.type`（std/fluent/logrus/zap/aliyun/tencent/zerolog），仓里只编译了 `std`（stderr、text、Info、同步），没有 file 后端、没有数据库 sink。Rust 按采用者需求做成**多路可组合**超集：Go 的 `std` ↔ `stdout`/`stderr`，zap/zerolog 的文件 ↔ `file`，fluent ↔ `fluent`，aliyun/tencent ↔ `http`（官方 collector 桥接），`database` 是 Rust 扩展。
 
@@ -194,7 +194,7 @@ logger:
 - 本地文件不因上传删除（除非显式开启 delete），保留期仍由 `max_files` 管；不自动建桶；单文件超过 5 GiB 明确报错并保留本地（不做 multipart，用 `max_size_mb` 控制）。
 - 不跟随重定向：endpoint 与 `region` 不匹配时 AWS 的 301 会作为错误暴露，而不是把 PUT 重放。
 
-队列型 sink 的 `enqueued`/`queued`/`dropped` 与 stdout/file 的 `dropped` 可从 `rushwind_bootstrap::logging::sink_stats()` 读取（`label` 区分多路）。当前 admin 未启用 health/metrics 端点，应用代码也尚未消费该快照；需要时可由运维侧或后续管理面接线（框架侧 API 已就绪）。
+队列型 sink 的 `enqueued`/`queued`/`dropped` 与 stdout/file 的 `dropped` 可从 `rushwind_bootstrap::logging::sink_stats()` 读取（`label` 区分多路）。admin 已接线：装配出 metrics 引擎时，应用每 15s 把快照打成 `rushwind_logging_sink_{queued,enqueued,dropped}{sink,output}` gauge，`/metrics` 可抓。
 
 ### 3.6 背压与失败语义（所有 sink 一致）
 
@@ -375,15 +375,15 @@ HTTP panic 的 `context` 带 `method`/`path`/`request_id`（recovery 层按请�
 | journald | 有（Unix 原生字段） | 非 Unix 构建报错 |
 | redis | 有（Redis Streams XADD） | 可选 MAXLEN |
 | discard | 有（丢弃） | 测试/压测/临时关一路 |
-| 日志采样 | 无 | 全量或按 target 关 |
+| 日志采样 | 有 | `logger.yaml` 的 `sampling`/`rate_limit` 装饰器（支持按 target 前缀 `rules`） |
 | OTLP / 分布式追踪导出 | 无 | `rushwind-bootstrap` 的 `trace` feature 未启用，`server.yaml` 无 `tracer` 节；运行日志不解析 `traceparent`（只有策略评估行用它当 trace id） |
-| Prometheus `/metrics` | 无 | `metrics` feature 未启用 |
-| `/healthz`、`/readyz` | 无 | `health` feature 未启用；探活用业务免鉴权端点 |
+| Prometheus `/metrics` | 有 | `server.yaml` 的 `metrics` engine + http `mounts.metrics`；sink 统计 gauge 每 15s 刷新 |
+| `/healthz`、`/readyz` | 有 | `server.yaml` 的 `health` 节 + http `mounts.health`；当前无注册 checker（readiness 恒过），依赖 checker 待接 |
 | 原生阿里云 SLS / 腾讯云 CLS / AWS / Azure / GCP 客户端 | 无（明确不做） | 用 http/otlp/loki sink + 官方 collector/Vector/Fluent Bit |
-| 自动保留/清理 | 无 | database 行按运维 SQL/分区治理 |
-| 日志内建脱敏 | 无 | 不打印请求体/绑定参数是默认行为，不是脱敏引擎；敏感数据靠"不写"与采集端控制 |
+| 自动保留/清理 | 有 | database 插件 `retention_days` 周期分批清理 |
+| 日志内建脱敏 | 有（字段级） | `logger.yaml` 每路 `redact_fields`（text/JSON/record sinks 覆盖）；不打印请求体/绑定参数仍是默认行为 |
 
-要补 OTLP/metrics/health：打开 `rushwind-bootstrap` 对应 cargo feature，并在 `server.yaml` 增加 `health`/`metrics`/`tracer` 节（feature 未编入时装配会**响亮失败**，不会静默降级）。
+要补分布式追踪：打开 `rushwind-bootstrap` 的 `trace` feature，并在 `server.yaml` 增加 `tracer` 节（feature 未编入时装配会**响亮失败**，不会静默降级）。另外：`logger.yaml` 的每路 `level`/`exclude_targets` 改文件即热生效（`reload_interval` 默认 5s 轮询），sink 拓扑改动仍需重启。
 
 ## 9. 变更指南
 

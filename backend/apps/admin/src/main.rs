@@ -134,6 +134,12 @@ async fn run(
         );
 
     let booted = assembler.build().await?;
+    // Sink observability: when the metrics engine is on, snapshot the
+    // live logging sinks' counters into gauges every 15s (queue depth,
+    // accepted, dropped — the label/output pair identifies the route).
+    if let Some(metrics) = booted.metrics.clone() {
+        tokio::spawn(sink_stats_gauges(metrics));
+    }
     // The lifecycle owns the OS-signal shutdown path internally; the
     // external signal here stays unfired. run_logged keeps the
     // terminal outcome visible: a non-cooperative end (panicked
@@ -144,4 +150,30 @@ async fn run(
     let external = StopSignal::new();
     booted.run_logged(external).await?;
     Ok(())
+}
+
+/// Periodically reports `rushwind_bootstrap::logging::sink_stats()`
+/// into the metrics engine: `rushwind_logging_sink_{queued,enqueued,
+/// dropped}` per `{sink, output}`. Stream sinks (stdout/file) carry no
+/// queue fields, so only their dropped series appears.
+async fn sink_stats_gauges(metrics: Arc<dyn rushwind_bootstrap::Metrics>) {
+    let mut ticker = tokio::time::interval(std::time::Duration::from_secs(15));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticker.tick().await;
+        for stats in rushwind_bootstrap::logging::sink_stats() {
+            let labels = [("sink", stats.name), ("output", stats.label.as_str())];
+            if let Some(queued) = stats.queued {
+                metrics.gauge("rushwind_logging_sink_queued", queued as f64, &labels);
+            }
+            if let Some(enqueued) = stats.enqueued {
+                metrics.gauge("rushwind_logging_sink_enqueued", enqueued as f64, &labels);
+            }
+            metrics.gauge(
+                "rushwind_logging_sink_dropped",
+                stats.dropped as f64,
+                &labels,
+            );
+        }
+    }
 }
