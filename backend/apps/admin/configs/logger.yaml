@@ -119,6 +119,26 @@ logger:
     #   endpoint: "nats://127.0.0.1:4222"
     #   subject: rushwind.logs
 
+    # Kafka（经框架 rushwind-broker-kafka 引擎；每条记录一个 JSON 消息，
+    # request_id 作分区键 → 同请求同分区有序）
+    # - kind: kafka
+    #   level: warn
+    #   endpoint: "broker1:9092,broker2:9092"
+    #   topic: rushwind.logs
+    #   timeout: 5s
+
+    # RabbitMQ（amq.topic 交换机；topic 是 routing key；断线由引擎后台重拨）
+    # - kind: amqp
+    #   level: warn
+    #   endpoint: "amqp://guest:guest@127.0.0.1:5672"
+    #   topic: rushwind.logs
+
+    # Apache Pulsar（request_id 作分区键）
+    # - kind: pulsar
+    #   level: warn
+    #   endpoint: "pulsar://127.0.0.1:6650"
+    #   topic: persistent://public/default/rushwind-logs
+
     # 装饰器：sampling 每 N 条留 1；rate_limit 每秒上限；inner 写正常 sink 配置
     # rules 可按 target 前缀覆盖策略（最长前缀优先），未命中走顶层策略
     # - kind: sampling
