@@ -16,22 +16,21 @@ pub mod sys_ai_providers {
         pub id: i64,
         pub tenant_id: Option<i64>,
         pub name: Option<String>,
-        /// enum(OPENAI,AZURE_OPENAI,OLLAMA,OPENAI_COMPATIBLE,…) — the wire
-        /// spelling the reference's ent enum carries.
+        #[sea_orm(comment = "enum(OPENAI,AZURE_OPENAI,OLLAMA,OPENAI_COMPATIBLE,…) — the wire spelling the reference's ent enum carries.")]
         pub model_type: Option<String>,
         pub model_name: Option<String>,
-        /// The cloud OpenAI-compatible API endpoint.
+        #[sea_orm(comment = "The cloud OpenAI-compatible API endpoint.")]
         pub base_url: Option<String>,
         pub organization: Option<String>,
-        /// API key (stored AES-GCM-encrypted with the enc: prefix; the crypto key).
+        #[sea_orm(comment = "API key (stored AES-GCM-encrypted with the enc: prefix; the crypto key).")]
         pub api_key: Option<String>,
-        /// Redacted hint (e.g. sk-***abcd).
+        #[sea_orm(comment = "Redacted hint (e.g. sk-***abcd).")]
         pub api_key_hint: Option<String>,
-        /// Local model (Ollama et al) host and port.
+        #[sea_orm(comment = "Local model (Ollama et al) host and port.")]
         pub local_host: Option<String>,
         pub local_port: Option<i32>,
         pub timeout_seconds: Option<i32>,
-        /// The system prompt.
+        #[sea_orm(comment = "The system prompt.")]
         pub system_prompt: Option<String>,
         #[sea_orm(default_value = false)]
         pub is_default: Option<bool>,
@@ -63,7 +62,7 @@ pub mod sys_ai_agent_apps {
         pub tenant_id: Option<i64>,
         pub name: String,
         pub description: Option<String>,
-        /// Canvas graph (the node-orchestration JSON verbatim; pass-through only).
+        #[sea_orm(comment = "Canvas graph (the node-orchestration JSON verbatim; pass-through only).")]
         pub graph: Option<String>,
         #[sea_orm(default_value = true)]
         pub enabled: Option<bool>,
@@ -91,12 +90,12 @@ pub mod sys_ai_agent_runs {
         pub id: i64,
         pub tenant_id: Option<i64>,
         pub app_id: i64,
-        /// enum(PENDING,RUNNING,SUCCESS,FAILED) (engine-written back).
+        #[sea_orm(comment = "enum(PENDING,RUNNING,SUCCESS,FAILED) (engine-written back).")]
         pub status: Option<String>,
         pub input: Option<String>,
         pub output: Option<String>,
         pub error: Option<String>,
-        /// Node execution trace (JSON verbatim).
+        #[sea_orm(comment = "Node execution trace (JSON verbatim).")]
         pub trace: Option<String>,
         #[sea_orm(default_value = 0)]
         pub prompt_tokens: Option<u32>,
@@ -154,7 +153,7 @@ pub mod sys_ai_messages {
         pub id: i64,
         pub tenant_id: Option<i64>,
         pub conversation_id: i64,
-        /// enum(USER,ASSISTANT,SYSTEM).
+        #[sea_orm(comment = "enum(USER,ASSISTANT,SYSTEM).")]
         pub role: Option<String>,
         pub content: Option<String>,
         pub model_name: Option<String>,
@@ -187,7 +186,7 @@ pub mod sys_ai_knowledge_bases {
         pub name: String,
         pub description: Option<String>,
         pub provider_id: Option<i64>,
-        /// Embedding model name (called via the provider's /v1/embeddings).
+        #[sea_orm(comment = "Embedding model name (called via the provider's /v1/embeddings).")]
         pub embedding_model: Option<String>,
         pub user_id: i64,
         pub created_at: Option<DateTimeWithTimeZone>,
@@ -214,7 +213,7 @@ pub mod sys_ai_docs {
         pub name: String,
         #[sea_orm(default_value = 0)]
         pub chunk_count: Option<u32>,
-        /// enum(PENDING,PROCESSING,READY,FAILED).
+        #[sea_orm(comment = "enum(PENDING,PROCESSING,READY,FAILED).")]
         pub status: Option<String>,
         pub error_message: Option<String>,
         pub user_id: Option<i64>,
@@ -241,7 +240,7 @@ pub mod sys_ai_chunks {
         pub doc_id: Option<i64>,
         pub content: Option<String>,
         pub chunk_index: Option<u32>,
-        /// The embedding vector column (pgvector vector(1536)) stays out of
+        #[sea_orm(comment = "The embedding vector column (pgvector vector(1536)) stays out of")]
         pub created_at: Option<DateTimeWithTimeZone>,
     }
 
@@ -281,7 +280,6 @@ pub mod sys_ai_usage_logs {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
-/// AI Agent application version-snapshot table: every successful update
 pub mod sys_ai_agent_revisions {
     use sea_orm::entity::prelude::*;
 
@@ -291,11 +289,11 @@ pub mod sys_ai_agent_revisions {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub tenant_id: Option<i64>,
-        /// Owning application id.
+        #[sea_orm(comment = "Owning application id.")]
         pub app_id: Option<i64>,
-        /// The pre-update graph DSL snapshot.
+        #[sea_orm(comment = "The pre-update graph DSL snapshot.")]
         pub graph: Option<String>,
-        /// Snapshot source (SAVE = a regular update; RESTORE = the pre-restore keeper).
+        #[sea_orm(comment = "Snapshot source (SAVE = a regular update; RESTORE = the pre-restore keeper).")]
         #[sea_orm(default_value = "SAVE")]
         pub source: Option<String>,
         pub created_by: Option<i64>,

@@ -14,16 +14,11 @@ use rushwind_http_binding::ctx::RequestContext;
 
 #[derive(Clone, Debug, Copy, PartialEq, Eq)]
 pub enum ViewerKind {
-    /// No credentials (public routes).
     Noop,
-    /// A verified user context: platform when tenant 0.
     User,
-    /// Bypasses tenancy (seeds, internal jobs).
     System,
 }
 
-/// The viewer context; the methods a service has not migrated to yet
-/// stay as part of the data-layer API.
 #[derive(Clone, Debug, Copy)]
 pub struct Viewer {
     pub kind: ViewerKind,
@@ -32,7 +27,6 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    /// The noop viewer (public routes).
     pub fn noop() -> Self {
         Self {
             kind: ViewerKind::Noop,
@@ -41,7 +35,6 @@ impl Viewer {
         }
     }
 
-    /// The system viewer.
     pub fn system() -> Self {
         Self {
             kind: ViewerKind::System,
@@ -66,8 +59,6 @@ impl Viewer {
         }
     }
 
-    /// Tenant enforcement — `Some(tenant)` when rows must be
-    /// constrained, `None` for platform/system/noop wide reads.
     pub fn tenant_scope(&self) -> Option<i64> {
         match self.kind {
             ViewerKind::User if self.tenant_id > 0 => Some(self.tenant_id),

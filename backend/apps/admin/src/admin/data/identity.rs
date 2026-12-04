@@ -10,28 +10,31 @@ pub mod sys_users {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub tenant_id: Option<i64>,
+        #[sea_orm(comment = "Login name (unique per tenant; the platform seed account is `admin`).")]
         pub username: String,
         pub nickname: Option<String>,
         pub realname: Option<String>,
         pub email: Option<String>,
         #[sea_orm(default_value = "")]
+        #[sea_orm(comment = "Mobile number.")]
         pub mobile: Option<String>,
         #[sea_orm(default_value = "")]
+        #[sea_orm(comment = "Landline number.")]
         pub telephone: Option<String>,
         pub avatar: Option<String>,
         #[sea_orm(default_value = "")]
         pub address: Option<String>,
         #[sea_orm(default_value = "")]
         pub region: Option<String>,
-        /// Preferred language (zh-CN/en-US; empty = follow the request's
+        #[sea_orm(comment = "Preferred language (zh-CN/en-US; empty = follow the request's")]
         pub locale: Option<String>,
         pub description: Option<String>,
-        /// enum(SECRET,MALE,FEMALE) default SECRET.
+        #[sea_orm(comment = "enum(SECRET,MALE,FEMALE) default SECRET.")]
         pub gender: Option<String>,
         pub last_login_at: Option<DateTimeWithTimeZone>,
         pub last_login_ip: Option<String>,
         pub locked_until: Option<DateTimeWithTimeZone>,
-        /// enum(NORMAL,DISABLED,PENDING,LOCKED,EXPIRED,CLOSED) default NORMAL.
+        #[sea_orm(comment = "enum(NORMAL,DISABLED,PENDING,LOCKED,EXPIRED,CLOSED) default NORMAL.")]
         pub status: Option<String>,
         pub remark: Option<String>,
         pub created_by: Option<i64>,
@@ -57,17 +60,17 @@ pub mod sys_user_credentials {
         pub id: i64,
         pub tenant_id: Option<i64>,
         pub user_id: Option<i64>,
-        /// enum(USERNAME,USERID,EMAIL,PHONE,… ) default USERNAME.
+        #[sea_orm(comment = "enum(USERNAME,USERID,EMAIL,PHONE,… ) default USERNAME.")]
         pub identity_type: Option<String>,
         pub identifier: String,
-        /// enum(PASSWORD_HASH,API_KEY,…) default PASSWORD_HASH.
+        #[sea_orm(comment = "enum(PASSWORD_HASH,API_KEY,…) default PASSWORD_HASH.")]
         pub credential_type: Option<String>,
         pub credential: String,
         #[sea_orm(default_value = false)]
         pub is_primary: Option<bool>,
-        /// enum(DISABLED,ENABLED,…) default ENABLED.
+        #[sea_orm(comment = "enum(DISABLED,ENABLED,…) default ENABLED.")]
         pub status: Option<String>,
-        /// jsonb: {"password_history": ["<bcrypt>", …]}.
+        #[sea_orm(comment = "jsonb: {\"password_history\": [\"<bcrypt>\", …]}.")]
         pub extra_info: Option<Json>,
         pub provider: Option<String>,
         pub provider_account_id: Option<String>,
@@ -100,12 +103,12 @@ pub mod sys_user_mfa_factors {
         pub id: i64,
         pub tenant_id: Option<i64>,
         pub user_id: Option<i64>,
-        /// enum(TOTP,SMS,EMAIL,WEBAUTHN) default TOTP.
+        #[sea_orm(comment = "enum(TOTP,SMS,EMAIL,WEBAUTHN) default TOTP.")]
         pub method: Option<String>,
-        /// AES-GCM ciphertext (`enc:` prefix) or plaintext.
+        #[sea_orm(comment = "AES-GCM ciphertext (`enc:` prefix) or plaintext.")]
         pub secret_hash: String,
         pub display_name: Option<String>,
-        /// enum(DISABLED,ENABLED) default ENABLED.
+        #[sea_orm(comment = "enum(DISABLED,ENABLED) default ENABLED.")]
         pub status: Option<String>,
         pub last_used_at: Option<DateTimeWithTimeZone>,
         pub created_by: Option<i64>,
@@ -138,7 +141,7 @@ pub mod sys_user_roles {
         pub assigned_by: Option<i64>,
         #[sea_orm(default_value = false)]
         pub is_primary: Option<bool>,
-        /// enum(PENDING,ACTIVE,DISABLED,EXPIRED) default ACTIVE.
+        #[sea_orm(comment = "enum(PENDING,ACTIVE,DISABLED,EXPIRED) default ACTIVE.")]
         pub status: Option<String>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,
@@ -164,7 +167,7 @@ pub mod sys_user_org_units {
         pub tenant_id: Option<i64>,
         pub user_id: Option<i64>,
         pub org_unit_id: Option<i64>,
-        /// Denormalized position column (the position context brought in with the org; nullable).
+        #[sea_orm(comment = "Denormalized position column (the position context brought in with the org; nullable).")]
         pub position_id: Option<i64>,
         pub start_at: Option<DateTimeWithTimeZone>,
         pub end_at: Option<DateTimeWithTimeZone>,
@@ -172,7 +175,7 @@ pub mod sys_user_org_units {
         pub assigned_by: Option<i64>,
         #[sea_orm(default_value = false)]
         pub is_primary: Option<bool>,
-        /// enum(ACTIVE,PENDING,INACTIVE,SUSPENDED,EXPIRED) default ACTIVE.
+        #[sea_orm(comment = "enum(ACTIVE,PENDING,INACTIVE,SUSPENDED,EXPIRED) default ACTIVE.")]
         pub status: Option<String>,
         pub remark: Option<String>,
         pub created_by: Option<i64>,
@@ -204,7 +207,7 @@ pub mod sys_user_positions {
         pub end_at: Option<DateTimeWithTimeZone>,
         pub assigned_at: Option<DateTimeWithTimeZone>,
         pub assigned_by: Option<i64>,
-        /// enum(PROBATION,ACTIVE,LEAVE,TERMINATED,EXPIRED) default ACTIVE.
+        #[sea_orm(comment = "enum(PROBATION,ACTIVE,LEAVE,TERMINATED,EXPIRED) default ACTIVE.")]
         pub status: Option<String>,
         pub remark: Option<String>,
         pub created_by: Option<i64>,
@@ -233,10 +236,10 @@ pub mod sys_org_units {
         pub name: String,
         pub code: Option<String>,
         pub leader_id: Option<i64>,
-        /// enum(COMPANY,DIVISION,DEPARTMENT,TEAM,…) default DEPARTMENT.
+        #[sea_orm(comment = "enum(COMPANY,DIVISION,DEPARTMENT,TEAM,…) default DEPARTMENT.")]
         #[sea_orm(column_name = "type")]
         pub type_column: Option<String>,
-        /// jsonb []string.
+        #[sea_orm(comment = "jsonb []string.")]
         pub business_scopes: Option<Json>,
         pub external_id: Option<String>,
         #[sea_orm(default_value = false)]
@@ -254,12 +257,12 @@ pub mod sys_org_units {
         pub start_at: Option<DateTimeWithTimeZone>,
         pub end_at: Option<DateTimeWithTimeZone>,
         pub contact_user_id: Option<i64>,
-        /// jsonb []string.
+        #[sea_orm(comment = "jsonb []string.")]
         pub permission_tags: Option<Json>,
         pub path: Option<String>,
         pub remark: Option<String>,
         pub description: Option<String>,
-        /// enum(OFF,ON) default ON.
+        #[sea_orm(comment = "enum(OFF,ON) default ON.")]
         pub status: Option<String>,
         #[sea_orm(default_value = 0)]
         pub sort_order: Option<u32>,
@@ -297,13 +300,13 @@ pub mod sys_positions {
         pub headcount: Option<u32>,
         #[sea_orm(default_value = false)]
         pub is_key_position: Option<bool>,
-        /// enum(REGULAR,MANAGER,LEAD,INTERN,CONTRACT,OTHER) default REGULAR.
+        #[sea_orm(comment = "enum(REGULAR,MANAGER,LEAD,INTERN,CONTRACT,OTHER) default REGULAR.")]
         #[sea_orm(column_name = "type")]
         pub type_column: Option<String>,
         pub start_at: Option<DateTimeWithTimeZone>,
         pub end_at: Option<DateTimeWithTimeZone>,
         pub remark: Option<String>,
-        /// enum(OFF,ON) default ON.
+        #[sea_orm(comment = "enum(OFF,ON) default ON.")]
         pub status: Option<String>,
         #[sea_orm(default_value = 0)]
         pub sort_order: Option<u32>,
@@ -334,12 +337,12 @@ pub mod sys_tenants {
         pub domain: Option<String>,
         pub industry: Option<String>,
         pub admin_user_id: Option<i64>,
-        /// enum(ON,OFF,EXPIRED,FREEZE) default ON.
+        #[sea_orm(comment = "enum(ON,OFF,EXPIRED,FREEZE) default ON.")]
         pub status: Option<String>,
-        /// enum(TRIAL,PAID,INTERNAL,PARTNER,CUSTOM) default PAID.
+        #[sea_orm(comment = "enum(TRIAL,PAID,INTERNAL,PARTNER,CUSTOM) default PAID.")]
         #[sea_orm(column_name = "type")]
         pub type_column: Option<String>,
-        /// enum(PENDING,APPROVED,REJECTED) default PENDING.
+        #[sea_orm(comment = "enum(PENDING,APPROVED,REJECTED) default PENDING.")]
         pub audit_status: Option<String>,
         pub subscription_at: Option<DateTimeWithTimeZone>,
         pub unsubscribe_at: Option<DateTimeWithTimeZone>,
@@ -369,9 +372,9 @@ pub mod sys_plans {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub name: String,
-        /// enum(FREE,STANDARD,ENTERPRISE) default FREE.
+        #[sea_orm(comment = "enum(FREE,STANDARD,ENTERPRISE) default FREE.")]
         pub version: Option<String>,
-        /// enum(READONLY,BLOCK_LOGIN,FREEZE) default READONLY.
+        #[sea_orm(comment = "enum(READONLY,BLOCK_LOGIN,FREEZE) default READONLY.")]
         pub expiry_policy: Option<String>,
         pub data_retention_days: Option<u32>,
         pub description: Option<String>,
@@ -398,7 +401,7 @@ pub mod sys_plan_modules {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub plan_id: i64,
-        /// enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK).
+        #[sea_orm(comment = "enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK).")]
         pub module: Option<String>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,
@@ -422,7 +425,7 @@ pub mod sys_plan_quotas {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub plan_id: i64,
-        /// enum(USER_LIMIT,STORAGE,API_CALL).
+        #[sea_orm(comment = "enum(USER_LIMIT,STORAGE,API_CALL).")]
         pub quota_type: Option<String>,
         pub quota_value: Option<i64>,
         pub created_by: Option<i64>,

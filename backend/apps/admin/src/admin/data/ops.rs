@@ -9,14 +9,14 @@ pub mod sys_tasks {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub tenant_id: Option<i64>,
-        /// enum(PERIODIC,DELAY,WAIT_RESULT) default PERIODIC.
+        #[sea_orm(comment = "enum(PERIODIC,DELAY,WAIT_RESULT) default PERIODIC.")]
         #[sea_orm(column_name = "type")]
         pub type_column: Option<String>,
         pub type_name: String,
-        /// jsonb (string payload).
+        #[sea_orm(comment = "jsonb (string payload).")]
         pub task_payload: Option<Json>,
         pub cron_spec: Option<String>,
-        /// jsonb TaskOption.
+        #[sea_orm(comment = "jsonb TaskOption.")]
         pub task_options: Option<Json>,
         #[sea_orm(default_value = false)]
         pub enable: Option<bool>,
@@ -43,7 +43,7 @@ pub mod sys_scripts {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub name: String,
-        /// enum(LUA,JAVASCRIPT) default LUA.
+        #[sea_orm(comment = "enum(LUA,JAVASCRIPT) default LUA.")]
         pub language: Option<String>,
         pub hook_point: Option<String>,
         pub source: Option<String>,
@@ -79,7 +79,7 @@ pub mod sys_script_logs {
         pub id: i64,
         pub script_id: Option<i64>,
         pub script_name: Option<String>,
-        /// enum(LUA,JAVASCRIPT).
+        #[sea_orm(comment = "enum(LUA,JAVASCRIPT).")]
         pub language: Option<String>,
         pub trigger_type: Option<String>,
         pub hook_point: Option<String>,

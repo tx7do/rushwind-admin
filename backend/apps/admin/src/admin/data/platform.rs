@@ -11,11 +11,11 @@ pub mod sys_access_keys {
         pub tenant_id: Option<i64>,
         pub name: String,
         pub access_key: String,
-        /// hex(SHA-256(secret)).
+        #[sea_orm(comment = "hex(SHA-256(secret)).")]
         pub secret_hash: String,
         pub expires_at: Option<DateTimeWithTimeZone>,
         pub last_used_at: Option<DateTimeWithTimeZone>,
-        /// enum(OFF,ON) default ON.
+        #[sea_orm(comment = "enum(OFF,ON) default ON.")]
         pub status: Option<String>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,
@@ -41,7 +41,7 @@ pub mod sys_configs {
         pub name: String,
         pub key: String,
         pub value: Option<String>,
-        /// enum(STRING,BOOL,INT) default STRING.
+        #[sea_orm(comment = "enum(STRING,BOOL,INT) default STRING.")]
         pub value_type: Option<String>,
         #[sea_orm(default_value = false)]
         pub is_built_in: Option<bool>,
@@ -70,10 +70,10 @@ pub mod sys_login_policies {
         pub target_id: Option<String>,
         pub value: Option<String>,
         pub reason: Option<String>,
-        /// enum(BLACKLIST,WHITELIST) default BLACKLIST.
+        #[sea_orm(comment = "enum(BLACKLIST,WHITELIST) default BLACKLIST.")]
         #[sea_orm(column_name = "type")]
         pub type_column: Option<String>,
-        /// enum(IP,MAC,REGION,TIME,DEVICE) default IP.
+        #[sea_orm(comment = "enum(IP,MAC,REGION,TIME,DEVICE) default IP.")]
         pub method: Option<String>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,
@@ -97,7 +97,7 @@ pub mod files {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub tenant_id: Option<i64>,
-        /// enum(UNKNOWN,MINIO,…) default MINIO.
+        #[sea_orm(comment = "enum(UNKNOWN,MINIO,…) default MINIO.")]
         pub provider: Option<String>,
         pub bucket_name: Option<String>,
         pub file_directory: Option<String>,

@@ -13,9 +13,9 @@ pub mod internal_messages {
         pub content: Option<String>,
         pub sender_id: Option<i64>,
         pub category_id: Option<i64>,
-        /// enum(DRAFT,PUBLISHED,SCHEDULED,REVOKED,ARCHIVED,DELETED) default DRAFT.
+        #[sea_orm(comment = "enum(DRAFT,PUBLISHED,SCHEDULED,REVOKED,ARCHIVED,DELETED) default DRAFT.")]
         pub status: Option<String>,
-        /// enum(NOTIFICATION,PRIVATE,GROUP) default NOTIFICATION.
+        #[sea_orm(comment = "enum(NOTIFICATION,PRIVATE,GROUP) default NOTIFICATION.")]
         #[sea_orm(column_name = "type")]
         pub type_column: Option<String>,
         pub created_by: Option<i64>,
@@ -72,7 +72,7 @@ pub mod internal_message_recipients {
         pub tenant_id: Option<i64>,
         pub message_id: Option<i64>,
         pub recipient_user_id: Option<i64>,
-        /// enum(SENT,RECEIVED,READ,REVOKED,DELETED) default SENT.
+        #[sea_orm(comment = "enum(SENT,RECEIVED,READ,REVOKED,DELETED) default SENT.")]
         pub status: Option<String>,
         pub received_at: Option<DateTimeWithTimeZone>,
         pub read_at: Option<DateTimeWithTimeZone>,

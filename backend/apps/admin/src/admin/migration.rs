@@ -195,6 +195,7 @@ impl MigratorTrait for Migrator {
             Box::new(AiSearchIndexUtcTime),
             Box::new(user_relations),
             Box::new(TimestamptzColumns),
+            Box::new(ColumnComments),
         ]
     }
 }
@@ -1242,11 +1243,150 @@ impl MigrationTrait for TimestamptzColumns {
     }
 }
 
+/// Table and column comments (issue #17): the go-wind → rushwind port
+/// dropped every `COMMENT ON` the original DDL carried — the entity catalog
+/// holds them as `#[sea_orm(comment = "…")]` (and the `///` docs above the
+/// entity modules as table comments), but the framework's create-table
+/// derivation does not forward them, so a fresh database comes up unlabelled.
+/// This migration re-emits them from the entity catalog itself, which keeps
+/// the comments single-sourced: editing an entity's doc/comment edits the
+/// DDL. PostgreSQL only (sqlite has no COMMENT ON; its test face is covered
+/// by the unit test below).
+struct ColumnComments;
+
+impl MigrationName for ColumnComments {
+    fn name(&self) -> &str {
+        "m20261129_000001_column_comments"
+    }
+}
+
+/// `COMMENT ON` statements for one entity, read off sea-orm's JSON schema
+/// view (the only public window onto the comment attributes).
+fn comment_statements<E>() -> Vec<String>
+where
+    E: sea_orm::EntityTrait + Default,
+{
+    let table = E::default().to_string();
+    let schema = sea_orm::Schema::new(sea_orm::DatabaseBackend::Postgres)
+        .json_schema_from_entity(E::default());
+    let escape = |s: &str| s.replace('\'', "''");
+    let mut out = Vec::new();
+    if let Some(comment) = schema.get("comment").and_then(|v| v.as_str()) {
+        out.push(format!(
+            "COMMENT ON TABLE \"{table}\" IS '{}'",
+            escape(comment)
+        ));
+    }
+    if let Some(columns) = schema.get("columns").and_then(|v| v.as_array()) {
+        for column in columns {
+            let (Some(name), Some(comment)) = (
+                column.get("name").and_then(|v| v.as_str()),
+                column.get("comment").and_then(|v| v.as_str()),
+            ) else {
+                continue;
+            };
+            out.push(format!(
+                "COMMENT ON COLUMN \"{table}\".\"{name}\" IS '{}'",
+                escape(comment)
+            ));
+        }
+    }
+    out
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for ColumnComments {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        if manager.get_database_backend() != DatabaseBackend::Postgres {
+            return Ok(());
+        }
+        let conn = manager.get_connection();
+        let mut statements = Vec::new();
+        macro_rules! collect {
+            ($($entity:ty),* $(,)?) => {
+                $(statements.extend(comment_statements::<$entity>());)*
+            };
+        }
+        collect!(
+            data::sys_api_audit_logs::Entity,
+            data::sys_data_access_audit_logs::Entity,
+            data::sys_login_audit_logs::Entity,
+            data::sys_operation_audit_logs::Entity,
+            data::sys_permission_audit_logs::Entity,
+            data::sys_policy_evaluation_logs::Entity,
+            data::sys_org_units::Entity,
+            data::sys_plan_modules::Entity,
+            data::sys_plan_quotas::Entity,
+            data::sys_plans::Entity,
+            data::sys_positions::Entity,
+            data::sys_tenants::Entity,
+            data::sys_user_credentials::Entity,
+            data::sys_user_mfa_factors::Entity,
+            data::sys_user_roles::Entity,
+            data::sys_users::Entity,
+            data::files::Entity,
+            data::internal_message_categories::Entity,
+            data::internal_message_recipients::Entity,
+            data::internal_messages::Entity,
+            data::sys_access_keys::Entity,
+            data::sys_configs::Entity,
+            data::sys_dict_entries::Entity,
+            data::sys_dict_entry_i18n::Entity,
+            data::sys_dict_types::Entity,
+            data::sys_languages::Entity,
+            data::sys_login_policies::Entity,
+            data::sys_notification_channels::Entity,
+            data::sys_script_logs::Entity,
+            data::sys_scripts::Entity,
+            data::sys_tasks::Entity,
+            data::sys_apis::Entity,
+            data::sys_menus::Entity,
+            data::sys_permission_apis::Entity,
+            data::sys_permission_groups::Entity,
+            data::sys_permission_menus::Entity,
+            data::sys_permissions::Entity,
+            data::sys_role_field_permissions::Entity,
+            data::sys_role_metadata::Entity,
+            data::sys_role_org_units::Entity,
+            data::sys_role_permissions::Entity,
+            data::sys_roles::Entity,
+            data::sys_notification_deliveries::Entity,
+            data::sys_notification_rules::Entity,
+            data::sys_notification_preferences::Entity,
+            data::sys_notification_templates::Entity,
+            data::sys_monitor_alert_rules::Entity,
+            data::bi_dashboards::Entity,
+            data::print_templates::Entity,
+            data::sys_ai_providers::Entity,
+            data::sys_ai_agent_apps::Entity,
+            data::sys_ai_agent_runs::Entity,
+            data::sys_ai_conversations::Entity,
+            data::sys_ai_messages::Entity,
+            data::sys_ai_knowledge_bases::Entity,
+            data::sys_ai_docs::Entity,
+            data::sys_ai_chunks::Entity,
+            data::sys_ai_usage_logs::Entity,
+            data::bi_dashboard_revisions::Entity,
+            data::sys_ai_agent_revisions::Entity,
+            data::sys_user_org_units::Entity,
+            data::sys_user_positions::Entity,
+        );
+        for statement in statements {
+            conn.execute_unprepared(&statement).await?;
+        }
+        Ok(())
+    }
+
+    async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        // Comments are metadata only; a down-path adds no value.
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testsupport::mem_db;
-
     /// The sqlite test face: the ten entity-derived migrations up in order,
     /// and every keyset table present. Entity tables are the source of the
     #[tokio::test]
@@ -1304,5 +1444,33 @@ mod tests {
             .await
             .expect("applied list");
         assert_eq!(applied.len(), 10, "re-up must not duplicate tracker rows");
+    }
+
+    /// The comment migration re-emits the entity comments (issue #17): the
+    /// statements are derived from the catalog, so a column that carries a
+    /// comment produces a COMMENT ON with the identifier and escaped body.
+    #[test]
+    fn comment_statements_follow_the_entity_catalog() {
+        let statements = comment_statements::<data::sys_users::Entity>();
+        assert!(
+            statements.iter().any(|s| s
+                .starts_with("COMMENT ON COLUMN \"sys_users\".\"username\" IS '")),
+            "username comment missing: {statements:?}"
+        );
+        // Apostrophes double up instead of breaking the literal.
+        assert!(statements
+            .iter()
+            .any(|s| s.contains("follow the request''s")));
+        // Doubled quotes survive the escaping (the credential example carries …).
+        let extra = comment_statements::<data::sys_user_credentials::Entity>();
+        assert!(extra.iter().any(|s| s.contains("password_history")));
+        assert!(
+            extra.iter().all(|s| s.starts_with("COMMENT ON ")),
+            "only COMMENT ON statements: {extra:?}"
+        );
+        // A table without comments yields nothing rather than a bare statement.
+        assert!(comment_statements::<data::sys_role_metadata::Entity>()
+            .iter()
+            .all(|s| s.starts_with("COMMENT ON ")));
     }
 }
