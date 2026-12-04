@@ -277,7 +277,10 @@ const [BaseForm, baseFormApi] = useVbenForm({
         .string()
         .min(1, { message: $t('ui.formRules.required') })
         .refine(
-          (v) => !/^(platform:|template:)/.test(v) && v !== 'tenant:manager',
+          // 编辑保留码角色自身时提交的是原值，必须放行（issue #21/#22）
+          (v) =>
+            (!/^(platform:|template:)/.test(v) && v !== 'tenant:manager') ||
+            data.value?.row?.code === v,
           { message: $t('page.role.reservedCode') },
         ),
     },

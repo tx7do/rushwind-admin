@@ -184,6 +184,17 @@ impl RoleService {
         code == "tenant:manager" || code.starts_with("platform:") || code.starts_with("template:")
     }
 
+    /// The Update-side gate (issues #21/#22): the blacklist holds for
+    /// user-created roles, but a reserved-code row editing ITSELF keeps its
+    /// own code — the edit form resubmits the stored code unchanged, so
+    /// the identity seeds (platform:admin / template:tenant:manager /
+    /// tenant:manager) became unsaveable. A reserved row switching to
+    /// another reserved code is still rejected: the stored code lives in
+    /// the login chain and the authz engine.
+    fn reserved_code_rejected(stored_code: &str, incoming_code: &str) -> bool {
+        Self::is_reserved_role_code(incoming_code) && incoming_code != stored_code
+    }
+
     /// The parent role's bound permission set (the inheritance constraint's capacity face).
     async fn parent_perm_ids(&self, parent_id: i64) -> Result<Vec<i64>, StatusError> {
         Ok(crate::admin::data::sys_role_permissions::Entity::find()
@@ -535,6 +546,7 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
             .map_err(db_err)?
             .ok_or_else(|| not_found("role"))?;
         let row_parent_id = row.parent_id.unwrap_or(0);
+        let stored_code = row.code.clone();
         let mut a: crate::admin::data::sys_roles::ActiveModel = row.into();
         if let Some(data) = &req.data {
             // Reserved-role-code validation (the Create doctrine): a protected
@@ -543,7 +555,7 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
             if data
                 .code
                 .as_deref()
-                .is_some_and(Self::is_reserved_role_code)
+                .is_some_and(|code| Self::reserved_code_rejected(&stored_code, code))
             {
                 return Err(status_error("BAD_REQUEST", "role code is reserved"));
             }
@@ -645,6 +657,26 @@ mod tests {
         for normal in ["tenant:ops", "tenant:viewer", "ops", "custom:role", ""] {
             assert!(!RoleService::is_reserved_role_code(normal), "{normal}");
         }
+    }
+
+    #[test]
+    fn update_gate_lets_a_reserved_row_keep_its_own_code() {
+        // Issues #21/#22: the edit form resubmits the stored code — self-keep passes
+        for own in ["platform:admin", "template:tenant:manager", "tenant:manager"] {
+            assert!(
+                !RoleService::reserved_code_rejected(own, own),
+                "{own} must stay editable"
+            );
+        }
+        // Switching a reserved row onto ANOTHER reserved code is still rejected
+        assert!(RoleService::reserved_code_rejected(
+            "platform:admin",
+            "template:tenant:manager"
+        ));
+        // A normal row still cannot squat a reserved namespace
+        assert!(RoleService::reserved_code_rejected("tenant:ops", "platform:admin"));
+        // A normal row's ordinary code change passes
+        assert!(!RoleService::reserved_code_rejected("tenant:ops", "tenant:viewer"));
     }
 
     #[test]

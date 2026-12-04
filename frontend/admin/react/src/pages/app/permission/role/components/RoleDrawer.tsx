@@ -45,6 +45,7 @@ interface RoleDrawerProps {
 // 保留角色码：platform: / template: 命名空间与内置租户管理员码承载登录态
 // 身份判定语义（后端按码值精确匹配填管理员标志），禁止用户自建角色占用。
 // 前端拦截只是即时反馈，后端 Create/Update 仍有一道校验兜底。
+// 编辑保留码角色自身时提交的是原值，必须放行（issue #21/#22）。
 const RESERVED_ROLE_CODE_PATTERN = /^(platform:|template:)/;
 const isReservedRoleCode = (v: string) =>
   RESERVED_ROLE_CODE_PATTERN.test(v) || v === 'tenant:manager';
@@ -353,7 +354,7 @@ const RoleDrawer: React.FC<RoleDrawerProps> = ({ open, mode, data, onClose, onSu
             { required: true, message: t('requiredCode') },
             {
               validator: (_, value: string) =>
-                !value || !isReservedRoleCode(value)
+                !value || !isReservedRoleCode(value) || data?.code === value
                   ? Promise.resolve()
                   : Promise.reject(new Error(t('reservedCode'))),
             },
