@@ -277,10 +277,9 @@ const [BaseForm, baseFormApi] = useVbenForm({
         .string()
         .min(1, { message: $t('ui.formRules.required') })
         .refine(
-          // 编辑保留码角色自身时提交的是原值，必须放行（issue #21/#22）
+          // 已占用保留码的行编辑时原样回传自己的码，只有改成别的保留码才拦
           (v) =>
-            (!/^(platform:|template:)/.test(v) && v !== 'tenant:manager') ||
-            data.value?.row?.code === v,
+            !/^(platform:|template:)/.test(v) || v === data.value?.row?.code,
           { message: $t('page.role.reservedCode') },
         ),
     },

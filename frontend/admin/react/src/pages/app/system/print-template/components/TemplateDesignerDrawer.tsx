@@ -290,8 +290,8 @@ const TemplateDesignerDrawer: React.FC<TemplateDesignerDrawerProps> = ({
               <Form.Item name="orientation" label={t('orientation')}>
                 <Select
                   options={[
-                    { value: 'portrait', label: t('orientation.portrait') },
-                    { value: 'landscape', label: t('orientation.landscape') },
+                    { value: 'portrait', label: t('portrait') },
+                    { value: 'landscape', label: t('landscape') },
                   ]}
                 />
               </Form.Item>
@@ -330,7 +330,7 @@ const TemplateDesignerDrawer: React.FC<TemplateDesignerDrawerProps> = ({
 
         {/* 画布容器：任何指针交互视为脏（Shadow DOM 内的编辑以捕获态兜住） */}
         <div
-          style={{ border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden', height: 'calc(100vh - 320px)', minHeight: 420 }}
+          style={{ border: '1px solid var(--ant-color-border)', borderRadius: 8, overflow: 'hidden', height: 'calc(100vh - 320px)', minHeight: 420 }}
           onPointerDownCapture={markDirty}
           onKeyDownCapture={markDirty}
         >
@@ -352,7 +352,7 @@ const TemplateDesignerDrawer: React.FC<TemplateDesignerDrawerProps> = ({
           </Space>
         }
       >
-        <div style={{ height: '68vh', background: '#f5f5f5', overflow: 'auto' }}>
+        <div style={{ height: '68vh', background: 'var(--ant-color-bg-layout)', overflow: 'auto' }}>
           {previewLoading && <div style={{ padding: 24 }}>{t('rendering')}</div>}
           <iframe
             ref={previewFrameRef}

@@ -240,6 +240,13 @@ function filterApiIds(values: any[]): string[] {
 
 // === 树构建函数（参考 React buildMenuTree / buildApiTree） ===
 
+/** 菜单标题翻译：meta.title 可能是 i18n key，命中不到时保留原文（issue #19） */
+function translateMenuTitle(raw: string): string {
+  if (!raw) return "";
+  const translated = $t(raw);
+  return translated && translated !== raw ? translated : raw;
+}
+
 // 构建菜单勾选树节点
 function buildMenuCheckTree(
   items: Array<{
@@ -254,13 +261,11 @@ function buildMenuCheckTree(
   const map = new Map<number | string, any>();
   items.forEach((item) => {
     if (item.id == null) return;
-    // meta.title 可能是 i18n key（如 routes.profile.settings），库里没有译文，
-    // 节点必须渲染译文而不是裸 key（issue #19）。命中不到时保留原文。
-    const raw = item.meta?.title || item.name || "";
-    const translated = raw ? $t(raw) : "";
     map.set(item.id, {
       key: item.id,
-      title: translated && translated !== raw ? translated : raw,
+      // meta.title 可能是 i18n key（如 routes.profile.settings），库里没有译文，
+      // 节点必须渲染译文而不是裸 key（issue #19）。命中不到时保留原文。
+      title: translateMenuTitle(item.meta?.title || item.name || ""),
       children: [],
       parentId: item.parentId,
     });

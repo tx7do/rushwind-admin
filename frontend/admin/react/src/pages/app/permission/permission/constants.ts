@@ -123,8 +123,6 @@ interface TreeNode {
 
 /**
  * 构建菜单树形数据（用于 Tree 组件勾选）
- * meta.title 可能是 i18n key（如 `menu.profile.settings`），库里没有译文，
- * 节点必须渲染译文而不是裸 key（issue #19）：传 t 则解析，未传时保留原文。
  */
 export function buildMenuTree(
   items?: Array<{
@@ -139,12 +137,14 @@ export function buildMenuTree(
 
   const translate = t || defaultT;
   // 裸 key 带上 routes: 命名空间（'menu.system' / 'system' / 'routes:system' 均能落到 routes 命名空间）
+  // meta.title 可能是 i18n key（如 `menu.profile.settings`），库里没有译文，
+  // 节点必须渲染译文而不是裸 key（issue #19）。
   const resolve = (raw: string): string => {
     if (!raw) return '';
     const candidates = raw.startsWith('menu:')
       ? [raw, `routes:${raw.slice('menu:'.length)}`]
       : raw.startsWith('routes:')
-        ? [raw, `routes:${raw.slice('routes:'.length)}`]
+        ? [raw]
         : [raw, `routes:${raw}`];
     for (const key of candidates) {
       const out = translate(key, { defaultValue: '' });
@@ -152,14 +152,14 @@ export function buildMenuTree(
     }
     return raw;
   };
+
   const map = new Map<string, TreeNode & { parentId?: string | null }>();
 
   items.forEach((item) => {
     if (item.id === undefined || item.id === null) return;
-    const raw = item.meta?.title || item.name || '';
     map.set(String(item.id), {
       key: String(item.id),
-      title: resolve(raw),
+      title: resolve(item.meta?.title || item.name || ''),
       children: [],
       parentId: item.parentId == null ? undefined : String(item.parentId),
     });

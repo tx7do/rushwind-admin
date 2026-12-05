@@ -404,11 +404,9 @@ const fieldPermOptions = [
 // 保留角色码：platform: / template: 命名空间与内置租户管理员码承载登录态
 // 身份判定语义（后端按码值精确匹配填管理员标志），禁止用户自建角色占用。
 // 前端拦截只是即时反馈，后端 Create/Update 仍有一道校验兜底。
-// 编辑保留码角色自身时提交的是原值，必须放行（issue #21/#22）。
 const RESERVED_ROLE_CODE_PATTERN = /^(platform:|template:)/;
 const isReservedRoleCode = (v: string) =>
   RESERVED_ROLE_CODE_PATTERN.test(v) || v === "tenant:manager";
-const isOwnStoredCode = (v: string) => !isCreate.value && editRow.value?.code === v;
 
 // 表单验证规则
 const formRules = {
@@ -417,7 +415,8 @@ const formRules = {
     { required: true, message: $t("common.validation.required"), trigger: "blur" },
     {
       validator: (_rule: any, value: string, callback: (err?: Error) => void) => {
-        if (value && isReservedRoleCode(value) && !isOwnStoredCode(value)) {
+        // 已占用保留码的行编辑时原样回传自己的码，只有改成别的保留码才拦
+        if (value && isReservedRoleCode(value) && value !== editRow.value?.code) {
           callback(new Error($t("pages.role.reservedCode")));
           return;
         }

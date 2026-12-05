@@ -12,7 +12,7 @@
 |------|---------|
 | `public/logo.png`（200×200，RushWind R 字徽标） | `overlay/react/` 整文件覆盖；**程序化生成**：`tools/make-logo.py`（复用 `make-favicon.py` 同一几何源，PIL+numpy 按 rushwind-icon.svg 复绘）。设计要点：不用 icon-512 的徽章底（暗色侧边栏 dark-on-dark 糊团）、无圆角容器（四角全透明）、简化加粗形（进风口/尾迹短线在 32px 展示尺寸下是游离噪点）、裁到内容包围盒留 4% 边距（侧边栏定框展示，整视箱留白会让字形只占四成高）。几何改动只改 `make-favicon.py`，重跑 `python tools/make-logo.py` 重生成（顺带输出 `tools/logo-preview.png` 深浅底预览） |
 | `public/favicon.ico`（16/32/48 三档） | `overlay/react/` 整文件覆盖；**程序化生成**：`tools/make-favicon.py`（PIL+numpy 按 rushwind-icon.svg 几何复绘）。设计要点：不用徽章底（深色标签栏 dark-on-dark 糊团）、无圆角容器（四角全透明）、48/32/16 全用简化加粗形（进风口/尾迹短线在 favicon 尺寸下是游离噪点）、亮渐变直接示人。改几何后 `python tools/make-favicon.py` 重生成（顺带输出 `tools/favicon-preview.png` 深浅底预览） |
-| `src/components/bussiness/AuthLayout/icons/SloganIcon.tsx`（登录页品牌插画） | `overlay/react/` 整文件覆盖（R 字主标 + 能量流光 + 环流 + 风痕动效，青→天→靛渐变） |
+| `src/layouts/UserLayout/components/SloganIcon.tsx`（登录页品牌插画） | `overlay/react/` 整文件覆盖（R 字主标 + 能量流光 + 环流 + 风痕动效，青→天→靛渐变）。上游 2026-12 把该文件自 `src/components/bussiness/AuthLayout/icons/` 迁到 `src/layouts/UserLayout/components/`（AuthLayout 目录随之拆除），overlay 路径已跟随 |
 | 品牌文案（系统名 / 版权 / meta / `VITE_APP_TITLE` 等） | `apply-brand.sh` react 分支内逐条显式 sed 替换 |
 
 ## Vue Element 版（overlay/vue-element/）
@@ -32,7 +32,8 @@ overlay 与替换表路径随之上移；旧 monorepo 路径（packages/@core、
 |------|---------|
 | `public/logo.png` / `favicon.ico` / `pwa-icon-192.png` / `pwa-icon-512.png` | `overlay/vue-vben/` 整文件覆盖；logo/favicon 与另两版共用同一套生成资产，PWA 两档由 `tools/make-pwa-icons.py` 程序化生成（同一几何源）。单包结构下 public 在仓库根 **public/**，overlay 路径必须镜像之 |
 | `framework/effects/layouts/authentication/icons/slogan.vue`（登录页品牌插画） | `overlay/vue-vben/` 整文件覆盖；与 vue-element 版**同一份** RushWind SFC（上游两版该文件字节相同） |
-| 品牌文案（偏好默认值 companyName/companySiteLink / 版权组件默认值 / zh-CN 登录页 pageTitle / 构建产物 license 横幅 / `VITE_APP_TITLE` / `VITE_APP_NAMESPACE`） | `apply-brand.sh` vue-vben 分支内逐条显式 sed 替换；目标文件分别为 `framework/core/preferences/config.ts`、`framework/effects/layouts/basic/copyright/copyright.vue`、`framework/locales/langs/zh-CN/authentication.json`、`build-config/vite-config/src/plugins/license.ts`、根 `.env`。monorepo 时代随偏好默认值一起替换的 vitest 测试快照（config.test.ts.snap）在上游单包重构中已不存在，替换表不再携带 |
+| 品牌文案（偏好默认值 companyName/companySiteLink / 版权组件默认值 / 构建产物 license 横幅 / `VITE_APP_TITLE` / `VITE_APP_NAMESPACE`） | `apply-brand.sh` vue-vben 分支内逐条显式 sed 替换；目标文件分别为 `framework/core/preferences/config.ts`、`framework/effects/layouts/basic/copyright/copyright.vue`、`build-config/vite-config/src/plugins/license.ts`、根 `.env`。monorepo 时代随偏好默认值一起替换的 vitest 测试快照（config.test.ts.snap）在上游单包重构中已不存在，替换表不再携带 |
+| `src/locales/langs/{zh-CN,en-US}/authentication.json`（登录页标题与副标题） | `overlay/vue-vben/` 整文件覆盖。上游单包化时删掉了该词条文件，但 `src/layouts/auth.vue` 仍在取 `authentication.pageTitle` / `authentication.pageDesc`，两个 key 双双悬空（`pageDesc` 从未有过词条）；overlay 在这里同时补齐两端语言 |
 
 ## 刻意**不替换**的
 
