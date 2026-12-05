@@ -9,7 +9,9 @@ pub mod sys_monitor_alert_rules {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub name: String,
-        #[sea_orm(comment = "enum(GO_GOROUTINES,GO_MEM_ALLOC_MB,DB_OPEN_CONNECTIONS,DB_PING_FAIL,REDIS_DB_SIZE).")]
+        #[sea_orm(
+            comment = "enum(GO_GOROUTINES,GO_MEM_ALLOC_MB,DB_OPEN_CONNECTIONS,DB_PING_FAIL,REDIS_DB_SIZE)."
+        )]
         pub metric: Option<String>,
         #[sea_orm(comment = "enum(GE,LE); DB_PING_FAIL ignores op/threshold (a boolean metric).")]
         pub op: Option<String>,
@@ -17,7 +19,9 @@ pub mod sys_monitor_alert_rules {
         #[sea_orm(comment = "Repeat-alert cooldown (minutes), default 30.")]
         #[sea_orm(default_value = 30)]
         pub cooldown_minutes: Option<u32>,
-        #[sea_orm(comment = "enum(EMAIL,SMS,WEBHOOK,INTERNAL) — explicit point-to-point, bypassing the route table.")]
+        #[sea_orm(
+            comment = "enum(EMAIL,SMS,WEBHOOK,INTERNAL) — explicit point-to-point, bypassing the route table."
+        )]
         pub channel: Option<String>,
         #[sea_orm(comment = "EMAIL recipient / WEBHOOK callback URL / SMS phone number.")]
         pub target: String,

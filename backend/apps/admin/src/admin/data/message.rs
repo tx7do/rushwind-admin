@@ -13,7 +13,9 @@ pub mod internal_messages {
         pub content: Option<String>,
         pub sender_id: Option<i64>,
         pub category_id: Option<i64>,
-        #[sea_orm(comment = "enum(DRAFT,PUBLISHED,SCHEDULED,REVOKED,ARCHIVED,DELETED) default DRAFT.")]
+        #[sea_orm(
+            comment = "enum(DRAFT,PUBLISHED,SCHEDULED,REVOKED,ARCHIVED,DELETED) default DRAFT."
+        )]
         pub status: Option<String>,
         #[sea_orm(comment = "enum(NOTIFICATION,PRIVATE,GROUP) default NOTIFICATION.")]
         #[sea_orm(column_name = "type")]

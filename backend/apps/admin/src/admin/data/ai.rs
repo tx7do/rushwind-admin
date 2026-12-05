@@ -16,13 +16,17 @@ pub mod sys_ai_providers {
         pub id: i64,
         pub tenant_id: Option<i64>,
         pub name: Option<String>,
-        #[sea_orm(comment = "enum(OPENAI,AZURE_OPENAI,OLLAMA,OPENAI_COMPATIBLE,…) — the wire spelling the reference's ent enum carries.")]
+        #[sea_orm(
+            comment = "enum(OPENAI,AZURE_OPENAI,OLLAMA,OPENAI_COMPATIBLE,…) — the wire spelling the reference's ent enum carries."
+        )]
         pub model_type: Option<String>,
         pub model_name: Option<String>,
         #[sea_orm(comment = "The cloud OpenAI-compatible API endpoint.")]
         pub base_url: Option<String>,
         pub organization: Option<String>,
-        #[sea_orm(comment = "API key (stored AES-GCM-encrypted with the enc: prefix; the crypto key).")]
+        #[sea_orm(
+            comment = "API key (stored AES-GCM-encrypted with the enc: prefix; the crypto key)."
+        )]
         pub api_key: Option<String>,
         #[sea_orm(comment = "Redacted hint (e.g. sk-***abcd).")]
         pub api_key_hint: Option<String>,
@@ -62,7 +66,9 @@ pub mod sys_ai_agent_apps {
         pub tenant_id: Option<i64>,
         pub name: String,
         pub description: Option<String>,
-        #[sea_orm(comment = "Canvas graph (the node-orchestration JSON verbatim; pass-through only).")]
+        #[sea_orm(
+            comment = "Canvas graph (the node-orchestration JSON verbatim; pass-through only)."
+        )]
         pub graph: Option<String>,
         #[sea_orm(default_value = true)]
         pub enabled: Option<bool>,
@@ -293,7 +299,9 @@ pub mod sys_ai_agent_revisions {
         pub app_id: Option<i64>,
         #[sea_orm(comment = "The pre-update graph DSL snapshot.")]
         pub graph: Option<String>,
-        #[sea_orm(comment = "Snapshot source (SAVE = a regular update; RESTORE = the pre-restore keeper).")]
+        #[sea_orm(
+            comment = "Snapshot source (SAVE = a regular update; RESTORE = the pre-restore keeper)."
+        )]
         #[sea_orm(default_value = "SAVE")]
         pub source: Option<String>,
         pub created_by: Option<i64>,

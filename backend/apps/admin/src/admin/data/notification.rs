@@ -29,7 +29,9 @@ pub mod sys_notification_channels {
         #[sea_orm(comment = "SMS provider: enum(ALIYUN,TENCENT).")]
         pub sms_provider: Option<String>,
         pub sms_access_key_id: Option<String>,
-        #[sea_orm(comment = "Sensitive: the echo carries only the has boolean (same rule as smtp_password/webhook_secret).")]
+        #[sea_orm(
+            comment = "Sensitive: the echo carries only the has boolean (same rule as smtp_password/webhook_secret)."
+        )]
         pub sms_access_secret: Option<String>,
         pub sms_sign_name: Option<String>,
         pub sms_template_code: Option<String>,
@@ -60,7 +62,9 @@ pub mod sys_notification_rules {
     pub struct Model {
         #[sea_orm(primary_key)]
         pub id: i64,
-        #[sea_orm(comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE) unique.")]
+        #[sea_orm(
+            comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE) unique."
+        )]
         pub event_type: Option<String>,
         #[sea_orm(comment = "enum(EMAIL,SMS,WEBHOOK,INTERNAL).")]
         pub channel: Option<String>,
@@ -90,7 +94,9 @@ pub mod sys_notification_deliveries {
     pub struct Model {
         #[sea_orm(primary_key)]
         pub id: i64,
-        #[sea_orm(comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE).")]
+        #[sea_orm(
+            comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE)."
+        )]
         pub event_type: Option<String>,
         #[sea_orm(comment = "enum(EMAIL,SMS,WEBHOOK,INTERNAL).")]
         pub channel: Option<String>,
@@ -125,17 +131,23 @@ pub mod sys_notification_preferences {
     pub struct Model {
         #[sea_orm(primary_key)]
         pub id: i64,
-        #[sea_orm(comment = "The owning user — one row per user (unique). Deliberately tenant-free: preferences follow the person, not the tenant (broadcast reads cross tenants under the system context).")]
+        #[sea_orm(
+            comment = "The owning user — one row per user (unique). Deliberately tenant-free: preferences follow the person, not the tenant (broadcast reads cross tenants under the system context)."
+        )]
         #[sea_orm(unique)]
         pub user_id: i64,
         #[sea_orm(default_value = false)]
         pub quiet_enabled: Option<bool>,
-        #[sea_orm(comment = "Minutes from local midnight; defaults 22:00 → 08:00 (crossing midnight is legal: start > end).")]
+        #[sea_orm(
+            comment = "Minutes from local midnight; defaults 22:00 → 08:00 (crossing midnight is legal: start > end)."
+        )]
         #[sea_orm(default_value = 1320)]
         pub quiet_start_minute: Option<i32>,
         #[sea_orm(default_value = 480)]
         pub quiet_end_minute: Option<i32>,
-        #[sea_orm(comment = "Unsubscribed internal-message category ids (JSON array); only constrains all-hands broadcasts, never direct sends.")]
+        #[sea_orm(
+            comment = "Unsubscribed internal-message category ids (JSON array); only constrains all-hands broadcasts, never direct sends."
+        )]
         pub muted_category_ids: Option<Json>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,
@@ -159,7 +171,9 @@ pub mod sys_notification_templates {
         pub name: Option<String>,
         #[sea_orm(comment = "Global-unique reference anchor (senders cite template_code).")]
         pub code: Option<String>,
-        #[sea_orm(comment = "`{{var}}` placeholder templates; unknown placeholders fail at render time, never silently.")]
+        #[sea_orm(
+            comment = "`{{var}}` placeholder templates; unknown placeholders fail at render time, never silently."
+        )]
         pub title_template: Option<String>,
         pub content_template: Option<String>,
         #[sea_orm(default_value = true)]

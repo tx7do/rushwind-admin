@@ -16,9 +16,13 @@ pub mod bi_dashboards {
         #[sea_orm(comment = "enum(DASHBOARD,SCREEN,TEMPLATE).")]
         pub kind: Option<String>,
         pub remark: Option<String>,
-        #[sea_orm(comment = "Dashboard JSON (the designer schema verbatim; pass-through only, same doctrine as print templates).")]
+        #[sea_orm(
+            comment = "Dashboard JSON (the designer schema verbatim; pass-through only, same doctrine as print templates)."
+        )]
         pub payload: Option<String>,
-        #[sea_orm(comment = "Chart-count denormalized column (from payload.charts; listed directly without parsing).")]
+        #[sea_orm(
+            comment = "Chart-count denormalized column (from payload.charts; listed directly without parsing)."
+        )]
         #[sea_orm(default_value = 0)]
         pub chart_count: Option<u32>,
         #[sea_orm(comment = "Theme-preset denormalized column (from payload.theme.key).")]
@@ -30,7 +34,9 @@ pub mod bi_dashboards {
         #[sea_orm(comment = "Whether shared within the tenant (false = creator-only visibility).")]
         #[sea_orm(default_value = false)]
         pub is_public: Option<bool>,
-        #[sea_orm(comment = "Optimistic-lock version: updates echo the version they read, conflicts reject; +1 on a successful save.")]
+        #[sea_orm(
+            comment = "Optimistic-lock version: updates echo the version they read, conflicts reject; +1 on a successful save."
+        )]
         #[sea_orm(default_value = 1)]
         pub version: Option<u32>,
         #[sea_orm(default_value = true)]
@@ -62,14 +68,18 @@ pub mod bi_dashboard_revisions {
         pub tenant_id: Option<i64>,
         #[sea_orm(comment = "Owning dashboard id.")]
         pub dashboard_id: Option<i64>,
-        #[sea_orm(comment = "The dashboard version this snapshot corresponds to (the pre-save old version).")]
+        #[sea_orm(
+            comment = "The dashboard version this snapshot corresponds to (the pre-save old version)."
+        )]
         #[sea_orm(default_value = 0)]
         pub version: Option<u32>,
         #[sea_orm(comment = "The pre-save name snapshot (written back together on restore).")]
         pub name: Option<String>,
         #[sea_orm(comment = "The pre-save dashboard JSON snapshot (pass-through only).")]
         pub payload: Option<String>,
-        #[sea_orm(comment = "Snapshot source (SAVE = a regular save; RESTORE = the pre-restore keeper).")]
+        #[sea_orm(
+            comment = "Snapshot source (SAVE = a regular save; RESTORE = the pre-restore keeper)."
+        )]
         #[sea_orm(default_value = "SAVE")]
         pub source: Option<String>,
         pub created_by: Option<i64>,

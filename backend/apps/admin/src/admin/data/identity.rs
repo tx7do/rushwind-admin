@@ -10,7 +10,9 @@ pub mod sys_users {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub tenant_id: Option<i64>,
-        #[sea_orm(comment = "Login name (unique per tenant; the platform seed account is `admin`).")]
+        #[sea_orm(
+            comment = "Login name (unique per tenant; the platform seed account is `admin`)."
+        )]
         pub username: String,
         pub nickname: Option<String>,
         pub realname: Option<String>,
@@ -167,7 +169,9 @@ pub mod sys_user_org_units {
         pub tenant_id: Option<i64>,
         pub user_id: Option<i64>,
         pub org_unit_id: Option<i64>,
-        #[sea_orm(comment = "Denormalized position column (the position context brought in with the org; nullable).")]
+        #[sea_orm(
+            comment = "Denormalized position column (the position context brought in with the org; nullable)."
+        )]
         pub position_id: Option<i64>,
         pub start_at: Option<DateTimeWithTimeZone>,
         pub end_at: Option<DateTimeWithTimeZone>,
@@ -401,7 +405,9 @@ pub mod sys_plan_modules {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub plan_id: i64,
-        #[sea_orm(comment = "enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK).")]
+        #[sea_orm(
+            comment = "enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK)."
+        )]
         pub module: Option<String>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,

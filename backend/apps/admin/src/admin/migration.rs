@@ -1453,8 +1453,9 @@ mod tests {
     fn comment_statements_follow_the_entity_catalog() {
         let statements = comment_statements::<data::sys_users::Entity>();
         assert!(
-            statements.iter().any(|s| s
-                .starts_with("COMMENT ON COLUMN \"sys_users\".\"username\" IS '")),
+            statements
+                .iter()
+                .any(|s| s.starts_with("COMMENT ON COLUMN \"sys_users\".\"username\" IS '")),
             "username comment missing: {statements:?}"
         );
         // Apostrophes double up instead of breaking the literal.

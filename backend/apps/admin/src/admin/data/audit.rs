@@ -58,7 +58,9 @@ pub mod sys_operation_audit_logs {
         pub username: Option<String>,
         pub resource_type: Option<String>,
         pub resource_id: Option<String>,
-        #[sea_orm(comment = "enum(CREATE,UPDATE,DELETE,READ,ASSIGN,UNASSIGN,EXPORT,IMPORT,OTHER).")]
+        #[sea_orm(
+            comment = "enum(CREATE,UPDATE,DELETE,READ,ASSIGN,UNASSIGN,EXPORT,IMPORT,OTHER)."
+        )]
         pub action: Option<String>,
         #[sea_orm(comment = "jsonb.")]
         pub before_data: Option<Json>,

@@ -392,9 +392,7 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         let tid = tenant_of(&ctx);
         let (rows, total) = self.repo(&ctx).paged_list(tid, &req).await?;
         // The platform seed account is hidden from every tenant-side listing (issue #23).
-        let hide_seed = operator_of(&ctx)
-            .map(|p| p.tenant_id != 0)
-            .unwrap_or(false);
+        let hide_seed = operator_of(&ctx).map(|p| p.tenant_id != 0).unwrap_or(false);
         let (rows, total) = if hide_seed {
             let before = rows.len();
             let kept: Vec<_> = rows

@@ -359,16 +359,14 @@ impl PermissionService {
     ///     yields exactly its code (the tutorial 09 shape: the code mirrors
     ///     the module's own menu, but `menu_code`'s first-segment drop mangles
     ///     it — `/notice/notices` derives `notice:view`).
+    ///
     /// Owned rows still MERGE in place when the derivation does hit their
     /// code; they just survive the delete segment.
     fn is_module_owned_permission(r: &crate::data::sys_permissions::Model) -> bool {
         let Some((module, _)) = r.code.split_once(':') else {
             return false;
         };
-        if module.is_empty() || module == "sys" {
-            return false;
-        }
-        true
+        !(module.is_empty() || module == "sys")
     }
 
     /// SyncPermissions: truncate biz permissions + groups, rebuild from
@@ -808,9 +806,7 @@ impl PermissionService {
         // row and cascade its role grants / endpoint / menu bindings (the
         let mut gone_ids: Vec<i64> = existing_by_code
             .iter()
-            .filter(|(code, r)| {
-                !merge_hit.contains(*code) && !Self::is_module_owned_permission(r)
-            })
+            .filter(|(code, r)| !merge_hit.contains(*code) && !Self::is_module_owned_permission(r))
             .map(|(_, r)| r.id)
             .collect();
         gone_ids.extend(duplicate_ids);
@@ -1431,8 +1427,13 @@ mod sync_tests {
 
         // The tutorial 09 shapes: a prefixed module code and a code mirroring
         // the module's own menu, both menu-bound.
-        let prefixed =
-            plant_perm(db, "公告维护", "template:manage_notice", Some(module_group.id)).await;
+        let prefixed = plant_perm(
+            db,
+            "公告维护",
+            "template:manage_notice",
+            Some(module_group.id),
+        )
+        .await;
         let menu_mirror = plant_perm(db, "公告查看", "notice:notice:view", None).await;
         for (perm_id, menu_id) in [(&prefixed, notices.id), (&menu_mirror, notices.id)] {
             crate::data::sys_permission_menus::ActiveModel {
@@ -1482,7 +1483,10 @@ mod sync_tests {
             codes.contains(&"notice:notice:view".to_string()),
             "镜像菜单的模块码幸存: {codes:?}"
         );
-        assert!(!codes.contains(&"stray".to_string()), "无前缀无绑定的遗留仍被收敛");
+        assert!(
+            !codes.contains(&"stray".to_string()),
+            "无前缀无绑定的遗留仍被收敛"
+        );
 
         // The role grant and the menu binding of the prefixed code survive too.
         assert!(crate::data::sys_role_permissions::Entity::find()

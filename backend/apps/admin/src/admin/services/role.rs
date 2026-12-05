@@ -662,7 +662,11 @@ mod tests {
     #[test]
     fn update_gate_lets_a_reserved_row_keep_its_own_code() {
         // Issues #21/#22: the edit form resubmits the stored code — self-keep passes
-        for own in ["platform:admin", "template:tenant:manager", "tenant:manager"] {
+        for own in [
+            "platform:admin",
+            "template:tenant:manager",
+            "tenant:manager",
+        ] {
             assert!(
                 !RoleService::reserved_code_rejected(own, own),
                 "{own} must stay editable"
@@ -674,9 +678,15 @@ mod tests {
             "template:tenant:manager"
         ));
         // A normal row still cannot squat a reserved namespace
-        assert!(RoleService::reserved_code_rejected("tenant:ops", "platform:admin"));
+        assert!(RoleService::reserved_code_rejected(
+            "tenant:ops",
+            "platform:admin"
+        ));
         // A normal row's ordinary code change passes
-        assert!(!RoleService::reserved_code_rejected("tenant:ops", "tenant:viewer"));
+        assert!(!RoleService::reserved_code_rejected(
+            "tenant:ops",
+            "tenant:viewer"
+        ));
     }
 
     #[test]

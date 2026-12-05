@@ -12,9 +12,13 @@ pub mod sys_roles {
         pub tenant_id: Option<i64>,
         pub name: String,
         pub code: String,
-        #[sea_orm(comment = "Parent role (permission inheritance: the child's permission set must")]
+        #[sea_orm(
+            comment = "Parent role (permission inheritance: the child's permission set must"
+        )]
         pub parent_id: Option<i64>,
-        #[sea_orm(comment = "Default landing route: the login landing page for this role's users;")]
+        #[sea_orm(
+            comment = "Default landing route: the login landing page for this role's users;"
+        )]
         pub home_path: Option<String>,
         #[sea_orm(default_value = false)]
         pub is_protected: Option<bool>,
@@ -145,7 +149,9 @@ pub mod sys_permission_groups {
         pub id: i64,
         pub parent_id: Option<i64>,
         pub name: String,
-        #[sea_orm(comment = "Natural key (the sync MERGE alignment anchor): derived groups = menu full-path segments (\"system\", \"dashboard\", …), seeded groups =")]
+        #[sea_orm(
+            comment = "Natural key (the sync MERGE alignment anchor): derived groups = menu full-path segments (\"system\", \"dashboard\", …), seeded groups ="
+        )]
         pub code: Option<String>,
         pub module: Option<String>,
         pub path: Option<String>,
@@ -178,7 +184,9 @@ pub mod sys_permission_apis {
         pub permission_id: Option<i64>,
         #[sea_orm(comment = "The legacy api_id binding (an id renumber was a drift); after the")]
         pub api_id: Option<i64>,
-        #[sea_orm(comment = "The bound endpoint-identity snapshot — the same adjudication key the")]
+        #[sea_orm(
+            comment = "The bound endpoint-identity snapshot — the same adjudication key the"
+        )]
         pub endpoint_path: Option<String>,
         pub endpoint_method: Option<String>,
         pub created_by: Option<i64>,
@@ -240,7 +248,9 @@ pub mod sys_menus {
         pub component: Option<String>,
         #[sea_orm(comment = "jsonb MenuMeta.")]
         pub meta: Option<Json>,
-        #[sea_orm(comment = "enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK).")]
+        #[sea_orm(
+            comment = "enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK)."
+        )]
         pub module: Option<String>,
         pub remark: Option<String>,
         #[sea_orm(comment = "enum(OFF,ON) default ON.")]
@@ -267,7 +277,9 @@ pub mod sys_apis {
         #[sea_orm(primary_key)]
         pub id: i64,
         pub description: Option<String>,
-        #[sea_orm(comment = "enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK).")]
+        #[sea_orm(
+            comment = "enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK)."
+        )]
         pub module: Option<String>,
         pub module_description: Option<String>,
         pub business_module: Option<String>,
