@@ -206,6 +206,7 @@ impl MigratorTrait for Migrator {
             Box::new(AiSearchIndexUtcTime),
             Box::new(user_relations),
             Box::new(DeliveryReceiptColumns),
+            Box::new(ChannelTenantIdColumn),
             Box::new(notification_subscription),
             Box::new(TimestamptzColumns),
             Box::new(ColumnComments),
@@ -340,6 +341,36 @@ impl MigrationTrait for DeliveryReceiptColumns {
                 "ALTER TABLE sys_notification_deliveries \
                  ADD COLUMN IF NOT EXISTS sent_at timestamptz, \
                  ADD COLUMN IF NOT EXISTS provider_id varchar",
+            )
+            .await
+            .map(|_| ())
+    }
+
+    async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        Ok(())
+    }
+}
+
+/// The channel tenant-ization column: owning tenant (0 = platform).
+/// PG adds the column with a default so existing rows land at the
+/// platform automatically; the (tenant_id, name) relaxation needs no
+/// index surgery here — the entity-derived DDL never carried a name
+/// unique index on this side (nothing to drop).
+struct ChannelTenantIdColumn;
+
+impl MigrationName for ChannelTenantIdColumn {
+    fn name(&self) -> &str {
+        "m20261206_000003_channel_tenant_id"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for ChannelTenantIdColumn {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        manager
+            .get_connection()
+            .execute_unprepared(
+                "ALTER TABLE sys_notification_channels                  ADD COLUMN IF NOT EXISTS tenant_id bigint DEFAULT 0",
             )
             .await
             .map(|_| ())

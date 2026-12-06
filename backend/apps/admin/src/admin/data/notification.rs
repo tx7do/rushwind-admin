@@ -8,6 +8,17 @@ pub mod sys_notification_channels {
     pub struct Model {
         #[sea_orm(primary_key)]
         pub id: i64,
+        /// Owning tenant (0 = platform-global). Deliberately a plain
+        /// column, no viewer-driven policy: the async dispatch context
+        /// carries no viewer (a fail-closed auto policy would blank the
+        /// channel resolution), transactional mail reads the platform
+        /// SMTP pool across tenants, and the sender reads rows by id —
+        /// tenant isolation lives in the service layer's manual
+        /// predicates (the reference's schema-header doctrine).
+        #[sea_orm(
+            comment = "Owning tenant (0 = platform-global); tenant rows are WEBHOOK/EXT self-service configs."
+        )]
+        pub tenant_id: Option<i64>,
         pub name: String,
         #[sea_orm(comment = "enum(EMAIL,WEBHOOK) default EMAIL.")]
         #[sea_orm(column_name = "type")]

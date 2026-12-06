@@ -33,7 +33,6 @@ fn tag_to_module(tag: &str) -> &'static str {
         | "ConfigService"
         | "AccessKeyService"
         | "ServerMonitorService"
-        | "NotificationChannelService"
         | "OnlineSessionService" => "SYSTEM",
         "FileService" | "FileTransferService" => "FILE",
         "TaskService" => "TASK",
@@ -53,6 +52,11 @@ fn tag_to_module(tag: &str) -> &'static str {
         | "InternalMessageCategoryService"
         | "InternalMessageRecipientService"
         | "NotificationPreferenceService"
+        // Channel tenant-ization: the channel roster joins the
+        // internal-message module (the subscription's ammunition — a
+        // tenant without the in-app module configures no channels), the
+        // same doctrine as the subscription face below it.
+        | "NotificationChannelService"
         // The subscription face rides the internal-message module in the
         // plan whitelist (same doctrine as the preference service: a
         // tenant without the in-app module has no subscription entry).
@@ -583,7 +587,7 @@ mod tests {
             ("RedisCacheMonitorService", "LOG"),
             ("ServerMonitorService", "SYSTEM"),
             ("MonitorAlertService", "SYSTEM"),
-            ("NotificationChannelService", "SYSTEM"),
+            ("NotificationChannelService", "INTERNAL_MESSAGE"),
             ("NotificationService", "SYSTEM"),
             ("NotificationRuleService", "SYSTEM"),
             ("NotificationTemplateService", "SYSTEM"),

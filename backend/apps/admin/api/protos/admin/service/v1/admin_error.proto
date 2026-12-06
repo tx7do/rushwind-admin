@@ -102,7 +102,6 @@ enum AdminErrorReason {
 
     // 429
     TOO_MANY_REQUESTS = 1160 [(errors.code) = 429];          // 请求过多
-    TOO_MANY_ATTEMPTS = 1161 [(errors.code) = 429];          // 登录失败次数过多（限流锁定）【fork 增补：上游无此码，登录链 answer 1161；同步重钉清单时须保留】
 
     // 431
     REQUEST_HEADER_FIELDS_TOO_LARGE = 1170 [(errors.code) = 431]; // 请求头字段过大

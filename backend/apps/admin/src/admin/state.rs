@@ -224,6 +224,24 @@ pub fn tenant_of(ctx: &rushwind_http_binding::ctx::RequestContext) -> i64 {
     operator_of(ctx).map(|p| p.tenant_id).unwrap_or(0)
 }
 
+/// The tenant-or-platform-admin guard (the reference's
+/// `requireTenantOrPlatformAdmin`): self-service faces that tenants
+/// manage their own rows through (subscriptions, tenant-owned
+/// channels). The role claims ride the token (`ita`/`ipa`), set at
+/// login from the role codes — not forgeable after verification.
+pub fn require_tenant_or_platform_admin(
+    payload: &crate::admin::token::UserTokenPayload,
+    resource: &str,
+) -> Result<(), StatusError> {
+    if payload.is_platform_admin == Some(true) || payload.is_tenant_admin == Some(true) {
+        return Ok(());
+    }
+    Err(status_error(
+        "FORBIDDEN",
+        format!("{resource} requires tenant or platform administrator privileges"),
+    ))
+}
+
 // The repository-layer DB failure mapping lives in the framework
 // bridge crate; re-exported so the repositories' paths stay put.
 pub use rushwind_storage_seaorm_support::db_err;

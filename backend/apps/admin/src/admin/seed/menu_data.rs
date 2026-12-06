@@ -113,8 +113,11 @@ pub(super) const ROWS: [MenuSeedRow; 36] = [
         module: "SYSTEM",
         title: "通知管理",
         order: 6,
-        icon: "",
-        authority: &[],
+        icon: "lucide:bell-ring",
+        // Dual role: tenant admins enter the notification domain now
+        // that the channels page is self-service (each sees only their
+        // own rows — the isolation lives in the service predicates).
+        authority: &["sys:platform_admin", "sys:tenant_manager"],
     },
     MenuSeedRow {
         id: 68,
@@ -126,8 +129,10 @@ pub(super) const ROWS: [MenuSeedRow; 36] = [
         module: "SYSTEM",
         title: "通知渠道",
         order: 1,
-        icon: "",
-        authority: &[],
+        icon: "lucide:mail",
+        // Channel tenant-ization: tenant admins self-configure
+        // WEBHOOK/EXT channels (own rows only).
+        authority: &["sys:platform_admin", "sys:tenant_manager"],
     },
     MenuSeedRow {
         id: 73,

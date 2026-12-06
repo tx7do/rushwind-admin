@@ -23,7 +23,7 @@ use sea_orm::{ActiveModelTrait, Set};
 use crate::admin::data::repos::{NotificationChannelRepo, NotificationSubscriptionRepo};
 use crate::admin::data::sys_notification_subscriptions as subs;
 use crate::admin::mapping;
-use crate::admin::state::{db_err, operator_of, status_error, AppState, StatusError};
+use crate::admin::state::{db_err, not_found, operator_of, status_error, AppState, StatusError};
 use crate::proto::notification::service::v1::{
     CreateNotificationSubscriptionRequest, DeleteNotificationSubscriptionRequest,
     GetNotificationSubscriptionRequest, ListNotificationSubscriptionResponse,
@@ -49,19 +49,6 @@ fn subscribable(event_type: &str) -> bool {
 /// and quota — the platform itself (tenant 0) can never trigger them.
 fn tenant_scoped(event_type: &str) -> bool {
     matches!(event_type, "PLAN_EXPIRING" | "QUOTA_EXCEEDED")
-}
-
-fn require_tenant_or_platform_admin(
-    payload: &crate::admin::token::UserTokenPayload,
-    resource: &str,
-) -> Result<(), StatusError> {
-    if payload.is_platform_admin == Some(true) || payload.is_tenant_admin == Some(true) {
-        return Ok(());
-    }
-    Err(status_error(
-        "FORBIDDEN",
-        format!("{resource} requires tenant or platform administrator privileges"),
-    ))
 }
 
 fn sub_proto(r: subs::Model) -> NotificationSubscription {
@@ -173,6 +160,7 @@ fn validate_subscription(data: &NotificationSubscription) -> Result<(), StatusEr
 /// deliberately not — the fan-out judges that live, per dispatch).
 async fn validate_webhook_channel(
     state: &Arc<AppState>,
+    payload: &crate::admin::token::UserTokenPayload,
     data: &NotificationSubscription,
 ) -> Result<(), StatusError> {
     let channel = data
@@ -186,6 +174,14 @@ async fn validate_webhook_channel(
     let row = NotificationChannelRepo::new(&state.db)
         .get_by_id(channel_id)
         .await?;
+    // Strict own-tenancy (channel tenant-ization): a subscription
+    // references its own tenant's channel rows (where the tenant's
+    // self-configured DingTalk/WeCom URLs land); the platform view
+    // references platform rows. A foreign or cross-scope row answers
+    // NotFound — existence across the boundary is not disclosed.
+    if row.tenant_id != Some(payload.tenant_id) {
+        return Err(not_found("notification channel"));
+    }
     let type_name = row.type_column.as_deref().unwrap_or_default();
     if type_name != "WEBHOOK" {
         return Err(status_error(
@@ -231,7 +227,10 @@ impl crate::proto::gen::services::NotificationSubscriptionServiceHandlers
         req: PagingRequest,
     ) -> Result<ListNotificationSubscriptionResponse, StatusError> {
         let payload = operator_of(&ctx)?;
-        require_tenant_or_platform_admin(&payload, "notification subscriptions")?;
+        crate::admin::state::require_tenant_or_platform_admin(
+            &payload,
+            "notification subscriptions",
+        )?;
         let repo = NotificationSubscriptionRepo::new(
             &self.state.db,
             crate::admin::data::Viewer::from_ctx(&ctx),
@@ -249,7 +248,10 @@ impl crate::proto::gen::services::NotificationSubscriptionServiceHandlers
         req: GetNotificationSubscriptionRequest,
     ) -> Result<NotificationSubscription, StatusError> {
         let payload = operator_of(&ctx)?;
-        require_tenant_or_platform_admin(&payload, "notification subscriptions")?;
+        crate::admin::state::require_tenant_or_platform_admin(
+            &payload,
+            "notification subscriptions",
+        )?;
         if req.id == 0 {
             return Err(status_error("BAD_REQUEST", "id is required"));
         }
@@ -266,10 +268,13 @@ impl crate::proto::gen::services::NotificationSubscriptionServiceHandlers
         req: CreateNotificationSubscriptionRequest,
     ) -> Result<NotificationSubscription, StatusError> {
         let payload = operator_of(&ctx)?;
-        require_tenant_or_platform_admin(&payload, "notification subscriptions")?;
+        crate::admin::state::require_tenant_or_platform_admin(
+            &payload,
+            "notification subscriptions",
+        )?;
         let data = crate::admin::state::require_data(req.data)?;
         validate_subscription(&data)?;
-        validate_webhook_channel(&self.state, &data).await?;
+        validate_webhook_channel(&self.state, &payload, &data).await?;
         validate_tenant_scoped_event(&payload, &data)?;
 
         let now = crate::admin::data::now();
@@ -311,10 +316,13 @@ impl crate::proto::gen::services::NotificationSubscriptionServiceHandlers
         req: UpdateNotificationSubscriptionRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
-        require_tenant_or_platform_admin(&payload, "notification subscriptions")?;
+        crate::admin::state::require_tenant_or_platform_admin(
+            &payload,
+            "notification subscriptions",
+        )?;
         let data = crate::admin::state::require_data(req.data)?;
         validate_subscription(&data)?;
-        validate_webhook_channel(&self.state, &data).await?;
+        validate_webhook_channel(&self.state, &payload, &data).await?;
         validate_tenant_scoped_event(&payload, &data)?;
 
         let repo = NotificationSubscriptionRepo::new(
@@ -362,7 +370,10 @@ impl crate::proto::gen::services::NotificationSubscriptionServiceHandlers
         req: DeleteNotificationSubscriptionRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
-        require_tenant_or_platform_admin(&payload, "notification subscriptions")?;
+        crate::admin::state::require_tenant_or_platform_admin(
+            &payload,
+            "notification subscriptions",
+        )?;
         let repo = NotificationSubscriptionRepo::new(
             &self.state.db,
             crate::admin::data::Viewer::from_ctx(&ctx),
@@ -377,7 +388,10 @@ impl crate::proto::gen::services::NotificationSubscriptionServiceHandlers
         req: TestDispatchSubscriptionRequest,
     ) -> Result<TestDispatchSubscriptionResponse, StatusError> {
         let payload = operator_of(&ctx)?;
-        require_tenant_or_platform_admin(&payload, "notification subscriptions")?;
+        crate::admin::state::require_tenant_or_platform_admin(
+            &payload,
+            "notification subscriptions",
+        )?;
         let repo = NotificationSubscriptionRepo::new(
             &self.state.db,
             crate::admin::data::Viewer::from_ctx(&ctx),
@@ -588,6 +602,50 @@ mod tests {
                 .await
                 .is_err(),
             "tenant 0 cannot subscribe to tenant-scoped events"
+        );
+    }
+
+    /// Strict own-tenancy on the WEBHOOK reference (channel
+    /// tenant-ization): a tenant subscription may cite its own tenant's
+    /// channel rows only — a platform row answers NotFound, and the
+    /// platform view cites platform rows happily.
+    #[tokio::test]
+    async fn webhook_reference_is_strictly_own_tenant() {
+        use crate::admin::data::sys_notification_channels as chan;
+        let state = test_state().await;
+        let svc = NotificationSubscriptionService {
+            state: state.clone(),
+        };
+        // A platform EMAIL row (tenant 0).
+        chan::ActiveModel {
+            tenant_id: Set(Some(0)),
+            name: Set("platform-smtp".into()),
+            type_column: Set(Some("EMAIL".into())),
+            status: Set(Some("ON".into())),
+            ..Default::default()
+        }
+        .insert(&state.db)
+        .await
+        .unwrap();
+        let platform_row = chan::Entity::find().one(&state.db).await.unwrap().unwrap();
+        let webhook_type = mapping::notification_channel_kind_of("WEBHOOK");
+        let monitor = mapping::notification_event_type_of("MONITOR_ALERT");
+
+        // The tenant view citing the platform row: NotFound (existence
+        // across the boundary is not disclosed).
+        let req = CreateNotificationSubscriptionRequest {
+            data: Some(NotificationSubscription {
+                event_type: monitor,
+                channel: webhook_type,
+                channel_id: Some(platform_row.id),
+                ..Default::default()
+            }),
+        };
+        assert!(
+            svc.create_notification_subscription(tenant_ctx(), req)
+                .await
+                .is_err(),
+            "a tenant citing a platform channel row is rejected"
         );
     }
 

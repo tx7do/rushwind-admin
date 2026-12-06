@@ -7,7 +7,9 @@ use std::sync::Arc;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
 use crate::admin::mapping;
-use crate::admin::state::{db_err, not_found, operator_of, tenant_of, AppState, StatusError};
+use crate::admin::state::{
+    db_err, not_found, operator_of, status_error, tenant_of, AppState, StatusError,
+};
 use crate::proto::internal_message::service::v1::{
     GetInternalMessageRequest, InternalMessage, ListInternalMessageResponse, RevokeMessageRequest,
     SendMessageRequest, SendMessageResponse, UpdateInternalMessageRequest,
@@ -363,12 +365,37 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
         req: RevokeMessageRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
-        let row = crate::admin::data::internal_messages::Entity::find_by_id(req.message_id)
-            .filter(crate::admin::data::internal_messages::Column::TenantId.eq(payload.tenant_id))
+        // The tenant predicate rides only for tenant viewers (the same
+        // shape as go-crud's TenantPrivacy: a platform viewer passes
+        // all tenants — that is exactly the exemption door the
+        // creator gate below grants); a foreign tenant answers
+        // NotFound, never FORBIDDEN.
+        let mut query = crate::admin::data::internal_messages::Entity::find_by_id(req.message_id);
+        if payload.tenant_id > 0 {
+            query = query
+                .filter(crate::admin::data::internal_messages::Column::TenantId.eq(payload.tenant_id));
+        }
+        let row = query
             .one(&self.state.db)
             .await
             .map_err(db_err)?
             .ok_or_else(|| not_found("internal message"))?;
+        // Revocation is the sender's semantics, gated at the object
+        // level: inside a tenant only the message's creator may revoke
+        // it (global and per-user revocation alike); the platform view
+        // (tid 0) is exempt — the platform's message management and the
+        // system broadcasts revoke through that door. Before this gate
+        // the whole path hung on route permissions and the tenant gate,
+        // so any tenant user holding the revoke permission could revoke
+        // someone else's message. The tenant predicate on the load
+        // doubles as the cross-tenant existence probe: a foreign
+        // message answers NotFound, never FORBIDDEN.
+        if payload.tenant_id > 0 && row.created_by != Some(payload.user_id) {
+            return Err(status_error(
+                "FORBIDDEN",
+                "only the sender can revoke this message",
+            ));
+        }
         crate::admin::data::internal_message_recipients::Entity::delete_many()
             .filter(crate::admin::data::internal_message_recipients::Column::MessageId.eq(row.id))
             .exec(&self.state.db)
@@ -554,5 +581,82 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(m.category_name.as_deref(), Some("通知类"));
+    }
+
+    /// Revocation is the sender's semantics (the object-level gate): in
+    /// a tenant only the message creator may revoke; the platform view
+    /// (tid 0) is exempt.
+    #[tokio::test]
+    async fn revoke_is_creator_only_inside_a_tenant() {
+        let state = test_state().await;
+        let svc = InternalMessageService {
+            state: state.clone(),
+        };
+        // The creator (tenant 5, uid 51) sends; a tenant colleague
+        // (uid 52) fails to revoke; the creator succeeds; a platform
+        // admin revokes another creator's message freely.
+        let mut creator = crate::testsupport::ctx(5, 51);
+        if let Some(claims) = creator.claims.as_mut() {
+            claims.insert("ita".into(), serde_json::json!(true));
+        }
+        let req = SendMessageRequest {
+            title: Some("announcement".into()),
+            content: "body".into(),
+            recipient_user_id: Some(52),
+            ..Default::default()
+        };
+        let sent = svc.send_message(creator.clone(), req).await.unwrap();
+
+        let colleague = crate::testsupport::ctx(5, 52);
+        assert!(
+            svc.revoke_message(
+                colleague,
+                RevokeMessageRequest {
+                    message_id: sent.message_id,
+                    ..Default::default()
+                },
+            )
+            .await
+            .is_err(),
+            "a non-creator tenant user cannot revoke"
+        );
+
+        svc.revoke_message(
+            creator,
+            RevokeMessageRequest {
+                message_id: sent.message_id,
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("the creator revokes their own message");
+
+        // The platform view revokes someone else's message without the
+        // creator gate.
+        let mut platform = crate::testsupport::ctx(0, 1);
+        if let Some(claims) = platform.claims.as_mut() {
+            claims.insert("ipa".into(), serde_json::json!(true));
+        }
+        let sent2 = svc
+            .send_message(
+                crate::testsupport::ctx(5, 51),
+                SendMessageRequest {
+                    title: Some("second".into()),
+                    content: "body".into(),
+                    recipient_user_id: Some(52),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        svc.revoke_message(
+            platform,
+            RevokeMessageRequest {
+                message_id: sent2.message_id,
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("the platform view is exempt from the creator gate");
     }
 }

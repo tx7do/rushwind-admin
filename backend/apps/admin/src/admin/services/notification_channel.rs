@@ -11,7 +11,9 @@ use std::sync::Arc;
 use sea_orm::{ActiveModelTrait, Set};
 
 use crate::admin::mapping;
-use crate::admin::state::{db_err, operator_of, require_data, status_error, AppState, StatusError};
+use crate::admin::state::{
+    db_err, not_found, operator_of, require_data, status_error, AppState, StatusError,
+};
 use crate::proto::notification_channel::service::v1::ChannelSchema;
 use crate::proto::notification_channel::service::v1::{
     CreateNotificationChannelRequest, DeleteNotificationChannelRequest,
@@ -41,6 +43,7 @@ fn channel_proto(r: crate::admin::data::sys_notification_channels::Model) -> Not
         id: Some(r.id),
         name: Some(r.name),
         r#type: mapping::notification_channel_type_of(&type_name),
+        tenant_id: r.tenant_id,
         smtp_host: r.smtp_host,
         smtp_port: r.smtp_port,
         smtp_username: r.smtp_username,
@@ -95,6 +98,28 @@ fn channel_proto(r: crate::admin::data::sys_notification_channels::Model) -> Not
 
 pub struct NotificationChannelService {
     pub state: Arc<AppState>,
+}
+
+/// Channel ownership (the tenant-ization's read/write gate): a tenant
+/// admin may only touch their own rows, the platform view (tid 0) is
+/// unrestricted. Absent and foreign answer the same NotFound — owning
+/// up to a row's existence across tenants is a leak.
+fn ensure_channel_owned(
+    payload: &crate::admin::token::UserTokenPayload,
+    row: &crate::admin::data::sys_notification_channels::Model,
+) -> Result<(), StatusError> {
+    if payload.tenant_id > 0 && row.tenant_id != Some(payload.tenant_id) {
+        return Err(not_found("notification channel"));
+    }
+    Ok(())
+}
+
+/// The tenant self-service type boundary: WEBHOOK (group-robot
+/// URL/secret) and the EXT_* registry types are tenant-creatable;
+/// EMAIL/SMS are the platform's shared infrastructure and metered
+/// spend, platform-exclusive.
+fn is_tenant_creatable_channel_type(type_name: &str) -> bool {
+    type_name == "WEBHOOK" || is_ext_type(type_name)
 }
 
 /// settings write normalization: the plaintext JSON validates required
@@ -232,6 +257,13 @@ fn apply_fields(
     crate::set_masked!(opt_named mask, a, status, "enabled", data.enabled, |v: &bool| Some(
         if *v { "ON".into() } else { "OFF".into() }
     ));
+    // The type column IS rewritable through the update (the reference's
+    // copier takes the whole DTO; the type-boundary guard upstream of
+    // apply_fields judges tenant flips). Wire name "type" ≠ column
+    // `type_column`.
+    crate::set_masked!(opt_named mask, a, type_column, "type", data.r#type, |v: &i32| {
+        mapping::notification_channel_type_str(*v).map(|s| s.to_string())
+    });
     crate::set_masked!(opt mask, a, sms_provider, data.sms_provider, |v: &i32| {
         mapping::notification_sms_provider_str(*v).map(|s| s.to_string())
     });
@@ -261,11 +293,15 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
 {
     async fn list_notification_channel(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListNotificationChannelResponse, StatusError> {
+        let payload = operator_of(&ctx)?;
+        crate::admin::state::require_tenant_or_platform_admin(&payload, "notification channels")?;
         let repo = crate::admin::data::repos::NotificationChannelRepo::new(&self.state.db);
-        let (rows, total) = repo.paged_list(&req).await?;
+        // A tenant admin lists their own rows; the platform view (tid 0)
+        // lists everything.
+        let (rows, total) = repo.paged_list_for_tenant(payload.tenant_id, &req).await?;
         Ok(ListNotificationChannelResponse {
             items: rows.into_iter().map(channel_proto).collect(),
             total: total as i64,
@@ -274,11 +310,15 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
 
     async fn get_notification_channel(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetNotificationChannelRequest,
     ) -> Result<NotificationChannel, StatusError> {
+        let payload = operator_of(&ctx)?;
+        crate::admin::state::require_tenant_or_platform_admin(&payload, "notification channels")?;
         let repo = crate::admin::data::repos::NotificationChannelRepo::new(&self.state.db);
-        Ok(channel_proto(repo.get_by_id(req.id).await?))
+        let row = repo.get_by_id(req.id).await?;
+        ensure_channel_owned(&payload, &row)?;
+        Ok(channel_proto(row))
     }
 
     async fn create_notification_channel(
@@ -287,11 +327,30 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
         req: CreateNotificationChannelRequest,
     ) -> Result<NotificationChannel, StatusError> {
         let payload = operator_of(&ctx)?;
+        crate::admin::state::require_tenant_or_platform_admin(&payload, "notification channels")?;
         let data = require_data(req.data)?;
         let type_name = data
             .r#type
             .and_then(mapping::notification_channel_type_str)
             .unwrap_or("EMAIL");
+        // Tenant self-service boundary (channel tenant-ization): a
+        // tenant admin creates only WEBHOOK/EXT rows and the ownership
+        // lands on the operator's tenant (a client-carried tenantId
+        // never writes); the platform creates platform-global rows
+        // (tenant 0).
+        let tenant_id = if payload.tenant_id > 0 {
+            if !is_tenant_creatable_channel_type(type_name) {
+                return Err(status_error(
+                    "FORBIDDEN",
+                    format!(
+                        "channel type {type_name} is platform-managed: tenants may only create WEBHOOK or EXT (IM/group chat) channels"
+                    ),
+                ));
+            }
+            payload.tenant_id
+        } else {
+            0
+        };
         let settings = match data.settings.as_deref().filter(|s| !s.is_empty()) {
             Some(s) => Some(normalize_settings_for_store(type_name, s)?),
             None => {
@@ -304,6 +363,7 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
         };
         let inserted = crate::admin::data::sys_notification_channels::ActiveModel {
             name: Set(data.name.unwrap_or_default()),
+            tenant_id: Set(Some(tenant_id)),
             type_column: Set(Some(type_name.into())),
             smtp_host: Set(data.smtp_host),
             smtp_port: Set(data.smtp_port),
@@ -354,14 +414,38 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: UpdateNotificationChannelRequest,
     ) -> Result<Empty, StatusError> {
+        if req.id == 0 {
+            return Err(status_error("BAD_REQUEST", "id is required"));
+        }
         let payload = operator_of(&ctx)?;
+        crate::admin::state::require_tenant_or_platform_admin(&payload, "notification channels")?;
         let repo = crate::admin::data::repos::NotificationChannelRepo::new(&self.state.db);
         let row = repo.get_by_id(req.id).await?;
+        // Ownership before the settings merge: a tenant admin must not
+        // even read a foreign row's ciphertext through the merge path.
+        ensure_channel_owned(&payload, &row)?;
         let type_name = row.type_column.clone().unwrap_or_default();
         let mut a: crate::admin::data::sys_notification_channels::ActiveModel = row.into();
         if let Some(data) = &req.data {
             // Field writes go through the update_mask whitelist gate (no mask = the legacy full-commit).
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
+            // A tenant admin cannot flip their row's type onto a
+            // platform-managed one; judged only when the payload
+            // explicitly carries the type (an unmasked update without
+            // it leaves the type alone).
+            if payload.tenant_id > 0 {
+                if let Some(t) = data.r#type {
+                    let target = mapping::notification_channel_type_str(t).unwrap_or_default();
+                    if !is_tenant_creatable_channel_type(target) {
+                        return Err(status_error(
+                            "FORBIDDEN",
+                            format!(
+                                "channel type {target} is platform-managed: tenants may only create WEBHOOK or EXT (IM/group chat) channels"
+                            ),
+                        ));
+                    }
+                }
+            }
             apply_fields(&mut a, data, &mask);
             // The settings domain passes its own gate: selected + a non-empty
             // JSON payload → the sensitive-empty-keep merge write (the merge
@@ -394,11 +478,17 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
 
     async fn delete_notification_channel(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeleteNotificationChannelRequest,
     ) -> Result<Empty, StatusError> {
+        if req.id == 0 {
+            return Err(status_error("BAD_REQUEST", "id is required"));
+        }
+        let payload = operator_of(&ctx)?;
+        crate::admin::state::require_tenant_or_platform_admin(&payload, "notification channels")?;
         let repo = crate::admin::data::repos::NotificationChannelRepo::new(&self.state.db);
-        repo.get_by_id(req.id).await?;
+        let row = repo.get_by_id(req.id).await?;
+        ensure_channel_owned(&payload, &row)?;
         repo.delete_by_id(req.id).await?;
         Ok(Empty {})
     }
@@ -423,10 +513,18 @@ impl crate::proto::gen::services::NotificationChannelServiceHandlers
 
     async fn list_channel_schemas(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         _req: Empty,
     ) -> Result<ListChannelSchemasResponse, StatusError> {
-        // The extended-channel schema registry (39 entries; the frontend dynamic form's data source).
+        // The extended-channel schema registry (39 entries; the frontend
+        // dynamic form's data source) — a tenant admin building their
+        // own EXT channels needs it, so the gate matches the channel
+        // CRUD's.
+        let payload = operator_of(&ctx)?;
+        crate::admin::state::require_tenant_or_platform_admin(
+            &payload,
+            "notification channel schemas",
+        )?;
         Ok(ListChannelSchemasResponse {
             items: channel_schemas::schemas(),
         })
@@ -452,14 +550,10 @@ impl NotificationChannelService {
             return Err(status_error("BAD_REQUEST", "recipient is required"));
         }
         let payload = operator_of(&ctx)?;
-        if payload.is_platform_admin != Some(true) {
-            return Err(status_error(
-                "FORBIDDEN",
-                "only platform admin can test notification channels",
-            ));
-        }
+        crate::admin::state::require_tenant_or_platform_admin(&payload, "notification channels")?;
         let repo = crate::admin::data::repos::NotificationChannelRepo::new(&self.state.db);
         let row = repo.get_by_id(id).await?;
+        ensure_channel_owned(&payload, &row)?;
         let type_name = match forced_type {
             Some(t) => {
                 if row.type_column.as_deref() != Some(t) {
@@ -568,8 +662,28 @@ mod tests {
     use crate::testsupport::{ctx, test_state};
     use sea_orm::{EntityTrait, Set};
 
+    /// The platform-admin ctx (tid 0 + the ipa claim): the channel CRUD's
+    /// unrestricted view.
+    fn platform_ctx() -> rushwind_http_binding::ctx::RequestContext {
+        let mut c = ctx(0, 1);
+        if let Some(claims) = c.claims.as_mut() {
+            claims.insert("ipa".into(), serde_json::json!(true));
+        }
+        c
+    }
+
+    /// The tenant-admin ctx (tid 5 + the ita claim): the self-service view.
+    fn tenant_ctx() -> rushwind_http_binding::ctx::RequestContext {
+        let mut c = ctx(5, 51);
+        if let Some(claims) = c.claims.as_mut() {
+            claims.insert("ita".into(), serde_json::json!(true));
+        }
+        c
+    }
+
     async fn plant(db: &sea_orm::DatabaseConnection, name: &str) -> channels::Model {
         channels::ActiveModel {
+            tenant_id: Set(Some(0)),
             name: Set(name.into()),
             type_column: Set(Some("EMAIL".into())),
             smtp_host: Set(Some("smtp.example.com".into())),
@@ -619,7 +733,7 @@ mod tests {
         let row = plant(db, "旧渠道").await;
 
         svc.update_notification_channel(
-            ctx(0, 9),
+            platform_ctx(),
             update_req(
                 row.id,
                 NotificationChannel {
@@ -663,7 +777,7 @@ mod tests {
 
         // No mask: None leaves the column alone.
         svc.update_notification_channel(
-            ctx(0, 9),
+            platform_ctx(),
             UpdateNotificationChannelRequest {
                 id: row.id,
                 data: Some(NotificationChannel {
@@ -685,7 +799,7 @@ mod tests {
 
         // Selected: None clears the column.
         svc.update_notification_channel(
-            ctx(0, 9),
+            platform_ctx(),
             update_req(row.id, NotificationChannel::default(), &["smtp_host"]),
         )
         .await
@@ -760,5 +874,227 @@ mod tests {
         assert!(wecom.needs_target);
         assert_eq!(wecom.fields.len(), 4);
         assert!(wecom.fields[1].sensitive);
+    }
+
+    // ---- channel tenant-ization ----
+
+    /// A platform EMAIL row is invisible to a tenant admin in every face
+    /// (list/get/update/delete/test-send answer without disclosing it),
+    /// and the platform view still sees everything.
+    #[tokio::test]
+    async fn tenant_isolation_over_platform_rows() {
+        let state = test_state().await;
+        let svc = NotificationChannelService {
+            state: state.clone(),
+        };
+        let row = plant(&state.db, "platform-smtp").await;
+
+        let list = svc
+            .list_notification_channel(tenant_ctx(), PagingRequest::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            list.total, 0,
+            "the tenant list carries none of the platform rows"
+        );
+
+        assert!(
+            svc.get_notification_channel(
+                tenant_ctx(),
+                GetNotificationChannelRequest { id: row.id }
+            )
+            .await
+            .is_err(),
+            "a foreign row reads as NotFound"
+        );
+        assert!(
+            svc.delete_notification_channel(
+                tenant_ctx(),
+                DeleteNotificationChannelRequest { id: row.id }
+            )
+            .await
+            .is_err(),
+            "a foreign row deletes as NotFound"
+        );
+
+        let list = svc
+            .list_notification_channel(platform_ctx(), PagingRequest::default())
+            .await
+            .unwrap();
+        assert_eq!(list.total, 1, "the platform view lists everything");
+    }
+
+    /// The tenant type boundary: WEBHOOK saves (ownership stamped with
+    /// the operator's tenant), EMAIL/SMS refuse as platform-managed; the
+    /// platform keeps creating platform-global EMAIL rows.
+    #[tokio::test]
+    async fn tenant_create_type_boundary_and_stamping() {
+        let state = test_state().await;
+        let svc = NotificationChannelService {
+            state: state.clone(),
+        };
+        let webhook_type = mapping::notification_channel_type_of("WEBHOOK");
+        let email_type = mapping::notification_channel_type_of("EMAIL");
+        let sms_type = mapping::notification_channel_type_of("SMS");
+
+        let webhook = svc
+            .create_notification_channel(
+                tenant_ctx(),
+                CreateNotificationChannelRequest {
+                    data: Some(NotificationChannel {
+                        name: Some("tenant-dingtalk".into()),
+                        r#type: webhook_type,
+                        webhook_url: Some(
+                            "https://oapi.dingtalk.com/robot/send?access_token=x".into(),
+                        ),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("tenant WEBHOOK saves");
+        assert_eq!(
+            webhook.tenant_id,
+            Some(5),
+            "ownership stamps the operator's tenant"
+        );
+
+        assert!(
+            svc.create_notification_channel(
+                tenant_ctx(),
+                CreateNotificationChannelRequest {
+                    data: Some(NotificationChannel {
+                        name: Some("tenant-smtp".into()),
+                        r#type: email_type,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .is_err(),
+            "EMAIL is platform-managed"
+        );
+        assert!(
+            svc.create_notification_channel(
+                tenant_ctx(),
+                CreateNotificationChannelRequest {
+                    data: Some(NotificationChannel {
+                        name: Some("tenant-sms".into()),
+                        r#type: sms_type,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .is_err(),
+            "SMS is platform-managed"
+        );
+
+        let platform_row = svc
+            .create_notification_channel(
+                platform_ctx(),
+                CreateNotificationChannelRequest {
+                    data: Some(NotificationChannel {
+                        name: Some("platform-smtp".into()),
+                        r#type: email_type,
+                        smtp_host: Some("smtp.example.com".into()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("platform EMAIL saves");
+        assert_eq!(
+            platform_row.tenant_id,
+            Some(0),
+            "platform rows land at tenant 0"
+        );
+    }
+
+    /// A tenant admin cannot flip their own row onto a platform-managed
+    /// type; the same flip under the platform ctx passes. An unmasked
+    /// update without the type field leaves the type alone.
+    #[tokio::test]
+    async fn tenant_cannot_flip_type_to_platform_managed() {
+        let state = test_state().await;
+        let svc = NotificationChannelService {
+            state: state.clone(),
+        };
+        let webhook_type = mapping::notification_channel_type_of("WEBHOOK");
+        let email_type = mapping::notification_channel_type_of("EMAIL");
+
+        let row = svc
+            .create_notification_channel(
+                tenant_ctx(),
+                CreateNotificationChannelRequest {
+                    data: Some(NotificationChannel {
+                        name: Some("tenant-hook".into()),
+                        r#type: webhook_type,
+                        webhook_url: Some("https://example.com/hook".into()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(
+            svc.update_notification_channel(
+                tenant_ctx(),
+                update_req(
+                    row.id.unwrap_or_default(),
+                    NotificationChannel {
+                        name: Some("renamed".into()),
+                        r#type: email_type,
+                        ..Default::default()
+                    },
+                    &["name", "type"],
+                ),
+            )
+            .await
+            .is_err(),
+            "the tenant's type flip onto EMAIL refuses"
+        );
+
+        // No type in the payload: the rename goes through untouched.
+        svc.update_notification_channel(
+            tenant_ctx(),
+            update_req(
+                row.id.unwrap_or_default(),
+                NotificationChannel {
+                    name: Some("renamed".into()),
+                    ..Default::default()
+                },
+                &["name"],
+            ),
+        )
+        .await
+        .unwrap();
+        let fresh = row_by_id(&state.db, row.id.unwrap_or_default()).await;
+        assert_eq!(fresh.name, "renamed");
+        assert_eq!(fresh.type_column.as_deref(), Some("WEBHOOK"));
+
+        // The platform can do the same flip.
+        svc.update_notification_channel(
+            platform_ctx(),
+            update_req(
+                row.id.unwrap_or_default(),
+                NotificationChannel {
+                    r#type: email_type,
+                    smtp_host: Some("smtp.example.com".into()),
+                    ..Default::default()
+                },
+                &["type"],
+            ),
+        )
+        .await
+        .unwrap();
+        let fresh = row_by_id(&state.db, row.id.unwrap_or_default()).await;
+        assert_eq!(fresh.type_column.as_deref(), Some("EMAIL"));
     }
 }
