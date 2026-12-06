@@ -30,6 +30,7 @@ struct EntityMigrations {
     bi_revisions: EntityTablesMigration,
     ai_agent_revisions: EntityTablesMigration,
     user_relations: EntityTablesMigration,
+    notification_subscription: EntityTablesMigration,
 }
 
 impl EntityMigrations {
@@ -123,6 +124,13 @@ impl EntityMigrations {
             .table::<data::sys_user_org_units::Entity>()
             .table::<data::sys_user_positions::Entity>()
             .build();
+        // The tenant-level subscription table (supplementary delivery
+        // lists): landed with the 2026-12-06 notification train; existing
+        // environments rebuild via this migration, fresh runs include it.
+        let notification_subscription =
+            EntityTables::new("m20261206_000001_notification_subscription", backend)
+                .table::<data::sys_notification_subscriptions::Entity>()
+                .build();
         Self {
             init,
             notification,
@@ -134,6 +142,7 @@ impl EntityMigrations {
             bi_revisions,
             ai_agent_revisions,
             user_relations,
+            notification_subscription,
         }
     }
 
@@ -151,6 +160,7 @@ impl EntityMigrations {
             self.bi_revisions,
             self.ai_agent_revisions,
             self.user_relations,
+            self.notification_subscription,
         ]
     }
 }
@@ -168,6 +178,7 @@ impl MigratorTrait for Migrator {
             bi_revisions,
             ai_agent_revisions,
             user_relations,
+            notification_subscription,
         } = EntityMigrations::new(DatabaseBackend::Postgres);
         vec![
             Box::new(init),
@@ -194,6 +205,8 @@ impl MigratorTrait for Migrator {
             Box::new(PermissionGroupCode),
             Box::new(AiSearchIndexUtcTime),
             Box::new(user_relations),
+            Box::new(DeliveryReceiptColumns),
+            Box::new(notification_subscription),
             Box::new(TimestamptzColumns),
             Box::new(ColumnComments),
         ]
@@ -296,6 +309,37 @@ impl MigrationTrait for ChannelSettingsSmsColumns {
                  ADD COLUMN IF NOT EXISTS sms_app_id varchar, \
                  ADD COLUMN IF NOT EXISTS sms_region varchar, \
                  ADD COLUMN IF NOT EXISTS smtp_from_name varchar",
+            )
+            .await
+            .map(|_| ())
+    }
+
+    async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        Ok(())
+    }
+}
+
+/// The delivery-ledger receipt columns (the outbound-provider
+/// reconciliation face): `sent_at` marks completion for SENT rows,
+/// `provider_id` carries the provider-side message/request id. PG adds
+/// columns without backfill; legacy NULL rows mean "no receipt recorded".
+struct DeliveryReceiptColumns;
+
+impl MigrationName for DeliveryReceiptColumns {
+    fn name(&self) -> &str {
+        "m20261206_000002_delivery_receipt_columns"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for DeliveryReceiptColumns {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        manager
+            .get_connection()
+            .execute_unprepared(
+                "ALTER TABLE sys_notification_deliveries \
+                 ADD COLUMN IF NOT EXISTS sent_at timestamptz, \
+                 ADD COLUMN IF NOT EXISTS provider_id varchar",
             )
             .await
             .map(|_| ())
@@ -1353,6 +1397,7 @@ impl MigrationTrait for ColumnComments {
             data::sys_notification_deliveries::Entity,
             data::sys_notification_rules::Entity,
             data::sys_notification_preferences::Entity,
+            data::sys_notification_subscriptions::Entity,
             data::sys_notification_templates::Entity,
             data::sys_monitor_alert_rules::Entity,
             data::bi_dashboards::Entity,
@@ -1399,7 +1444,7 @@ mod tests {
         let applied = <SqliteTestMigrator as MigratorTrait>::get_applied_migrations(&db)
             .await
             .expect("applied list");
-        assert_eq!(applied.len(), 10);
+        assert_eq!(applied.len(), 11);
         assert_eq!(
             applied[0].name(),
             "m20250915_000001_init",
@@ -1420,6 +1465,7 @@ mod tests {
             "sys_ai_agent_revisions",
             "sys_user_org_units",
             "sys_user_positions",
+            "notification_subscriptions",
         ] {
             let hit = db
                 .query_one_raw(sea_orm::Statement::from_string(
@@ -1443,7 +1489,7 @@ mod tests {
         let applied = <SqliteTestMigrator as MigratorTrait>::get_applied_migrations(&db)
             .await
             .expect("applied list");
-        assert_eq!(applied.len(), 10, "re-up must not duplicate tracker rows");
+        assert_eq!(applied.len(), 11, "re-up must not duplicate tracker rows");
     }
 
     /// The comment migration re-emits the entity comments (issue #17): the

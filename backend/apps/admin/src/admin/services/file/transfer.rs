@@ -55,6 +55,43 @@ impl FileTransferService {
                 "file exceeds the 50MiB upload limit",
             ));
         }
+        // The plan STORAGE hard gate: current usage + this upload beyond
+        // the ceiling refuses (platform users have no plan; metering
+        // failure is fail-open). Rejection fires the instant quota
+        // notice before the error goes out — subscribers hear "the
+        // upload bounced" immediately, the daily watermark scan is the
+        // second, calmer channel.
+        if payload.tenant_id > 0 {
+            let repo = crate::admin::data::repos::TenantRepo::new(&self.state.db);
+            let used = repo.storage_used_bytes(payload.tenant_id).await;
+            let limits =
+                crate::admin::services::tenant::plan_quota_limits(&self.state, payload.tenant_id)
+                    .await;
+            if let Some(limit) = limits.get("STORAGE") {
+                if used + bytes.len() as i64 > *limit {
+                    crate::admin::services::notification_dispatch::notify_quota_rejected_async(
+                        &self.state,
+                        payload.tenant_id,
+                        "STORAGE",
+                        *limit,
+                        used,
+                    )
+                    .await;
+                    // The reference's storage-domain error: 413 with the
+                    // FILE_TOO_LARGE reason (the quota line rides in the
+                    // message — the storage error table's own entry).
+                    return Err(
+                        rushwind_http_binding::envelope::StatusError::new(
+                            413,
+                            "FILE_TOO_LARGE",
+                            format!(
+                                "plan storage quota: plan quota exceeded: STORAGE limit {limit} reached (current {used})"
+                            ),
+                        ),
+                    );
+                }
+            }
+        }
         let mut mime = req.mime.clone().unwrap_or_default();
         if mime.is_empty() {
             return Err(status_error("BAD_REQUEST", "unknown mime type"));

@@ -7,7 +7,9 @@
 #   backend/apps/admin/api/sync-protos.sh --check   # CI 门：校验 api/protos 与 MANIFEST 一致（防手改），
 #                                       #        并对比源仓（漂移报告，发现漂移时退出码 2）
 #
-# 字节归一化：UTF-8 BOM 剥除（源仓有 2 个文件带 BOM：protoc 容忍、protox 拒绝）。
+# 字节归一化：UTF-8 BOM 剥除（源仓有 2 个文件带 BOM：protoc 容忍、protox 拒绝）+
+# CRLF→LF 归一（源仓 Windows 检出带 CRLF；编译器不敏感，归一后漂移检测只看内容，
+# 不随源仓 autocrlf 模式翻转）。
 # 复制与哈希两侧统一走同一归一化，漂移检测语义不受影响。
 #
 # 依据 docs/development-plan.md §7 Phase 0：proto 是唯一契约；本仓持有同步副本 +
@@ -27,16 +29,16 @@ MODE="${1:-sync}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PROTO_DIR="$HERE/protos"
 MANIFEST="$HERE/MANIFEST.sha256"
-SRC="${GOWIND_ADMIN_API_DIR:-/d/GoProject/go-wind-admin/backend/apps/admin/api/protos}"
+SRC="${GOWIND_ADMIN_API_DIR:-/d/GoProject/go-wind-admin/backend/api/protos}"
 
-# BOM 归一化输出（无 BOM 原样，有 BOM 剥头三字节）。
+# 归一化输出：BOM 剥头三字节 + CRLF→LF（其余字节原样）。
 norm() {
   local f="$1" b
   b="$(head -c 3 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
   if [[ "$b" == "efbbbf" ]]; then
-    tail -c +4 "$f"
+    tail -c +4 "$f" | tr -d '\r'
   else
-    cat "$f"
+    tr -d '\r' < "$f"
   fi
 }
 

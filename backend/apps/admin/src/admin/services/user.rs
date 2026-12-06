@@ -482,6 +482,49 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
         {
             return Err(status_error("BAD_REQUEST", "username already exists"));
         }
+        // The plan USER_LIMIT hard gate: tenant user creation refuses at
+        // the cap (the platform has no plan; metering failure is
+        // fail-open). The judged tenant follows the operator — a tenant
+        // admin is always judged on their own tenant; a platform admin
+        // is judged on the DTO's tenant. Rejection also fires the instant
+        // quota notice (the cooldown + async fan-out live in the seam) —
+        // subscribers learn "the first user could not be created" the
+        // moment it happens, not at the next daily watermark scan.
+        let target_tenant_id = if payload.tenant_id > 0 {
+            payload.tenant_id
+        } else {
+            data.tenant_id.unwrap_or(0)
+        };
+        if target_tenant_id > 0 {
+            let usage =
+                crate::admin::services::tenant::usage_for(&self.state, target_tenant_id).await?;
+            let limit = usage
+                .quotas
+                .iter()
+                .find(|q| {
+                    crate::admin::mapping::plan_quota_type_str(q.quota_type) == Some("USER_LIMIT")
+                })
+                .map(|q| q.quota_value as i64);
+            if let Some(limit) = limit {
+                if usage.user_count >= limit {
+                    crate::admin::services::notification_dispatch::notify_quota_rejected_async(
+                        &self.state,
+                        target_tenant_id,
+                        "USER_LIMIT",
+                        limit,
+                        usage.user_count,
+                    )
+                    .await;
+                    return Err(status_error(
+                        "FORBIDDEN",
+                        format!(
+                            "plan quota exceeded: USER_LIMIT limit {limit} reached (current {})",
+                            usage.user_count
+                        ),
+                    ));
+                }
+            }
+        }
         let mut a = crate::admin::data::sys_users::ActiveModel {
             tenant_id: Set(Some(payload.tenant_id)),
             username: Set(username.clone()),

@@ -14,6 +14,7 @@ pub mod crypto;
 pub mod data;
 pub(crate) mod fieldmask;
 pub(crate) mod macros;
+pub mod mailtext;
 pub(crate) mod mapping;
 pub mod migration;
 pub mod paging;

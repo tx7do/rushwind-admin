@@ -25,12 +25,12 @@ use crate::admin::services::{
     LanguageService, LoginAuditLogService, LoginPolicyService, MenuService, MfaService,
     MonitorAlertService, MyTenantUsageService, NotificationChannelService,
     NotificationDeliveryService, NotificationPreferenceService, NotificationRuleService,
-    NotificationTemplateService, OnlineSessionService, OperationAuditLogService, OrgUnitService,
-    PermissionAuditLogService, PermissionGroupService, PermissionService, PlanModuleService,
-    PlanQuotaService, PlanService, PolicyEvaluationLogService, PositionService,
-    PrintTemplateService, RedisCacheMonitorService, RoleService, ScriptLogService, ScriptService,
-    ServerMonitorService, TaskMonitorService, TaskService, TenantService, UserProfileService,
-    UserService,
+    NotificationSubscriptionService, NotificationTemplateService, OnlineSessionService,
+    OperationAuditLogService, OrgUnitService, PermissionAuditLogService, PermissionGroupService,
+    PermissionService, PlanModuleService, PlanQuotaService, PlanService,
+    PolicyEvaluationLogService, PositionService, PrintTemplateService, RedisCacheMonitorService,
+    RoleService, ScriptLogService, ScriptService, ServerMonitorService, TaskMonitorService,
+    TaskService, TenantService, UserProfileService, UserService,
 };
 use crate::admin::state::AppState;
 use crate::pool;
@@ -189,6 +189,11 @@ fn mount_items(state: &Arc<AppState>) -> Vec<super::edge::MountItem> {
             state,
             mount_notification_rule_service,
             NotificationRuleService
+        ),
+        mount_service!(
+            state,
+            mount_notification_subscription_service,
+            NotificationSubscriptionService
         ),
         mount_service!(
             state,

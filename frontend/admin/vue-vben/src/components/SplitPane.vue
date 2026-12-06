@@ -17,6 +17,13 @@ const RIGHT_PANE_MIN_WIDTH = 720;
 /** 堆叠模式下每栏最小高度（px），与 ele 端 ProSplitter 同值 */
 const MIN_PANEL_HEIGHT = 480;
 
+// ColPage 的 left slot 透传折叠句柄（leftCollapsible 开启时页面据此渲染折叠按钮）；
+// ColPage 自身的 slot 类型是 {}，这里声明本组件对外契约，页面才能解构 collapse
+defineSlots<{
+  left?: (slotProps: { collapse?: () => void; expand?: () => void }) => unknown;
+  default?: () => unknown;
+}>();
+
 const props = withDefaults(
   defineProps<{
     autoContentHeight?: boolean;
@@ -112,8 +119,10 @@ onBeforeUnmount(() => {
       v-bind="colPageProps"
       :auto-content-height="autoContentHeight"
     >
-      <template #left>
-        <slot name="left"></slot>
+      <!-- 透传 ColPage 的 left slot props（含 expand/collapse 折叠句柄）：
+           页面左栏据此渲染自己的折叠按钮（leftCollapsible 开启时） -->
+      <template #left="slotProps">
+        <slot name="left" v-bind="slotProps"></slot>
       </template>
       <slot></slot>
     </ColPage>
@@ -138,3 +147,38 @@ onBeforeUnmount(() => {
     </Page>
   </div>
 </template>
+
+<style scoped lang="scss">
+/* ===== 分割条视觉重制（2026-12-05）=====
+   基座默认：1px 实线（--border）+ 同色圆角把手块常驻悬在半空——与两卡自身
+   描边同色，读成三道平行线，把手块像渲染残渣。改为「平时隐形、悬停浮现」：
+   - 默认：整条透明（分隔由两卡自身描边 + 12px 空隙表达）
+   - 悬停/拖动：主色淡线浮现 + 把手块显形（卡面底、描边、muted 前景图标）
+   拖拽热区由基座 after 伪元素（约 8px）保证，此处不动 */
+:deep([data-panel-resize-handle-enabled]) {
+  background-color: transparent;
+  cursor: col-resize;
+  transition: background-color 0.15s ease;
+
+  > div {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  &:hover,
+  &:focus-visible,
+  &[data-resize-handle-active],
+  &[data-resize-handle-state='hover'],
+  &[data-resize-handle-state='drag'] {
+    background-color: color-mix(in srgb, hsl(var(--primary)) 45%, transparent);
+
+    > div {
+      opacity: 1;
+      background-color: hsl(var(--card));
+      border-color: hsl(var(--border));
+      color: hsl(var(--muted-foreground));
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    }
+  }
+}
+</style>

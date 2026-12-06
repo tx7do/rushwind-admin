@@ -1,13 +1,17 @@
 //! NotificationDeliveryService — the delivery ledger's platform-level
 //! read-only view.
 //!
-//! Ledger rows are written by the delivery chain (the test send is currently
-//! the only entry); this service answers "what happened".
+//! Ledger rows are written by the dispatch engine (one row per
+//! recipient × channel × event); this service answers "what happened".
+//! Platform-admin only, explicitly: the ledger has no tenant column (a
+//! row's recipient may not even be a platform user — a forgot-password
+//! address), so the gate must be a guard rather than an accident of a
+//! missing module mapping.
 
 use std::sync::Arc;
 
 use crate::admin::mapping;
-use crate::admin::state::{AppState, StatusError};
+use crate::admin::state::{operator_of, status_error, AppState, StatusError};
 use crate::proto::notification::service::v1::{
     GetNotificationDeliveryRequest, ListNotificationDeliveryResponse, NotificationDelivery,
 };
@@ -35,7 +39,7 @@ fn delivery_proto(
             .as_deref()
             .map(|s| mapping::notification_delivery_status_of(s).unwrap_or(1)),
         last_error: r.last_error,
-        sent_at: None,
+        sent_at: r.sent_at.and_then(crate::admin::state::datetime_to_ts),
         request_id: r.request_id,
         attempts: r.attempts,
         created_by: r.created_by,
@@ -49,13 +53,32 @@ pub struct NotificationDeliveryService {
     pub state: Arc<AppState>,
 }
 
+impl NotificationDeliveryService {
+    /// The ledger is platform-level configuration reading: only the
+    /// platform administrators may browse it.
+    fn require_platform_admin(
+        &self,
+        ctx: &rushwind_http_binding::ctx::RequestContext,
+    ) -> Result<(), StatusError> {
+        let payload = operator_of(ctx)?;
+        if payload.is_platform_admin != Some(true) {
+            return Err(status_error(
+                "FORBIDDEN",
+                "the delivery ledger is platform-level, only platform administrators may access it",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[async_trait::async_trait]
 impl crate::proto::gen::services::NotificationServiceHandlers for NotificationDeliveryService {
     async fn list_notification_delivery(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListNotificationDeliveryResponse, StatusError> {
+        self.require_platform_admin(&ctx)?;
         let repo = crate::admin::data::repos::NotificationDeliveryRepo::new(&self.state.db);
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(ListNotificationDeliveryResponse {
@@ -66,9 +89,10 @@ impl crate::proto::gen::services::NotificationServiceHandlers for NotificationDe
 
     async fn get_notification_delivery(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetNotificationDeliveryRequest,
     ) -> Result<NotificationDelivery, StatusError> {
+        self.require_platform_admin(&ctx)?;
         let repo = crate::admin::data::repos::NotificationDeliveryRepo::new(&self.state.db);
         Ok(delivery_proto(repo.get_by_id(req.id).await?))
     }

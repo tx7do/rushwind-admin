@@ -15,11 +15,16 @@ pub(super) struct MenuSeedRow {
     pub module: &'static str,
     pub title: &'static str,
     pub order: i32,
+    /// The meta icon ("" falls back to the seed's default circle glyph).
+    pub icon: &'static str,
+    /// The meta authority list (the frontend's role-code menu filter;
+    /// empty = no authority gate, the historical seed shape).
+    pub authority: &'static [&'static str],
 }
 
 /// The menu tree, parent before child (the seed inserts in array order).
 #[allow(clippy::all)]
-pub(super) const ROWS: [MenuSeedRow; 35] = [
+pub(super) const ROWS: [MenuSeedRow; 36] = [
     MenuSeedRow {
         id: 1,
         parent: 0,
@@ -30,6 +35,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "DASHBOARD",
         title: "仪表盘",
         order: 1,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 2,
@@ -41,6 +48,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "DASHBOARD",
         title: "控制台",
         order: 1,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 3,
@@ -52,6 +61,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "系统管理",
         order: 2,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 4,
@@ -63,6 +74,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "用户管理",
         order: 1,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 5,
@@ -74,6 +87,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "角色管理",
         order: 2,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 6,
@@ -85,6 +100,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "菜单管理",
         order: 3,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 74,
@@ -96,6 +113,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "通知管理",
         order: 6,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 68,
@@ -107,6 +126,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "通知渠道",
         order: 1,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 73,
@@ -118,6 +139,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "通知规则",
         order: 2,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 72,
@@ -129,6 +152,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "投递台账",
         order: 3,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 75,
@@ -140,6 +165,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "通知模板",
         order: 4,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 10,
@@ -151,6 +178,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "组织管理",
         order: 4,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 11,
@@ -162,6 +191,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "SYSTEM",
         title: "职位管理",
         order: 5,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 20,
@@ -173,6 +204,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "PERMISSION",
         title: "接口管理",
         order: 6,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 21,
@@ -184,6 +217,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "PERMISSION",
         title: "权限管理",
         order: 7,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 22,
@@ -195,6 +230,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "PERMISSION",
         title: "权限组",
         order: 8,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 23,
@@ -206,6 +243,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "PERMISSION",
         title: "策略日志",
         order: 9,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 24,
@@ -217,6 +256,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "PERMISSION",
         title: "权限审计",
         order: 10,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 30,
@@ -228,6 +269,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "DICT",
         title: "字典管理",
         order: 3,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 31,
@@ -239,6 +282,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "DICT",
         title: "字典类型",
         order: 1,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 32,
@@ -250,6 +295,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "DICT",
         title: "字典条目",
         order: 2,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 33,
@@ -261,6 +308,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "DICT",
         title: "语言管理",
         order: 3,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 34,
@@ -272,6 +321,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "DICT",
         title: "国际化",
         order: 4,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 40,
@@ -283,6 +334,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "TENANT",
         title: "租户管理",
         order: 4,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 41,
@@ -294,6 +347,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "TENANT",
         title: "租户列表",
         order: 1,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 42,
@@ -305,6 +360,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "TENANT",
         title: "套餐管理",
         order: 2,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 50,
@@ -316,6 +373,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "LOG",
         title: "日志管理",
         order: 5,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 51,
@@ -327,6 +386,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "LOG",
         title: "登录日志",
         order: 1,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 52,
@@ -338,6 +399,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "LOG",
         title: "API日志",
         order: 2,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 53,
@@ -349,6 +412,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "LOG",
         title: "操作日志",
         order: 3,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 54,
@@ -360,6 +425,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "LOG",
         title: "数据访问日志",
         order: 4,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 55,
@@ -371,6 +438,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "LOG",
         title: "脚本日志",
         order: 5,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 60,
@@ -382,6 +451,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "INTERNAL_MESSAGE",
         title: "消息管理",
         order: 6,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 61,
@@ -393,6 +464,8 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "INTERNAL_MESSAGE",
         title: "消息列表",
         order: 1,
+        icon: "",
+        authority: &[],
     },
     MenuSeedRow {
         id: 62,
@@ -404,5 +477,20 @@ pub(super) const ROWS: [MenuSeedRow; 35] = [
         module: "INTERNAL_MESSAGE",
         title: "消息分类",
         order: 2,
+        icon: "",
+        authority: &[],
+    },
+    MenuSeedRow {
+        id: 104,
+        parent: 74,
+        menu_type: "MENU",
+        path: "/notification/subscriptions",
+        name: "notification-subscriptions",
+        component: "notification/subscription/index",
+        module: "INTERNAL_MESSAGE",
+        title: "通知订阅",
+        order: 5,
+        icon: "lucide:bell-plus",
+        authority: &["sys:platform_admin", "sys:tenant_manager"],
     },
 ];

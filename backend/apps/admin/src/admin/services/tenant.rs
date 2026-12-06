@@ -17,8 +17,8 @@ use crate::admin::state::{
 };
 use crate::proto::identity::service::v1::{
     CleanupTenantDataRequest, CreateTenantRequest, CreateTenantWithAdminUserRequest,
-    DeleteTenantRequest, GetTenantRequest, GetTenantUsageRequest, ListTenantResponse, Tenant,
-    TenantExistsRequest, TenantExistsResponse, TenantUsage, UpdateTenantRequest,
+    DeleteTenantRequest, GetTenantRequest, GetTenantUsageRequest, ListTenantResponse, QuotaUsage,
+    Tenant, TenantExistsRequest, TenantExistsResponse, TenantUsage, UpdateTenantRequest,
 };
 use crate::proto::pagination::PagingRequest;
 use pbjson_types::Empty;
@@ -717,15 +717,37 @@ impl crate::proto::gen::services::TenantServiceHandlers for TenantService {
 
 /// Usage and quota computation: the platform-admin per-tenant query
 /// (TenantService.GetUsage) and the tenant self-service query
-/// (MyTenantUsageService.GetMyTenantUsage) share one core. Storage usage /
-/// API call counters and the quota rows land with their own billing
+/// (MyTenantUsageService.GetMyTenantUsage) share one core — and the
+/// same metering sources the hard-limit gates and the watermark scan
+/// read, so display and enforcement can never disagree.
 pub(crate) async fn usage_for(
     state: &Arc<AppState>,
     tenant_id: i64,
 ) -> Result<TenantUsage, StatusError> {
     let repo = crate::admin::data::repos::TenantRepo::new(&state.db);
     let user_count = repo.user_count(tenant_id).await;
+    let storage_used = repo.storage_used_bytes(tenant_id).await;
+    let api_calls = repo.api_call_count(tenant_id).await;
     let tenant = repo.find_by_id(tenant_id).await?;
+    // The plan's quota rows: (type, value) pairs from sys_plan_quotas,
+    // unmapped type names skipped (the reference drops nil pairs too).
+    let quotas: Vec<QuotaUsage> = match tenant.as_ref().and_then(|t| t.plan_id) {
+        Some(pid) => crate::admin::data::sys_plan_quotas::Entity::find()
+            .filter(crate::admin::data::sys_plan_quotas::Column::PlanId.eq(pid))
+            .all(&state.db)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|q| {
+                let kind = q.quota_type.as_deref()?;
+                Some(QuotaUsage {
+                    quota_type: crate::admin::mapping::plan_quota_type_of(kind)?,
+                    quota_value: u64::try_from(q.quota_value?).unwrap_or(0),
+                })
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     let plan_name = match tenant.as_ref().and_then(|t| t.plan_id) {
         Some(pid) => crate::admin::data::sys_plans::Entity::find_by_id(pid)
             .one(&state.db)
@@ -738,12 +760,43 @@ pub(crate) async fn usage_for(
     Ok(TenantUsage {
         tenant_id,
         user_count: user_count as i64,
-        storage_used_bytes: 0,
-        api_call_count: 0,
+        storage_used_bytes: storage_used,
+        api_call_count: api_calls,
         plan_id: tenant.and_then(|t| t.plan_id),
         plan_name,
-        quotas: Vec::new(),
+        quotas,
     })
+}
+
+/// The plan quota ceilings for one tenant: the same rows `usage_for`
+/// renders, keyed by the stored quota type name (`USER_LIMIT`, …).
+/// Fail-open: no plan or a read failure answers an empty map — the
+/// gates treat a missing quota type as "not metered".
+pub(crate) async fn plan_quota_limits(
+    state: &Arc<AppState>,
+    tenant_id: i64,
+) -> std::collections::HashMap<String, i64> {
+    let mut limits = std::collections::HashMap::new();
+    let Some(plan_id) = crate::admin::data::sys_tenants::Entity::find_by_id(tenant_id)
+        .one(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|t| t.plan_id)
+    else {
+        return limits;
+    };
+    let rows = crate::admin::data::sys_plan_quotas::Entity::find()
+        .filter(crate::admin::data::sys_plan_quotas::Column::PlanId.eq(plan_id))
+        .all(&state.db)
+        .await
+        .unwrap_or_default();
+    for q in rows {
+        if let (Some(kind), Some(value)) = (q.quota_type.clone(), q.quota_value) {
+            limits.insert(kind, value);
+        }
+    }
+    limits
 }
 
 #[cfg(test)]

@@ -140,6 +140,37 @@ impl<'a> TenantRepo<'a> {
             .await
             .unwrap_or(0)
     }
+
+    /// The tenant's storage footprint: SUM(sys_files.size) (the STORAGE
+    /// quota's metering source — usage display, hard-limit enforcement
+    /// and the watermark scan read the same aggregate). Metering failure
+    /// answers 0 (fail-open).
+    pub async fn storage_used_bytes(&self, tenant_id: i64) -> i64 {
+        use sea_orm::QuerySelect as _;
+        crate::admin::data::files::Entity::find()
+            .filter(crate::admin::data::files::Column::TenantId.eq(tenant_id))
+            .select_only()
+            .column_as(crate::admin::data::files::Column::Size.sum(), "total")
+            .into_tuple::<Option<i64>>()
+            .one(self.db)
+            .await
+            .ok()
+            .flatten()
+            .flatten()
+            .unwrap_or(0)
+    }
+
+    /// The tenant's API call count: the live row count of
+    /// sys_api_audit_logs (the API_CALL quota's metering source; archive
+    /// pruning legitimately lets the count recede). Failure answers 0.
+    pub async fn api_call_count(&self, tenant_id: i64) -> i64 {
+        crate::admin::data::sys_api_audit_logs::Entity::find()
+            .filter(crate::admin::data::sys_api_audit_logs::Column::TenantId.eq(tenant_id))
+            .count(self.db)
+            .await
+            .map(|c| c as i64)
+            .unwrap_or(0)
+    }
 }
 
 #[cfg(test)]

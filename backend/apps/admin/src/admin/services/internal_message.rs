@@ -71,37 +71,6 @@ pub struct InternalMessageService {
     pub state: Arc<AppState>,
 }
 
-impl InternalMessageService {
-    /// Insert recipients with the denormalized title/content (status
-    /// RECEIVED immediately — contract for inbox reads).
-    pub async fn insert_recipients(
-        &self,
-        tenant_id: i64,
-        message_id: i64,
-        title: &str,
-        content: &str,
-        recipient_ids: &[i64],
-    ) -> Result<(), StatusError> {
-        for uid in recipient_ids {
-            crate::admin::data::internal_message_recipients::ActiveModel {
-                tenant_id: Set(Some(tenant_id)),
-                message_id: Set(Some(message_id)),
-                recipient_user_id: Set(Some(*uid)),
-                status: Set(Some("RECEIVED".into())),
-                received_at: Set(Some(crate::admin::data::now())),
-                created_at: Set(Some(crate::admin::data::now())),
-                updated_at: Set(Some(crate::admin::data::now())),
-                ..Default::default()
-            }
-            .insert(&self.state.db)
-            .await
-            .map_err(db_err)?;
-        }
-        let _ = (title, content);
-        Ok(())
-    }
-}
-
 #[async_trait::async_trait]
 impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMessageService {
     async fn list_message(
@@ -226,50 +195,162 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
         .await
         .map_err(db_err)?;
 
-        // Recipients: explicit list (single or multi), else the whole
-        // tenant fan-out (the broadcast rides the scheduler phase;
-        // direct fan-out covers the API contract).
-        let recipient_ids: Vec<i64> = if !req.target_user_ids.is_empty() {
-            req.target_user_ids.to_vec()
-        } else if let Some(uid) = req.recipient_user_id {
-            vec![uid]
-        } else if req.target_all == Some(true) {
+        // The audience with its per-recipient facts: the recipient's OWN
+        // tenant stamps the row (a platform announcement must be readable
+        // in tenant inboxes — operator stamping would bury the rows in
+        // tenant 0), and the preference decides mute/quiet per user.
+        // A platform (tenant 0) broadcast fans platform-wide: every user,
+        // not only the platform's own rows.
+        let audience: Vec<crate::admin::data::sys_users::Model> = if !req.target_user_ids.is_empty()
+        {
             crate::admin::data::sys_users::Entity::find()
-                .filter(crate::admin::data::sys_users::Column::TenantId.eq(payload.tenant_id))
+                .filter(
+                    crate::admin::data::sys_users::Column::Id.is_in(req.target_user_ids.to_vec()),
+                )
                 .all(&self.state.db)
                 .await
                 .map_err(db_err)?
-                .iter()
-                .map(|u| u.id)
+        } else if let Some(uid) = req.recipient_user_id {
+            crate::admin::data::sys_users::Entity::find_by_id(uid)
+                .one(&self.state.db)
+                .await
+                .map_err(db_err)?
+                .into_iter()
                 .collect()
+        } else if req.target_all == Some(true) {
+            let mut q = crate::admin::data::sys_users::Entity::find();
+            if payload.tenant_id != 0 {
+                q = q.filter(crate::admin::data::sys_users::Column::TenantId.eq(payload.tenant_id));
+            }
+            q.all(&self.state.db).await.map_err(db_err)?
         } else {
             Vec::new()
         };
-        let received_at = crate::admin::state::datetime_to_ts(crate::admin::data::now());
-        for chunk in recipient_ids.chunks(1000) {
-            self.insert_recipients(
-                payload.tenant_id,
-                message.id,
+
+        // Preferences for the audience (fail-open: a read failure or a
+        // missing row means "no preference" — muted rows deliver, quiet
+        // rows push).
+        let pref_rows: std::collections::HashMap<
+            i64,
+            crate::admin::data::sys_notification_preferences::Model,
+        > = if audience.is_empty() {
+            Default::default()
+        } else {
+            crate::admin::data::sys_notification_preferences::Entity::find()
+                .filter(
+                    crate::admin::data::sys_notification_preferences::Column::UserId
+                        .is_in(audience.iter().map(|u| u.id).collect::<Vec<_>>()),
+                )
+                .all(&self.state.db)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .map(|p| (p.user_id, p))
+                .collect()
+        };
+        let now = crate::admin::data::now();
+        let local_time = now.naive_local().time();
+        let received_at = crate::admin::state::datetime_to_ts(now);
+        let category_id = req.category_id.unwrap_or(0);
+        let mut total = 0usize;
+        for user in &audience {
+            let pref = pref_rows.get(&user.id);
+            if let Some(pref) = pref {
+                // A muted category row skips entirely: no row, no push
+                // (category mute is a subscription withdrawal, not a
+                // timing preference).
+                if category_id != 0 {
+                    let muted = pref
+                        .muted_category_ids
+                        .as_ref()
+                        .and_then(|j| j.as_array().cloned())
+                        .map(|arr| {
+                            arr.iter()
+                                .any(|v| v.as_i64().map(|id| id == category_id).unwrap_or(false))
+                        })
+                        .unwrap_or(false);
+                    if muted {
+                        continue;
+                    }
+                }
+            }
+            // Row stamping: the recipient's own tenant; a user row that
+            // somehow carries no tenant under a tenant broadcaster falls
+            // back to the broadcaster (a row at 0 would be unreadable).
+            let mut row_tenant = user.tenant_id.unwrap_or(0);
+            if row_tenant == 0 && payload.tenant_id != 0 {
+                tracing::warn!(
+                    target: "rushwind.admin.notify",
+                    message_id = message.id,
+                    recipient_user_id = user.id,
+                    broadcaster_tenant = payload.tenant_id,
+                    "broadcast recipient carries no tenant, labeled with broadcaster tenant"
+                );
+                row_tenant = payload.tenant_id;
+            }
+            crate::admin::data::internal_message_recipients::ActiveModel {
+                tenant_id: Set(Some(row_tenant)),
+                message_id: Set(Some(message.id)),
+                recipient_user_id: Set(Some(user.id)),
+                status: Set(Some("RECEIVED".into())),
+                received_at: Set(Some(now)),
+                created_by: Set(Some(payload.user_id)),
+                created_at: Set(Some(now)),
+                updated_at: Set(Some(now)),
+                ..Default::default()
+            }
+            .insert(&self.state.db)
+            .await
+            .map_err(db_err)?;
+            total += 1;
+            // Quiet hours suppress the realtime push only.
+            let quiet = pref.map(|p| {
+                crate::admin::services::notification_preference::in_quiet_window(
+                    &crate::admin::services::notification_preference::QuietWindow {
+                        enabled: p.quiet_enabled.unwrap_or(false),
+                        start_minute: p.quiet_start_minute.unwrap_or(1320),
+                        end_minute: p.quiet_end_minute.unwrap_or(480),
+                    },
+                    local_time,
+                )
+            });
+            if quiet.unwrap_or(false) {
+                continue;
+            }
+            crate::admin::server::sse::publish_recipient(
+                &self.state.hub,
+                &crate::admin::server::sse::NotificationPayload {
+                    id: message.id,
+                    message_id: message.id,
+                    recipient_user_id: user.id,
+                    title: req.title.clone().unwrap_or_default(),
+                    content: req.content.clone(),
+                    received_at,
+                },
+            );
+        }
+
+        tracing::info!(
+            target: "rushwind.admin.notify",
+            message_id = message.id,
+            recipients = total,
+            "message sent"
+        );
+
+        // A platform-level broadcast forwards to the subscription
+        // audiences (EMAIL/WEBHOOK supplementary lists across tenants);
+        // a tenant-level broadcast deliberately does not — an intra-
+        // tenant announcement has no business ringing other tenants'
+        // lists.
+        if payload.tenant_id == 0 {
+            crate::admin::services::notification_dispatch::dispatch_to_subscribers(
+                &self.state,
+                "INTERNAL_MESSAGE",
                 req.title.as_deref().unwrap_or(""),
                 &req.content,
-                chunk,
+                message.id,
             )
-            .await?;
-            // SSE push per recipient (publishNotification: stream = userId,
-            // event = notification, data = the recipient protojson).
-            for uid in chunk {
-                crate::admin::server::sse::publish_recipient(
-                    &self.state.hub,
-                    &crate::admin::server::sse::NotificationPayload {
-                        id: message.id,
-                        message_id: (message.id as i64),
-                        recipient_user_id: *uid,
-                        title: req.title.clone().unwrap_or_default(),
-                        content: req.content.clone(),
-                        received_at,
-                    },
-                );
-            }
+            .await;
         }
         Ok(SendMessageResponse {
             message_id: message.id,

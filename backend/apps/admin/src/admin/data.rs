@@ -36,7 +36,7 @@ pub use message::{internal_message_categories, internal_message_recipients, inte
 pub use monitor::sys_monitor_alert_rules;
 pub use notification::{
     sys_notification_channels, sys_notification_deliveries, sys_notification_preferences,
-    sys_notification_rules, sys_notification_templates,
+    sys_notification_rules, sys_notification_subscriptions, sys_notification_templates,
 };
 pub use ops::{sys_script_logs, sys_scripts, sys_tasks};
 pub use platform::{files, sys_access_keys, sys_configs, sys_login_policies};

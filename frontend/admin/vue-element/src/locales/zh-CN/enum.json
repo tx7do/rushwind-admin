@@ -342,5 +342,18 @@
       "TERMINATED": "解聘",
       "EXPIRED": "已过期"
     }
+  },
+  "notificationSubscription": {
+    "eventType": {
+      "MONITOR_ALERT": "监控告警",
+      "INTERNAL_MESSAGE": "站内信广播",
+      "PLAN_EXPIRING": "套餐到期提醒",
+      "QUOTA_EXCEEDED": "配额水位告警"
+    },
+    "channel": {
+      "INTERNAL": "站内信",
+      "EMAIL": "邮件",
+      "WEBHOOK": "Webhook"
+    }
   }
 }

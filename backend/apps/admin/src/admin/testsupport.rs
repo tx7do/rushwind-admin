@@ -95,6 +95,8 @@ pub(crate) async fn test_state() -> Arc<AppState> {
         tokens: crate::admin::token::TokenStore::new(redis, 3600, 86_400),
         hub: crate::server::sse::Hub::default(),
         oss: None,
+        quota_notify_local: std::sync::Mutex::new(std::collections::HashMap::new()),
+        task_queue: std::sync::OnceLock::new(),
     })
 }
 

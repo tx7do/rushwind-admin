@@ -116,6 +116,9 @@ async fn run(
         &state.cfg.database_source,
         "default",
     )?);
+    // Hand the queue to the state cell: the async notification dispatch
+    // (is_async rules) enqueues through the same storage.
+    let _ = state.task_queue.set(Arc::clone(&task_queue));
 
     let server_yaml = admin::config::read_config_file("server.yaml")?;
     let mut assembler = Bootstrap::from_yaml_str(&server_yaml)?

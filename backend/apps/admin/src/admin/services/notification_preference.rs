@@ -74,7 +74,6 @@ fn validate_quiet_window(
 }
 
 /// The SSE push suppression predicate for the outbound-delivery stage; the
-#[allow(dead_code)]
 pub struct QuietWindow {
     pub enabled: bool,
     pub start_minute: i32,
@@ -84,7 +83,6 @@ pub struct QuietWindow {
 /// Whether now falls inside the preference's quiet window (server local
 /// time). A cross-midnight window (start > end) judges "later than start or
 /// earlier than end"; start == end is a zero-wide window and does not mute
-#[allow(dead_code)]
 pub fn in_quiet_window(pref: &QuietWindow, now: chrono::NaiveTime) -> bool {
     if !pref.enabled {
         return false;

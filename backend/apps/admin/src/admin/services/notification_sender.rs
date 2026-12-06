@@ -84,7 +84,7 @@ fn failed(channel_id: Option<i64>, error: impl Into<String>) -> Outcome {
 }
 
 /// Resolves the channel config actually used: an explicit id wins with type
-async fn resolve_channel(
+pub(crate) async fn resolve_channel(
     db: &sea_orm::DatabaseConnection,
     type_name: &str,
     channel_id: i64,

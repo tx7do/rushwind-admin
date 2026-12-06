@@ -196,6 +196,7 @@ mod notification_channel;
 mod notification_delivery;
 mod notification_preference;
 mod notification_rule;
+mod notification_subscription;
 mod notification_template;
 mod org_unit;
 mod permission;
@@ -235,6 +236,9 @@ pub use notification_channel::NotificationChannelRepo;
 pub use notification_delivery::NotificationDeliveryRepo;
 pub use notification_preference::NotificationPreferenceRepo;
 pub use notification_rule::NotificationRuleRepo;
+pub use notification_subscription::{
+    NotificationSubscriptionDispatchRepo, NotificationSubscriptionRepo,
+};
 pub use notification_template::NotificationTemplateRepo;
 pub use org_unit::OrgUnitRepo;
 pub use permission::PermissionRepo;

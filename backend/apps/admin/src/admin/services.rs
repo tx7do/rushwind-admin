@@ -43,9 +43,11 @@ mod my_tenant_usage;
 mod net_guard;
 mod notification_channel;
 mod notification_delivery;
+mod notification_dispatch;
 mod notification_preference;
 mod notification_rule;
 mod notification_sender;
+mod notification_subscription;
 mod notification_template;
 mod online_session;
 mod operation_audit_log;
@@ -54,6 +56,7 @@ mod permission;
 mod permission_audit_log;
 mod permission_group;
 mod plan;
+mod plan_quota_watermark;
 mod policy_evaluation_log;
 mod position;
 mod print_generate;
@@ -104,6 +107,15 @@ pub use notification_channel::NotificationChannelService;
 pub use notification_delivery::NotificationDeliveryService;
 pub use notification_preference::NotificationPreferenceService;
 pub use notification_rule::NotificationRuleService;
+pub use notification_subscription::NotificationSubscriptionService;
+// The dispatch engine's consumer face: the producers (broadcast, monitor
+// alert, the quota gates) and the task worker path through these; the
+// module stays private, the seam's names are its public surface.
+pub use notification_dispatch::{
+    dispatch_subscription, dispatch_to_subscribers, dispatch_to_subscribers_for_tenant,
+    dispatch_to_subscribers_localized, notify_quota_rejected_async, run_async_dispatch,
+    send_direct,
+};
 pub use notification_template::NotificationTemplateService;
 pub use online_session::OnlineSessionService;
 pub use operation_audit_log::OperationAuditLogService;
@@ -112,6 +124,7 @@ pub use permission::PermissionService;
 pub use permission_audit_log::PermissionAuditLogService;
 pub use permission_group::PermissionGroupService;
 pub use plan::{PlanModuleService, PlanQuotaService, PlanService};
+pub use plan_quota_watermark::run_daily_scan;
 pub use policy_evaluation_log::PolicyEvaluationLogService;
 pub use position::PositionService;
 pub use print_template::PrintTemplateService;

@@ -6932,7 +6932,16 @@ export type notificationservicev1_EventType =
   | 'PASSWORD_RESET_CODE'
   // 手机号绑定验证码短信：由 SMS 渠道显式投递（调用方带 channel=SMS，不经路由表），
   // 正文来自渠道行配置的审核模板，占位值走 params.code。
-  | 'PHONE_BIND_CODE';
+  | 'PHONE_BIND_CODE'
+  // 套餐到期提醒（租户级事件）：随水位扫描每日检查一次，status==ON 且
+  // expired_at 在窗口内（已到期未处置，或距到期不足 7 天）的租户各收到一份；
+  // 扇出只发给**该租户自己**的订阅名单（定向扇出，不经全租户广播）。
+  // related_id 指向 sys_tenants.id。
+  | 'PLAN_EXPIRING'
+  // 配额水位告警（租户级事件）：随水位扫描每日检查一次，任一配额维度达到
+  // 阈值（含配 0 上限且已有用量）的租户各收到一份多维度合并清单；定向扇出
+  // 同 PLAN_EXPIRING。related_id 指向 sys_tenants.id。
+  | 'QUOTA_EXCEEDED';
 // 投递状态
 export type notificationservicev1_DeliveryStatus =
   | 'DELIVERY_STATUS_UNSPECIFIED'
@@ -7171,6 +7180,9 @@ export type notification_channelservicev1_NotificationChannel = {
   smtpPort?: number;
   smtpTls?: notification_channelservicev1_NotificationChannel_TlsMode;
   smtpUsername?: string;
+  // 归属租户（0=平台全局）。只读展示：租户自有渠道由服务端在 Create 时强制落
+  // 操作者租户，客户端传值不生效；租户管理员仅可创建 WEBHOOK/EXT_* 类型。
+  tenantId?: string;
   type?: notification_channelservicev1_NotificationChannel_Type;
   updatedAt?: wellKnownTimestamp;
   updatedBy?: string;
@@ -7637,6 +7649,227 @@ export type notificationservicev1_TestDispatchNotificationRequest = {
 export type notificationservicev1_TestDispatchNotificationResponse = {
   deliveryId: string | undefined;
   status: notificationservicev1_DeliveryStatus | undefined;
+};
+
+// 通知订阅管理服务（租户级自服数据：租户管理员管本租户，平台管理员按平台视图
+// 全量可见，与渠道/规则等平台级配置的 requirePlatformAdmin 口径不同）。
+// 模块映射登记在 pkg/constants/module_mapping.go → Module_INTERNAL_MESSAGE（偏好服务同款），
+// 路径不在 TenantManagerDeniedApiPrefixes 黑名单：租户闸门按套餐站内信白名单放行。
+export interface NotificationSubscriptionService {
+  // 查询订阅列表
+  ListNotificationSubscription(
+    request: pagination_PagingRequest,
+  ): Promise<notificationservicev1_ListNotificationSubscriptionResponse>;
+  // 查询订阅详情
+  GetNotificationSubscription(
+    request: notificationservicev1_GetNotificationSubscriptionRequest,
+  ): Promise<notificationservicev1_NotificationSubscription>;
+  // 创建订阅
+  CreateNotificationSubscription(
+    request: notificationservicev1_CreateNotificationSubscriptionRequest,
+  ): Promise<notificationservicev1_NotificationSubscription>;
+  // 更新订阅
+  UpdateNotificationSubscription(
+    request: notificationservicev1_UpdateNotificationSubscriptionRequest,
+  ): Promise<wellKnownEmpty>;
+  // 删除订阅
+  DeleteNotificationSubscription(
+    request: notificationservicev1_DeleteNotificationSubscriptionRequest,
+  ): Promise<wellKnownEmpty>;
+  // 测试投递：按这条订阅的受众当场走一遍扇出链
+  TestDispatchNotificationSubscription(
+    request: notificationservicev1_TestDispatchSubscriptionRequest,
+  ): Promise<notificationservicev1_TestDispatchSubscriptionResponse>;
+}
+
+export function createNotificationSubscriptionServiceClient(
+  transport: ClientTransport,
+): NotificationSubscriptionService {
+  return {
+    ListNotificationSubscription(request) {
+      const path = `/admin/v1/notification-subscriptions`;
+      const body = null;
+      const queryParams: string[] = [];
+      if (request.page) {
+        queryParams.push(
+          `page=${encodeURIComponent(request.page.toString())}`,
+        );
+      }
+      if (request.pageSize) {
+        queryParams.push(
+          `pageSize=${encodeURIComponent(request.pageSize.toString())}`,
+        );
+      }
+      if (request.offset) {
+        queryParams.push(
+          `offset=${encodeURIComponent(request.offset.toString())}`,
+        );
+      }
+      if (request.limit) {
+        queryParams.push(
+          `limit=${encodeURIComponent(request.limit.toString())}`,
+        );
+      }
+      if (request.token) {
+        queryParams.push(
+          `token=${encodeURIComponent(request.token.toString())}`,
+        );
+      }
+      if (request.noPaging) {
+        queryParams.push(
+          `noPaging=${encodeURIComponent(request.noPaging.toString())}`,
+        );
+      }
+      if (request.query) {
+        queryParams.push(
+          `query=${encodeURIComponent(request.query.toString())}`,
+        );
+      }
+      if (request.filter) {
+        queryParams.push(
+          `filter=${encodeURIComponent(request.filter.toString())}`,
+        );
+      }
+      if (request.filterExpr?.type) {
+        queryParams.push(
+          `filterExpr.type=${encodeURIComponent(request.filterExpr.type.toString())}`,
+        );
+      }
+      if (request.orderBy) {
+        queryParams.push(
+          `orderBy=${encodeURIComponent(request.orderBy.toString())}`,
+        );
+      }
+      if (request.fieldMask) {
+        queryParams.push(
+          `fieldMask=${encodeURIComponent(request.fieldMask.toString())}`,
+        );
+      }
+      let uri = path;
+      if (queryParams.length > 0) {
+        uri += `?${queryParams.join('&')}`;
+      }
+      return transport.unary(uri, 'GET', body, {
+        service: 'NotificationSubscriptionService',
+        method: 'ListNotificationSubscription',
+      }) as Promise<notificationservicev1_ListNotificationSubscriptionResponse>;
+    },
+    GetNotificationSubscription(request) {
+      if (request.id === undefined || request.id === null) {
+        throw new Error('missing required field request.id');
+      }
+      const path = `/admin/v1/notification-subscriptions/${request.id}`;
+      const body = null;
+      return transport.unary(path, 'GET', body, {
+        service: 'NotificationSubscriptionService',
+        method: 'GetNotificationSubscription',
+      }) as Promise<notificationservicev1_NotificationSubscription>;
+    },
+    CreateNotificationSubscription(request) {
+      const path = `/admin/v1/notification-subscriptions`;
+      const body = JSON.stringify(request);
+      return transport.unary(path, 'POST', body, {
+        service: 'NotificationSubscriptionService',
+        method: 'CreateNotificationSubscription',
+      }) as Promise<notificationservicev1_NotificationSubscription>;
+    },
+    UpdateNotificationSubscription(request) {
+      if (request.id === undefined || request.id === null) {
+        throw new Error('missing required field request.id');
+      }
+      const path = `/admin/v1/notification-subscriptions/${request.id}`;
+      const bodyMap = { ...request } as Record<string, unknown>;
+      delete bodyMap["id"];
+      const body = JSON.stringify(bodyMap);
+      return transport.unary(path, 'PUT', body, {
+        service: 'NotificationSubscriptionService',
+        method: 'UpdateNotificationSubscription',
+      }) as Promise<wellKnownEmpty>;
+    },
+    DeleteNotificationSubscription(request) {
+      if (request.id === undefined || request.id === null) {
+        throw new Error('missing required field request.id');
+      }
+      const path = `/admin/v1/notification-subscriptions/${request.id}`;
+      const body = null;
+      return transport.unary(path, 'DELETE', body, {
+        service: 'NotificationSubscriptionService',
+        method: 'DeleteNotificationSubscription',
+      }) as Promise<wellKnownEmpty>;
+    },
+    TestDispatchNotificationSubscription(request) {
+      if (request.id === undefined || request.id === null) {
+        throw new Error('missing required field request.id');
+      }
+      const path = `/admin/v1/notification-subscriptions/${request.id}/test-dispatch`;
+      const bodyMap = { ...request } as Record<string, unknown>;
+      delete bodyMap["id"];
+      const body = JSON.stringify(bodyMap);
+      return transport.unary(path, 'POST', body, {
+        service: 'NotificationSubscriptionService',
+        method: 'TestDispatchNotificationSubscription',
+      }) as Promise<notificationservicev1_TestDispatchSubscriptionResponse>;
+    },
+  };
+}
+// 查询订阅列表 - 回应
+export type notificationservicev1_ListNotificationSubscriptionResponse = {
+  items: notificationservicev1_NotificationSubscription[] | undefined;
+  total: string | undefined;
+};
+
+// 一条订阅 = （租户, 事件, 渠道）→ 受众。同一事件允许多行（如同时发站内信和钉钉群），
+// 不设 DB 唯一约束：重复行=重复通知，列表页可见即可。
+export type notificationservicev1_NotificationSubscription = {
+  channel?: notificationservicev1_Channel;
+  // WEBHOOK 渠道引用平台渠道行的 ID；投递地址派发时从该渠道行现读 webhook_url（不存快照）
+  channelId?: string;
+  createdAt?: wellKnownTimestamp;
+  createdBy?: string;
+  // EMAIL 渠道的受众：裸邮箱列表（逐地址一条台账）
+  emails: string[] | undefined;
+  eventType?: notificationservicev1_EventType;
+  id?: string;
+  isEnabled?: boolean;
+  remark?: string;
+  updatedAt?: wellKnownTimestamp;
+  updatedBy?: string;
+  // INTERNAL 渠道的受众：站内信收件用户 ID 列表（逐人一条台账，静音时段照常生效）
+  userIds: string[] | undefined;
+};
+
+// 查询订阅详情 - 请求
+export type notificationservicev1_GetNotificationSubscriptionRequest = {
+  id: string | undefined;
+};
+
+// 创建订阅 - 请求
+export type notificationservicev1_CreateNotificationSubscriptionRequest = {
+  data: notificationservicev1_NotificationSubscription | undefined;
+};
+
+// 更新订阅 - 请求
+export type notificationservicev1_UpdateNotificationSubscriptionRequest = {
+  data: notificationservicev1_NotificationSubscription | undefined;
+  id: string | undefined;
+  updateMask: undefined | wellKnownFieldMask;
+};
+
+// 删除订阅 - 请求
+export type notificationservicev1_DeleteNotificationSubscriptionRequest = {
+  id: string | undefined;
+};
+
+// 测试投递 - 请求。title/content 留空由服务端渲染一封测试文案。
+export type notificationservicev1_TestDispatchSubscriptionRequest = {
+  content?: string;
+  id: string | undefined;
+  title?: string;
+};
+
+// 测试投递 - 回应。扇出是逐收件人落台账，全部台账行号一并回传：报错时拿去投递记录页查。
+export type notificationservicev1_TestDispatchSubscriptionResponse = {
+  deliveryIds: string[] | undefined;
 };
 
 // 通知模板管理服务（平台管理员；租户由 notification_platform_guard 拒绝）
@@ -10447,6 +10680,7 @@ export type permissionservicev1_Role = {
   deletedBy?: string;
   description?: string;
   fieldPermissions: permissionservicev1_RoleFieldPermission[] | undefined;
+  homePath?: string;
   id?: string;
   isProtected?: boolean;
   name?: string;
@@ -12058,6 +12292,7 @@ export type identityservicev1_User = {
   description?: string;
   email?: string;
   gender?: identityservicev1_User_Gender;
+  homePath?: string;
   id?: string;
   lastLoginAt?: wellKnownTimestamp;
   lastLoginIp?: string;
@@ -12630,6 +12865,7 @@ export class ApiClient {
   private _notificationPreferenceService?: NotificationPreferenceService;
   private _notificationRuleService?: NotificationRuleService;
   private _notificationService?: NotificationService;
+  private _notificationSubscriptionService?: NotificationSubscriptionService;
   private _notificationTemplateService?: NotificationTemplateService;
   private _onlineSessionService?: OnlineSessionService;
   private _operationAuditLogService?: OperationAuditLogService;
@@ -12801,6 +13037,10 @@ export class ApiClient {
 
   get notificationService(): NotificationService {
     return this._notificationService ??= createNotificationServiceClient(this._transport);
+  }
+
+  get notificationSubscriptionService(): NotificationSubscriptionService {
+    return this._notificationSubscriptionService ??= createNotificationSubscriptionServiceClient(this._transport);
   }
 
   get notificationTemplateService(): NotificationTemplateService {

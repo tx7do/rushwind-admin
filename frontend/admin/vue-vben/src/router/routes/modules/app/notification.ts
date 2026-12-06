@@ -19,7 +19,8 @@ const notification: RouteRecordRaw[] = [
       icon: 'lucide:bell-ring',
       title: $t('menu.notification.moduleName'),
       keepAlive: true,
-      authority: ['sys:platform_admin'],
+      // 目录双角色（渠道租户化后租户管理员也要进通知域），子页各自 authority 把关
+      authority: ['sys:platform_admin', 'sys:tenant_manager'],
     },
     children: [
       {
@@ -71,6 +72,19 @@ const notification: RouteRecordRaw[] = [
           authority: ['sys:platform_admin'],
         },
         component: () => import('#/views/app/notification/template/index.vue'),
+      },
+
+      {
+        // 通知订阅：租户级自服数据（事件 → 补充收件名单），租户管理员也可见，
+        // 与渠道/规则的平台专属口径不同——不设 authority
+        path: 'subscriptions',
+        name: 'NotificationSubscriptionManagement',
+        meta: {
+          order: 5,
+          icon: 'lucide:bell-plus',
+          title: $t('menu.notification.subscriptions'),
+        },
+        component: () => import('#/views/app/notification/subscription/index.vue'),
       },
     ],
   },

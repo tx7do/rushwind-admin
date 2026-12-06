@@ -13,7 +13,7 @@ service RedisCacheMonitorService {
 // Redis缓存监控信息
 message RedisCacheMonitorInfo {
   repeated InfoSection sections = 1;
-  int64 db_size = 2 [json_name = "dbSize"];
+  uint64 db_size = 2 [json_name = "dbSize"];
   repeated SlowLogEntry slowlog = 3;
 }
 

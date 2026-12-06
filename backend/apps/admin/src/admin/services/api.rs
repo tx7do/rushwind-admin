@@ -52,7 +52,11 @@ fn tag_to_module(tag: &str) -> &'static str {
         "InternalMessageService"
         | "InternalMessageCategoryService"
         | "InternalMessageRecipientService"
-        | "NotificationPreferenceService" => "INTERNAL_MESSAGE",
+        | "NotificationPreferenceService"
+        // The subscription face rides the internal-message module in the
+        // plan whitelist (same doctrine as the preference service: a
+        // tenant without the in-app module has no subscription entry).
+        | "NotificationSubscriptionService" => "INTERNAL_MESSAGE",
         "AiProviderService"
         | "AiConversationService"
         | "AiMessageService"
@@ -588,6 +592,7 @@ mod tests {
             ("InternalMessageCategoryService", "INTERNAL_MESSAGE"),
             ("InternalMessageRecipientService", "INTERNAL_MESSAGE"),
             ("NotificationPreferenceService", "INTERNAL_MESSAGE"),
+            ("NotificationSubscriptionService", "INTERNAL_MESSAGE"),
             ("ScriptService", "SYSTEM"),
             ("ScriptLogService", "SYSTEM"),
             ("BiDashboardService", "SYSTEM"),

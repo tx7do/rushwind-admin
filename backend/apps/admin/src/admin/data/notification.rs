@@ -95,10 +95,10 @@ pub mod sys_notification_deliveries {
         #[sea_orm(primary_key)]
         pub id: i64,
         #[sea_orm(
-            comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE)."
+            comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE,MONITOR_ALERT,CHANNEL_TEST_SMS,PHONE_BIND_CODE,CHANNEL_TEST_EXT,PLAN_EXPIRING,QUOTA_EXCEEDED)."
         )]
         pub event_type: Option<String>,
-        #[sea_orm(comment = "enum(EMAIL,SMS,WEBHOOK,INTERNAL).")]
+        #[sea_orm(comment = "enum(EMAIL,SMS,WEBHOOK,INTERNAL,EXT).")]
         pub channel: Option<String>,
         pub channel_id: Option<i64>,
         pub recipient_user_id: Option<i64>,
@@ -110,6 +110,12 @@ pub mod sys_notification_deliveries {
         pub request_id: Option<String>,
         #[sea_orm(default_value = 0)]
         pub attempts: Option<u32>,
+        #[sea_orm(comment = "Delivery completion time (SENT rows only).")]
+        pub sent_at: Option<DateTimeWithTimeZone>,
+        #[sea_orm(
+            comment = "The provider-side message/request id (Aliyun RequestId, Tencent SerialNo) for reconciliation."
+        )]
+        pub provider_id: Option<String>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,
         pub deleted_by: Option<i64>,
@@ -185,6 +191,56 @@ pub mod sys_notification_templates {
         pub created_at: Option<DateTimeWithTimeZone>,
         pub updated_at: Option<DateTimeWithTimeZone>,
         pub deleted_at: Option<DateTimeWithTimeZone>,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+pub mod sys_notification_subscriptions {
+    use sea_orm::entity::prelude::*;
+
+    /// A tenant's supplementary delivery list for one business event: when
+    /// the event fires, the producer's default delivery happens first, then
+    /// every enabled subscription row re-delivers one copy per recipient.
+    /// No subscription rows = behavior identical to the feature being off
+    /// (fail-open). One row = (tenant, event, channel) → audience; no DB
+    /// unique constraint on purpose (same event may carry an in-app row and
+    /// a DingTalk row; duplicates are visible on the page, never hidden).
+    /// Hard delete: rows carry no `deleted_at`.
+    #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+    #[sea_orm(table_name = "notification_subscriptions")]
+    pub struct Model {
+        #[sea_orm(primary_key)]
+        pub id: i64,
+        #[sea_orm(comment = "The owning tenant (0 = the platform itself).")]
+        pub tenant_id: Option<i64>,
+        #[sea_orm(
+            comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE,MONITOR_ALERT,CHANNEL_TEST_SMS,PHONE_BIND_CODE,CHANNEL_TEST_EXT,PLAN_EXPIRING,QUOTA_EXCEEDED); the service layer whitelist decides which are subscribable."
+        )]
+        pub event_type: Option<String>,
+        #[sea_orm(comment = "enum(INTERNAL,EMAIL,WEBHOOK) — one audience truth per row.")]
+        pub channel: Option<String>,
+        #[sea_orm(
+            comment = "INTERNAL audience: recipient user ids (JSON array); one ledger row per user."
+        )]
+        pub user_ids: Option<Json>,
+        #[sea_orm(
+            comment = "EMAIL audience: bare addresses (JSON array); one ledger row per address."
+        )]
+        pub emails: Option<Json>,
+        #[sea_orm(
+            comment = "WEBHOOK audience: the referenced platform channel row; its webhook_url is read live at dispatch time, never snapshotted."
+        )]
+        pub channel_id: Option<i64>,
+        #[sea_orm(default_value = true)]
+        pub is_enabled: Option<bool>,
+        pub remark: Option<String>,
+        pub created_by: Option<i64>,
+        pub updated_by: Option<i64>,
+        pub created_at: Option<DateTimeWithTimeZone>,
+        pub updated_at: Option<DateTimeWithTimeZone>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

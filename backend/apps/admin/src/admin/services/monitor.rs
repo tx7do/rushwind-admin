@@ -49,8 +49,8 @@ impl crate::proto::gen::services::RedisCacheMonitorServiceHandlers for RedisCach
             .query_async(&mut conn)
             .await
             .map_err(|e| crate::admin::state::internal_error(format!("redis info: {e}")))?;
-        let db_size: i64 = redis::cmd("DBSIZE")
-            .query_async(&mut conn)
+        let db_size: u64 = redis::cmd("DBSIZE")
+            .query_async::<u64>(&mut conn)
             .await
             .unwrap_or(0);
         // The proto surface is sections + db_size + slowlog; the INFO
@@ -71,7 +71,7 @@ impl crate::proto::gen::services::RedisCacheMonitorServiceHandlers for RedisCach
                 name: "memory".into(),
                 entries,
             }],
-            db_size: db_size.max(0),
+            db_size,
             slowlog: Vec::new(),
         })
     }

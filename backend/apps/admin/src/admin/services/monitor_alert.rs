@@ -3,18 +3,17 @@
 //!
 //! The alert→recovery paired-notification semantics (verbatim with the
 //! reference evaluateOnce): crossing the limit alerts, returning inside
-//! recovers, sustained breach re-alerts per cooldown_minutes. The
-//! notifications themselves land with the outbound-delivery milestone —
-//! for now every verdict honestly marks notified=false with a reason, but
-//! firing status and last_value/last_alerted_at still write back so the
-//! cooldown/recovery semantics take over seamlessly once outbound lands.
-//! A failed collection round: skip that source's rules and do NOT clear
-//! firing — collection jitter is not a recovery.
+//! recovers, sustained breach re-alerts per cooldown_minutes. Each
+//! delivery is the rule's own SendDirect (explicit channel + target)
+//! followed by the subscription fan-out with the per-locale renderer;
+//! the two legs are independent. A failed collection round: skip that
+//! source's rules and do NOT clear firing — collection jitter is not a
+//! recovery.
 
 use std::sync::Arc;
 
 use sea_orm::prelude::DateTimeWithTimeZone;
-use sea_orm::{ActiveModelTrait, Set};
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
 use crate::admin::mapping;
 use crate::admin::state::{db_err, operator_of, require_data, status_error, AppState, StatusError};
@@ -285,6 +284,247 @@ fn cooldown_elapsed(last_alerted_at: Option<DateTimeWithTimeZone>, minutes: u32)
     }
 }
 
+// ---- alert copy (bilingual; the rule's own delivery and the
+// subscription fan-out share one renderer per locale) ----
+
+struct AlertCopy {
+    resolved_title: &'static str,
+    resolved_body: &'static str,
+    alert_title: &'static str,
+    alert_body: &'static str,
+}
+
+const ALERT_TABLES: [(crate::admin::mailtext::Locale, AlertCopy); 2] = [
+    (
+        crate::admin::mailtext::Locale::ZhCn,
+        AlertCopy {
+            resolved_title: "[已恢复] %s",
+            resolved_body: "监控指标 %s 已回到阈值内（当前值 %.2f，阈值 %s %.2f），时间 %s。",
+            alert_title: "[告警] %s",
+            alert_body: "监控指标 %s 当前值 %.2f，越过阈值 %s %.2f，时间 %s。持续越限时每 %d 分钟重发一次。",
+        },
+    ),
+    (
+        crate::admin::mailtext::Locale::EnUs,
+        AlertCopy {
+            resolved_title: "[Resolved] %s",
+            resolved_body: "Metric %s is back within threshold (current value %.2f, threshold %s %.2f), at %s.",
+            alert_title: "[Alert] %s",
+            alert_body: "Metric %s current value %.2f crossed the threshold %s %.2f at %s. Re-alerts every %d minutes while it keeps crossing.",
+        },
+    ),
+];
+
+fn alert_copy_of(locale: crate::admin::mailtext::Locale) -> &'static AlertCopy {
+    ALERT_TABLES
+        .iter()
+        .find(|(l, _)| *l == locale)
+        .map(|(_, c)| c)
+        .unwrap_or(&ALERT_TABLES[0].1)
+}
+
+/// Substitutes `{}` slots left to right (see plan_quota_watermark::fmt —
+/// `format!` needs a literal, the bilingual copies do not have one).
+fn fmt(template: &str, args: &[&str]) -> String {
+    let mut out = template.to_string();
+    for a in args {
+        out = out.replacen("{}", a, 1);
+    }
+    out
+}
+
+fn slots(template: &str) -> String {
+    template
+        .replace("%s", "{}")
+        .replace("%d", "{}")
+        .replace("%.2f", "{}")
+}
+
+/// The alert text for one locale: the firing vs resolved wording pair.
+#[allow(clippy::too_many_arguments)]
+fn alert_text_for(
+    locale: crate::admin::mailtext::Locale,
+    rule_name: &str,
+    metric_name: &str,
+    value: f64,
+    op: &str,
+    threshold: f64,
+    cooldown_minutes: u32,
+    resolved: bool,
+    timestamp: &str,
+) -> (String, String) {
+    let cp = alert_copy_of(locale);
+    let value_s = format!("{value:.2}");
+    let threshold_s = format!("{threshold:.2}");
+    if resolved {
+        (
+            fmt(&slots(cp.resolved_title), &[rule_name]),
+            fmt(
+                &slots(cp.resolved_body),
+                &[metric_name, &value_s, op, &threshold_s, timestamp],
+            ),
+        )
+    } else {
+        (
+            fmt(&slots(cp.alert_title), &[rule_name]),
+            fmt(
+                &slots(cp.alert_body),
+                &[
+                    metric_name,
+                    &value_s,
+                    op,
+                    &threshold_s,
+                    timestamp,
+                    &cooldown_minutes.to_string(),
+                ],
+            ),
+        )
+    }
+}
+
+impl MonitorAlertService {
+    /// The delivery locale for a rule: an INTERNAL target parses as a
+    /// user id (the recipient's own preference applies); an EMAIL target
+    /// looks up the user carrying that address; anything else (and every
+    /// failure) falls back to the default locale.
+    async fn alert_locale(
+        &self,
+        channel: Option<&str>,
+        target: &str,
+    ) -> crate::admin::mailtext::Locale {
+        let db = &self.state.db;
+        match channel {
+            Some("INTERNAL") => {
+                if let Ok(uid) = target.parse::<i64>() {
+                    return crate::admin::services::notification_dispatch::user_locale(db, uid)
+                        .await;
+                }
+                crate::admin::mailtext::DEFAULT_LOCALE
+            }
+            Some("EMAIL") => {
+                let locale = crate::admin::data::sys_users::Entity::find()
+                    .filter(crate::admin::data::sys_users::Column::Email.eq(target))
+                    .one(db)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|u| u.locale)
+                    .and_then(|tag| crate::admin::mailtext::locale_of_tag(&tag));
+                locale.unwrap_or(crate::admin::mailtext::DEFAULT_LOCALE)
+            }
+            _ => crate::admin::mailtext::DEFAULT_LOCALE,
+        }
+    }
+
+    /// One rule's notification round: the rule's own SendDirect (explicit
+    /// channel + target, related_id = the rule), then the subscription
+    /// fan-out with the per-locale renderer. The two legs are
+    /// independent — a fan-out failure never turns the rule's own alert
+    /// into a failure. Returns whether the rule's own delivery landed.
+    async fn send_alert(
+        &self,
+        rule: &crate::admin::data::sys_monitor_alert_rules::Model,
+        metric_name: &str,
+        value: f64,
+        resolved: bool,
+        now: DateTimeWithTimeZone,
+    ) -> bool {
+        let timestamp = now
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        let locale = self
+            .alert_locale(rule.channel.as_deref(), &rule.target)
+            .await;
+        let (title, content) = alert_text_for(
+            locale,
+            &rule.name,
+            metric_name,
+            value,
+            rule.op.as_deref().unwrap_or_default(),
+            rule.threshold.unwrap_or_default(),
+            rule.cooldown_minutes.unwrap_or(0),
+            resolved,
+            &timestamp,
+        );
+        let channel_owned = rule.channel.clone();
+        let target_owned = rule.target.clone();
+        let send = crate::admin::services::send_direct(
+            &self.state,
+            crate::admin::services::notification_dispatch::DirectSend {
+                event_type: "MONITOR_ALERT",
+                channel: channel_owned.as_deref(),
+                channel_id: 0,
+                target: target_owned.clone(),
+                title: title.clone(),
+                content: content.clone(),
+                recipient_user_id: None,
+                operator_user_id: 0,
+                related_id: rule.id,
+                request_id: None,
+                template_code: None,
+                template_vars: std::collections::BTreeMap::new(),
+                params: std::collections::BTreeMap::new(),
+            },
+        )
+        .await;
+
+        // The localized subscription fan-out: INTERNAL recipients each
+        // render in their own language; EMAIL/WEBHOOK render once in the
+        // default locale.
+        let name = rule.name.clone();
+        let op = rule.op.clone().unwrap_or_default();
+        let threshold = rule.threshold.unwrap_or_default();
+        let cooldown = rule.cooldown_minutes.unwrap_or(0);
+        let metric_owned = metric_name.to_string();
+        let timestamp_owned = timestamp.clone();
+        crate::admin::services::dispatch_to_subscribers_localized(
+            &self.state,
+            "MONITOR_ALERT",
+            rule.id,
+            move |locale| {
+                alert_text_for(
+                    locale,
+                    &name,
+                    &metric_owned,
+                    value,
+                    &op,
+                    threshold,
+                    cooldown,
+                    resolved,
+                    &timestamp_owned,
+                )
+            },
+        )
+        .await;
+
+        match send {
+            Ok(outcome) => {
+                tracing::info!(
+                    target: "rushwind.admin.notify",
+                    rule = %rule.name,
+                    verdict = if resolved { "RESOLVED" } else { "FIRING" },
+                    value,
+                    delivery_id = outcome.delivery_id,
+                    "monitor alert notified"
+                );
+                true
+            }
+            Err(e) => {
+                tracing::warn!(
+                    target: "rushwind.admin.notify",
+                    rule = %rule.name,
+                    channel = %channel_owned.unwrap_or_default(),
+                    target = %target_owned,
+                    error = %e.message,
+                    "monitor alert notify failed"
+                );
+                false
+            }
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl crate::proto::gen::services::MonitorAlertServiceHandlers for MonitorAlertService {
     async fn list_monitor_alert_rule(
@@ -401,28 +641,33 @@ impl crate::proto::gen::services::MonitorAlertServiceHandlers for MonitorAlertSe
 
             let breached = Self::is_breached(metric, rule.op.as_deref(), rule.threshold, value);
             let was_firing = rule.last_firing.unwrap_or(false);
-            // Notifications land with the outbound-delivery milestone; notified
-            // stays false but the semantic classification still comes through
-            let notified = false;
+            let metric_name = mapping::monitor_metric_str(metric).unwrap_or_default();
             let (reason, alert_now) = if breached && !was_firing {
                 // First firing → the alert notification
-                (Some("越限告警待发：Rust 侧出站未移植".to_string()), true)
+                (Some("越限告警".to_string()), true)
             } else if breached && was_firing {
                 if cooldown_elapsed(rule.last_alerted_at, rule.cooldown_minutes.unwrap_or(30)) {
-                    (
-                        Some("冷却到期重发待发：Rust 侧出站未移植".to_string()),
-                        true,
-                    )
+                    (Some("冷却到期重发".to_string()), true)
                 } else {
                     (Some("冷却中".to_string()), false)
                 }
             } else if !breached && was_firing {
                 // Recovery notification (no cooldown gate: a late recovery notice is pointless)
-                (Some("恢复通知待发：Rust 侧出站未移植".to_string()), true)
+                (Some("恢复通知".to_string()), true)
             } else {
                 (Some("未越限未恢复".to_string()), false)
             };
+            let mut notified = false;
             if alert_now {
+                notified = self
+                    .send_alert(
+                        &rule,
+                        metric_name,
+                        value,
+                        !breached,
+                        crate::admin::data::now(),
+                    )
+                    .await;
                 a.last_alerted_at = Set(Some(crate::admin::data::now()));
             }
 

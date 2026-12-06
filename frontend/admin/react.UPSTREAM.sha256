@@ -42,7 +42,7 @@ a85d43a3ef6c5331a15b249e0d9c183759a425639f6acbff1906f4f2995017e6  public/logo.pn
 00782d5123a0ff01f47b4726df3d2937fbacf59cd49349d84fa67857f51c4b57  scripts/deploy/nginx.conf
 2c1680da7fce193341b51c64daf4d401559a4bfce7ac474cff1206c5e36a9338  src/api/README.md
 7d8e4adec7f4fe5e3cf49bf9f9709e525765aff8e4426ca9758e0c5716203542  src/api/client.ts
-87cda2783278921b55e96f05128fa11cb52b55b81e4c61641cadd0844058102d  src/api/generated/admin/service/v1/index.ts
+8739b3dbec8da0084bf43f58350e98cb544d3bd43c421235c32ca4d516a8e99a  src/api/generated/admin/service/v1/index.ts
 f832ed7456204dd45f924fc67d9974572f62bc905134b84a5e6ea69756357402  src/api/hooks/access-key.ts
 ac754b27be8f44a84e59275f7af61cd068daf2072b4b675d8af7e13b88ba4fda  src/api/hooks/admin-portal.ts
 4b162e6ca28d84c6b486dd9d8b7f865046bdd68907c0cc338660b9cd643f88bb  src/api/hooks/ai-agent-run.ts
@@ -76,6 +76,7 @@ f9e9ea966367fd54fe7529a3a7357ee39af3f247defcada4a88e4a2a7753d686  src/api/hooks/
 3ec57f70b35cc7e7d002a0b5b4346f09228842e9f10592a42cce5c22ba840485  src/api/hooks/notification-channel.ts
 8730107b22e1fc60da7f598b96c211dd91d1f5cb5f2d24758f7396160fc1a9f0  src/api/hooks/notification-delivery.ts
 a21c90ace85b3ba3fb3dc1db6ff6a8c2a42ea7e535571520cb7fe7822a9a1f34  src/api/hooks/notification-rule.ts
+9b2f3fcbf2cd7f8b47be44f60294b131e3f41a6975839597dfc3ea4c4ab153d9  src/api/hooks/notification-subscription.ts
 bc4908a55f149b9bc0d18cc828bfa316ceaa593d9573bb00593d5a495235e4c6  src/api/hooks/notification-template.ts
 0b7f4aa342abd45c262c208fe7705524aa00757585fa79848cff1a444781f959  src/api/hooks/online-session.ts
 b2281895f409e6441167883b4b7d04b7d7f5385cbec55a481bc99acd95b3e68e  src/api/hooks/operation-audit-log.ts
@@ -163,7 +164,7 @@ f4cca986774922f3e728ac193f1d7ca2a8c402d3c4eeb4740a1659d190227ef2  src/locales/en
 bc9b65aba1abbb77337681b243a71918f56996d56f99b3904dfafa06ce864da5  src/locales/en-US/_core/routes/error-routes.json
 abb123477e84c563f6a2ed146bf424b91a6792a23a78b3f29241d46092ed3b90  src/locales/en-US/_core/routes/internal-message.json
 e77684be688b9f7cfc3c376f93f2c1bd71470a8c63e0af0051e51cb6fd1c79da  src/locales/en-US/_core/routes/log.json
-16c3c2e318020296968c6bd8270ff2798eae3e0ddeb26948aa3378dad45353df  src/locales/en-US/_core/routes/notification.json
+f3573487c2c6730d1592fbe9fb2c5f1fb26d73aa403382eef204c21cddbb140a  src/locales/en-US/_core/routes/notification.json
 b0471f7460442053bad18b784f5b81d2cc76017b3e1412c85eea8e95d311b191  src/locales/en-US/_core/routes/opm.json
 405bbb4729b95ba5a00e536bbfd4877dc0680e5e1732e1c3a05d0718b614fd93  src/locales/en-US/_core/routes/permissions.json
 8f76d0d9c29357f0b9db3e4792e826be7fb8887229a52eda232751c3eb96c3a0  src/locales/en-US/_core/routes/static.json
@@ -200,6 +201,7 @@ fda7c1299ffe3b0917f242439519f6f63811ec4fa7437ef8a5adbb7b88068799  src/locales/en
 043ad0efe348691dea4c10efe16c57de459e8ec0a798c1de32d5e7a48222f619  src/locales/en-US/_modules/notification-channel.json
 6c87cac680c4a21e514cf488df6ded4b73d536d85de0d2b614d7aa5d4975e5dc  src/locales/en-US/_modules/notification-delivery.json
 26e9b236d438b78aa557fe286587f8968f8791fd90b60ff2fb09da204285c8c1  src/locales/en-US/_modules/notification-rule.json
+6f962f57f20ab63839c88244931d3e66916ba38a8470644160e090021a1f2aed  src/locales/en-US/_modules/notification-subscription.json
 fa0f1869aafe2c3fa5fb390684317d199ac58bcddd6f0ed214c356ebf918c255  src/locales/en-US/_modules/notification-template.json
 6f760f322a2e3cfdf554e2f7f7679a188e48d35fc7400d38516b82eb6911d13e  src/locales/en-US/_modules/online-session.json
 a49ce3e31a195d8777fb7445cd80b4f7ba44607f337da12cfe4ed88894f8429d  src/locales/en-US/_modules/operation-audit-log.json
@@ -230,7 +232,7 @@ b9323e032bfe6868a072a002443292db715483b51ca0cf0af07430d7339c6d1b  src/locales/zh
 f920e642de61850adec6b3224563432c643e8e65c4f8fa945b5f0be4c247c626  src/locales/zh-CN/_core/routes/error-routes.json
 fed36465a7019615fb8edcf95aad616e656352e24cdd7a96a102fe580caf1e3e  src/locales/zh-CN/_core/routes/internal-message.json
 9c6232ce66488ddd9060e1865e29ddb841ff2e99312f4abf9f767f98ef3968b9  src/locales/zh-CN/_core/routes/log.json
-e41e121cfc7969a9a83a2efe5b5d362509ee39fe64d88872c395534d06414599  src/locales/zh-CN/_core/routes/notification.json
+72754b8d89a0a919d541f0f1030c0a3056163e559fd501006b0c8288db52f643  src/locales/zh-CN/_core/routes/notification.json
 afc08c8b95b54e7f89f65a7c03206520d30e74fa03864c93f732a8e9c5e7cbbb  src/locales/zh-CN/_core/routes/opm.json
 d821e4c777aff32147ba3a62ef368a6efdd3b0a282c552d0e7ec30897174088b  src/locales/zh-CN/_core/routes/permissions.json
 d53a147331dfe5fc20eabc2a5e9b5d1c8fb88dad3267a0b9944d38ceb69d1201  src/locales/zh-CN/_core/routes/static.json
@@ -267,6 +269,7 @@ bcec7011df26faa7a657baeee9d136313695abbd23600ac2eca2af82fa95d7c7  src/locales/zh
 72c23a6d06b636bfc9b230442df17fe32bc0e7f53161b4c0a44e418031ca8ca0  src/locales/zh-CN/_modules/notification-channel.json
 ae57d5aa133dfb7442711be7cd5f3578b9f317f331521330d1a2cf79637d8035  src/locales/zh-CN/_modules/notification-delivery.json
 6ae3f2618a479b3b087d830b60a41a2565cae1e8c53636f5900511ee171ee232  src/locales/zh-CN/_modules/notification-rule.json
+fcec349ff3a1cb7e59dec1eb426ac3ba13f717cbe10b9a13dfa5d7f727ef37e8  src/locales/zh-CN/_modules/notification-subscription.json
 d11e27e0b2c7ef09361a779e389aada4542446b19541b5a3dd91d1926b7bdcec  src/locales/zh-CN/_modules/notification-template.json
 6c82e82fc62b4af5822edffd1f17cb440421a509728baa216c933d1d9167dce0  src/locales/zh-CN/_modules/online-session.json
 95e9203f6a68b96195749d960877abe0f84e6145caee2857f919a062a325cdaf  src/locales/zh-CN/_modules/operation-audit-log.json
@@ -343,9 +346,10 @@ ebf0f9df5d055dd2ced04594208f6aff9555df9713d1c0341a6e69d8093b9658  src/pages/app/
 fe34322e727fe53b08e42c100b795e0f28b32aeee3583c5438241447baac25d4  src/pages/app/log/policy-evaluation-log/DetailDrawer.tsx
 8c07c8bab89cf0de8802f773b2eb87c11940d47d46cc968db1f99fa917ce2595  src/pages/app/log/policy-evaluation-log/index.tsx
 e7497217fa39eca54543ea90c30da7c4815ff5eea5c28f6d242a8023c79346d6  src/pages/app/log/redis-cache-monitor/index.tsx
-8e5df28265fcb3d953f7a0e2e516a1b9688f81bdd6254b7ba6ff5300d58ad8ee  src/pages/app/notification/channel/index.tsx
+be152430d851071a3c219f32decb04fd4e77a5c57754a4c087fc7e3297ded01f  src/pages/app/notification/channel/index.tsx
 3147e830b5f8d87e5a92009d319adbe41effb550969f3ed29ffd314d80cd0af0  src/pages/app/notification/delivery/index.tsx
 86b2931bd1b55cc64964c436d06427a63117b6af0ca2df7f227bdf874aff2621  src/pages/app/notification/rule/index.tsx
+d22e5f18c785c63e9c9bcde121ca0db74b60879ff7b3b5ff3b6bec64ca1f947f  src/pages/app/notification/subscription/index.tsx
 79850cc709b380e406f14e2635eedeac81595af7237c294bd5f14da2cec26d5f  src/pages/app/notification/template/index.tsx
 0c6714b8b8853618538d27a61b497205ba56fdb2e2bb410d375b177cfacf844c  src/pages/app/opm/org-unit/components/OrgDrawer.tsx
 184582a17ca02b6084d3538285de9effa370ce5f84947f35fcc69c5cc4c8ffd6  src/pages/app/opm/org-unit/constants.ts
@@ -471,7 +475,7 @@ e00937d15b52c5ea321262de424c753579e0b27f3cd12b8f2c7d2044f1e3cf91  src/router/mod
 51698933c3f08f412394444d65984e5f704ccd8689e44962f1b09420931cc17f  src/router/modules/dashboard.tsx
 114f1108e2eab5045d63b75eb7f1698645b20bfb60c79ea610b7337394356540  src/router/modules/internal-message.tsx
 276f91d450affc07da0af823fafbc94c020678d840dffe14e8eeedb52247fb7e  src/router/modules/log.tsx
-06f8955dfea4a8ee6c95521a1801209fed5b9d14eb8710452815e911b0e7ffc2  src/router/modules/notification.tsx
+399c5852af190c7d6b8b5565788de5c9b1d486de3fdf2e0018f7d1bdd9e085db  src/router/modules/notification.tsx
 442f0c591b13717bba1c074d4780308fc4772c2b0f69960388bb4e97debd4027  src/router/modules/opm.tsx
 6105403269e0e74f96355b8d4b7eb6144a1e61a04d20577adf4557603f7f7449  src/router/modules/permissions.tsx
 676ee2a825805568f2803ee76b3c38fef78130f4b7b6938db8327d0f136c160b  src/router/modules/system.tsx
@@ -482,7 +486,7 @@ e00937d15b52c5ea321262de424c753579e0b27f3cd12b8f2c7d2044f1e3cf91  src/router/mod
 4d3b20bf5593936c156a137badd46122cfd9b6b35d32e3d7180163968f4e6e97  src/stores/pageRefresh.ts
 34e2cadfc5c0bf8d45ca6a45a672321c7784459aa63473be16f36e86311eb716  src/stores/tabs.ts
 7c35be4cffd250f32797cc38fd7415c8b755f8bfcb0465fe5db15a28cac41ac5  src/stores/tenant-impersonate.ts
-c8df24678bb16da2a2fc53b0d9db3142dbb355b44f7041759c7a43bcc5567535  src/styles/global.css
+dbf5bb921359c103340cd7b7943e0f44b428683d72ed68e320704bc975c3f967  src/styles/global.css
 4744506b575e6525c0db3892f47b77929f24fd935e15222b2cb1832b0ee61c71  src/styles/page-container.css
 fc7cf4b37a83c5a09114301b9499079bde9a733f827bd3a83da27bed11a523b7  src/styles/pro-components-dark.css
 6cd516bc2c1b03d0ec67b633cf4a2e478cd2259f01d5908cce2c0e4fe45487c5  src/styles/pro-layout-overrides.css

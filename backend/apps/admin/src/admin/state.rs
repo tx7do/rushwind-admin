@@ -27,6 +27,16 @@ pub struct AppState {
     /// policy snapshot; `None` kind = the gate's authorization stage is
     /// absent.
     pub authz: Arc<crate::admin::authorizer::PolicyAuthorizer>,
+    /// The quota-rejection notice's first-cooldown layer: the in-process
+    /// mirror of the Redis SETNX decision (key `"<tenant>:<QUOTA_TYPE>"`
+    /// → unix-nano stamp). The process-local map shields Redis from the
+    /// rejection storm; Redis stays the only cross-instance truth.
+    pub quota_notify_local: std::sync::Mutex<std::collections::HashMap<String, i64>>,
+    /// The shared task-queue handle, wired right after bootstrap (the
+    /// queue outlives nothing the state doesn't): the async dispatch
+    /// path enqueues through it. `None` (tests) = the async rule falls
+    /// back to the inline dial.
+    pub task_queue: std::sync::OnceLock<Arc<crate::admin::server::apalis::TaskQueue>>,
 }
 
 /// The five content buckets the file service routes objects into, all
@@ -145,6 +155,8 @@ impl AppState {
             tokens,
             hub: crate::admin::server::sse::Hub::default(),
             oss,
+            quota_notify_local: std::sync::Mutex::new(std::collections::HashMap::new()),
+            task_queue: std::sync::OnceLock::new(),
         })
     }
 }

@@ -81,12 +81,16 @@ impl ApalisServer {
         Self { state, queue }
     }
 
-    /// The task handlers (module registrations).
+    /// The task handlers (module registrations). An `Err` acks the job as
+    /// failed — the storage layer retries it with backoff and parks it as
+    /// a dead letter once the budget runs out (the analog of the
+    /// reference queue's retry + archived set).
     async fn run_handler(
-        db: &sea_orm::DatabaseConnection,
+        state: &Arc<AppState>,
         type_name: &str,
         payload: &serde_json::Value,
-    ) {
+    ) -> Result<(), String> {
+        let db = &state.db;
         match type_name {
             "tenant_expiry_scan" => {
                 use sea_orm::{
@@ -113,15 +117,23 @@ impl ApalisServer {
                     let _ = t.update(db).await;
                 }
                 tracing::info!(target: "rushwind.admin.scheduler", count, "tenant_expiry_scan finished");
+                Ok(())
             }
             "audit_log_archive" => {
                 tracing::info!(target: "rushwind.admin.scheduler", "audit_log_archive: retention export skipped (no archive dir)");
+                Ok(())
+            }
+            "plan_quota_watermark_scan" => crate::admin::services::run_daily_scan(state).await,
+            "notification_dispatch" => {
+                crate::admin::services::run_async_dispatch(state, payload).await
             }
             "backup" | "broadcast_message" | "script_task" => {
                 tracing::info!(target: "rushwind.admin.scheduler", type_name, payload = %payload, "stub executor fired");
+                Ok(())
             }
             other => {
-                tracing::warn!(target: "rushwind.admin.scheduler", task_type = other, "unknown task type")
+                tracing::warn!(target: "rushwind.admin.scheduler", task_type = other, "unknown task type");
+                Ok(())
             }
         }
     }
@@ -153,9 +165,15 @@ impl Server for ApalisServer {
                             let job: Result<Job, _> = serde_json::from_str(&req.args);
                             let ok = match &job {
                                 Ok(job) => {
-                                    Self::run_handler(&self.state.db, &job.type_name, &job.payload)
-                                        .await;
-                                    true
+                                    match Self::run_handler(&self.state, &job.type_name, &job.payload)
+                                        .await
+                                    {
+                                        Ok(()) => true,
+                                        Err(e) => {
+                                            tracing::warn!(target: "rushwind.admin.scheduler", task_type = %job.type_name, error = %e, "job handler failed");
+                                            false
+                                        }
+                                    }
                                 }
                                 Err(e) => {
                                     tracing::warn!(target: "rushwind.admin.scheduler", error = %e, "job decode failed");
@@ -235,6 +253,7 @@ pub fn schedule_registry() -> Vec<(&'static str, &'static str)> {
     vec![
         ("tenant_expiry_scan", "0 * * * *"),
         ("audit_log_archive", "30 3 * * *"),
+        ("plan_quota_watermark_scan", "0 9 * * *"),
         ("sys_tasks_periodic", "* * * * *"),
     ]
 }
@@ -254,6 +273,10 @@ pub fn cron_jobs(
     const STATIC_CRONS: &[(&str, &str)] = &[
         ("tenant_expiry_scan", "0 * * * *"),
         ("audit_log_archive", "30 3 * * *"),
+        // The daily plan/quota watermark scan (09:00): the QUOTA_EXCEEDED
+        // digest fan-out + the PLAN_EXPIRING window walk ride this one
+        // task — no separate scheduling.
+        ("plan_quota_watermark_scan", "0 9 * * *"),
     ];
 
     // The wildcard job: DB-driven PERIODIC rows. The handler re-reads
@@ -313,7 +336,11 @@ pub fn cron_jobs(
                 let state = Arc::clone(&state);
                 let name = name.to_string();
                 Box::pin(async move {
-                    ApalisServer::run_handler(&state.db, &name, &serde_json::json!({})).await;
+                    if let Err(e) =
+                        ApalisServer::run_handler(&state, &name, &serde_json::json!({})).await
+                    {
+                        tracing::warn!(target: "rushwind.admin.scheduler", task_type = %name, error = %e, "cron task failed");
+                    }
                 })
             });
             (name, job)

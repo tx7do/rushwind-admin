@@ -84,8 +84,26 @@ impl AuthenticationServiceHandlers for AuthenticationService {
         _ctx: Ctx,
         req: ForgotPasswordRequest,
     ) -> Result<Empty, StatusError> {
-        let identifier = req.identifier.unwrap_or_default();
+        let identifier = req.identifier.unwrap_or_default().trim().to_string();
         if !identifier.is_empty() {
+            // The send-side throttle (one code per identifier per minute):
+            // throttled requests answer silent 200 — the endpoint must not
+            // become an email bomber, and an attacker must not observe a
+            // "throttled" response shape either.
+            let throttle_key = format!("admin:vcode:reset_password:throttle:{identifier}");
+            let mut throttle_conn = self.state.redis.clone();
+            let acquired: Option<String> = redis::cmd("SET")
+                .arg(&throttle_key)
+                .arg(1)
+                .arg("NX")
+                .arg("EX")
+                .arg(60u64)
+                .query_async(&mut throttle_conn)
+                .await
+                .unwrap_or(None);
+            if acquired.is_none() {
+                return Ok(Empty {});
+            }
             // The anti-enumeration contract: unknown identifiers answer
             // success silently (module).
             let row = credentials::Entity::find()
@@ -112,10 +130,58 @@ impl AuthenticationServiceHandlers for AuthenticationService {
                     600u64,
                 )
                 .await;
-                // Delivery rides the SMTP notification channel; without a
-                // configured relay the code is never delivered — and never
-                // recoverable from logs either (the original eprintln wrote the
-                // plaintext code into stderr — removed along with it). The
+                // The delivery: the code rides the dispatch seam — the
+                // seeded PASSWORD_RESET_CODE→EMAIL routing rule picks the
+                // channel, the ledger row lands, the copy renders in the
+                // recipient's preferred language. A SKIPPED (no enabled
+                // email channel) is a distinct 500: the admin goes to the
+                // channel page, not the logs.
+                let locale = crate::admin::data::sys_users::Entity::find_by_id(
+                    row.as_ref().and_then(|c| c.user_id).unwrap_or(0),
+                )
+                .one(&self.state.db)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|u| u.locale)
+                .and_then(|tag| crate::admin::mailtext::locale_of_tag(&tag))
+                .unwrap_or(crate::admin::mailtext::DEFAULT_LOCALE);
+                let user_id = row.as_ref().and_then(|c| c.user_id).unwrap_or(0);
+                let (title, content) = crate::admin::mailtext::password_reset_code(locale, &code);
+                let outcome = crate::admin::services::send_direct(
+                    &self.state,
+                    crate::admin::services::notification_dispatch::DirectSend {
+                        event_type: "PASSWORD_RESET_CODE",
+                        channel: None,
+                        channel_id: 0,
+                        target: identifier.clone(),
+                        title,
+                        content,
+                        recipient_user_id: Some(user_id),
+                        operator_user_id: 0,
+                        related_id: 0,
+                        request_id: None,
+                        template_code: None,
+                        template_vars: std::collections::BTreeMap::new(),
+                        params: std::collections::BTreeMap::new(),
+                    },
+                )
+                .await;
+                match outcome {
+                    Ok(outcome) if outcome.status == "SKIPPED" => {
+                        return Err(internal_error("email channel is not configured"));
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::warn!(
+                            target: "rushwind.admin.notify",
+                            identifier = %crate::admin::services::notification_dispatch::mask_target("EMAIL", &identifier),
+                            error = %e.message,
+                            "forgot-password: send code failed"
+                        );
+                        return Err(internal_error("send verification message failed"));
+                    }
+                }
             }
         }
         Ok(Empty {})

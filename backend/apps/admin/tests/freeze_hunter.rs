@@ -522,6 +522,8 @@ async fn harness_state() -> (Arc<AppState>, String) {
         tokens: admin::admin::token::TokenStore::new(redis, 3600, 86_400),
         hub: admin::server::sse::Hub::default(),
         oss: None,
+        quota_notify_local: std::sync::Mutex::new(std::collections::HashMap::new()),
+        task_queue: std::sync::OnceLock::new(),
     });
 
     // Mint the platform-admin token and seed the session whitelist —

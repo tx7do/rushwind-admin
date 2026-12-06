@@ -393,10 +393,21 @@ async fn seed_menus(state: &Arc<AppState>) -> Result<(), String> {
     if menus::Entity::find().count(&state.db).await.unwrap_or(1) > 0 {
         return Ok(());
     }
-    let meta = |title: &str, icon: &str, order: i32| {
-        serde_json::json!({
-            "title": title, "icon": icon, "order": order,
-        })
+    let meta = |title: &str, icon: &str, order: i32, authority: &[&str]| {
+        let mut m = serde_json::json!({
+            "title": title,
+            "icon": if icon.is_empty() { "lucide:circle" } else { icon },
+            "order": order,
+        });
+        if !authority.is_empty() {
+            m["authority"] = serde_json::Value::Array(
+                authority
+                    .iter()
+                    .map(|a| serde_json::Value::String((*a).into()))
+                    .collect(),
+            );
+        }
+        m
     };
     // Named fields over the old 9-tuple: 34 positional entries were
     // one transposition away from a silent mis-seed.
@@ -410,6 +421,8 @@ async fn seed_menus(state: &Arc<AppState>) -> Result<(), String> {
         module,
         title,
         order,
+        icon,
+        authority,
     } in menu_data::ROWS
     {
         insert_seed!(
@@ -426,7 +439,7 @@ async fn seed_menus(state: &Arc<AppState>) -> Result<(), String> {
                 name: Set(name.into()),
                 component: Set(Some(component.into())),
                 module: Set(Some(module.into())),
-                meta: Set(Some(meta(title, "lucide:circle", order))),
+                meta: Set(Some(meta(title, icon, order, authority))),
                 status: Set(Some("ON".into())),
                 created_at: Set(Some(crate::admin::data::now())),
                 updated_at: Set(Some(crate::admin::data::now())),

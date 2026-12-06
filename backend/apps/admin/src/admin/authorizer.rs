@@ -16,8 +16,8 @@ use sea_orm::{ColumnTrait as _, DatabaseConnection, EntityTrait as _, QueryFilte
 
 use crate::admin::config::AuthzKind;
 use crate::admin::data::{
-    sys_apis, sys_permission_apis, sys_plan_modules, sys_plans, sys_policy_evaluation_logs,
-    sys_role_permissions, sys_roles, sys_tenants,
+    sys_apis, sys_permission_apis, sys_plan_modules, sys_plan_quotas, sys_plans,
+    sys_policy_evaluation_logs, sys_role_permissions, sys_roles, sys_tenants,
 };
 use crate::admin::state::AppState;
 
@@ -123,6 +123,49 @@ impl auth::TenantAccessChecker for TenantAccessChecker {
             .is_some();
         if !allowed {
             return Err("module not allowed".to_string());
+        }
+
+        // 5. The plan API_CALL quota (the gateway-side call gate): the
+        // ceiling from the plan's quota rows, the counter from the live
+        // `sys_api_audit_logs` rows (the same source the usage page and
+        // the watermark scan read — display and interception can never
+        // disagree; archive pruning legitimately lets it recede).
+        // Fail-open: a metering failure answers 0 and lets the request
+        // through — billing-infrastructure jitter must not stall tenant
+        // business. Rejection fires the instant quota notice (24h
+        // cooldown + async fan-out live in the seam) before the 403.
+        let limit = sys_plan_quotas::Entity::find()
+            .filter(
+                Condition::all()
+                    .add(sys_plan_quotas::Column::PlanId.eq(plan_id))
+                    .add(sys_plan_quotas::Column::QuotaType.eq("API_CALL")),
+            )
+            .one(db)
+            .await
+            .map_err(|_| denied())?
+            .and_then(|q| q.quota_value);
+        if let Some(limit) = limit {
+            let count = crate::admin::data::repos::TenantRepo::new(db)
+                .api_call_count(tenant_id)
+                .await;
+            if count >= limit {
+                tracing::warn!(
+                    target: "rushwind.admin.gate",
+                    tenant_id,
+                    path,
+                    method,
+                    limit,
+                    current = count,
+                    "tenant request blocked by API_CALL quota"
+                );
+                crate::admin::services::notify_quota_rejected_async(
+                    &self.0, tenant_id, "API_CALL", limit, count,
+                )
+                .await;
+                return Err(format!(
+                    "plan quota exceeded: API_CALL limit {limit} reached (current {count})"
+                ));
+            }
         }
         Ok(())
     }
