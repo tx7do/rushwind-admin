@@ -372,8 +372,8 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
         // NotFound, never FORBIDDEN.
         let mut query = crate::admin::data::internal_messages::Entity::find_by_id(req.message_id);
         if payload.tenant_id > 0 {
-            query = query
-                .filter(crate::admin::data::internal_messages::Column::TenantId.eq(payload.tenant_id));
+            use crate::admin::data::internal_messages::Column;
+            query = query.filter(Column::TenantId.eq(payload.tenant_id));
         }
         let row = query
             .one(&self.state.db)
