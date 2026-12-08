@@ -8,7 +8,7 @@
 ## 0. 现状快照（2026-11-19）
 
 - **形态**：单应用 `backend/apps/admin`——上游同步面（`src/admin` + `api/protos/`）、下游自有面（`src/modules` + `api/fork/protos/` + `main.rs` 四行装配/模块）一条所有权线，见 [CONTRIBUTING](../CONTRIBUTING.md)。
-- **验证基线**：`cargo test --workspace` 296 绿（纯逻辑单测 + sqlite 内存 DB 测试面 + wire/golden/binder/envelope/whitelist + 模板守卫 + admin-diff 语义面）；`cargo fmt --check` 绿；`clippy -D warnings` 绿；`sync-protos.sh --check` 的 MANIFEST 面通过。
+- **验证基线**：`cargo test --workspace` 368 绿（纯逻辑单测 + sqlite 内存 DB 测试面 + wire/golden/binder/envelope/whitelist + 模板守卫 + admin-diff 语义面）；`cargo fmt --check` 绿；`clippy -D warnings` 绿；`sync-protos.sh --check` 的 MANIFEST 面通过。
 - **已知未跑**：boot smoke 与 admin-diff 实机差分（需起 Postgres/Redis 的部署栈）。
 
 ---
@@ -20,7 +20,7 @@
 ```
 backend/
 ├── apps/admin/                  # 唯一产品 crate：一池一类型一装配
-│   ├── src/admin/               # 上游同步面（59 个挂载服务面、数据层、路由边、审计、迁移种子）——fork 只读
+│   ├── src/admin/               # 上游同步面（61 个挂载服务面、数据层、路由边、审计、迁移种子）——fork 只读
 │   ├── src/modules/template/    # 下游自有面骨架（copy-rename 起步；i_notice BFF 随域走）
 │   ├── src/proto/               # 契约生成面（api/ 树 → 一个 buf 工作区 → 一池一类型）
 │   ├── api/
@@ -166,4 +166,5 @@ apps/admin            二进制：features 选域，逐域四行装配
 | 2026-11-20 | 时钟统一 UTC：唯一时钟源 `data::now()` = `Utc::now().naive_utc()`；登录策略 TIME 窗改按 UTC 判定；会话 `login_at`/渠道测试邮件时间串随钟改 UTC；sys_ai_search_index 时间列归一 naive timestamp（`AT TIME ZONE 'UTC'` 默认值 + 存量门控迁移）——wire 时刻与部署时区脱钩（§4.5） | ✅ 完成 |
 | 2026-11-23 | 同步基座 vintage af495eb8a..7d98aade4（2026-11-18..22）：**契约 int64 定版整体接受**（上游 fc48f5b7a 波段，proto 镜像此前滞留 uint64 时代；全仓 430 处 u64 桥接 cast 收敛，实体 i64 与契约对齐）；全站请求体护栏落 edge 最外层（413/401 分层判定先于任何 body 读取，上游 522d7ec9d 同语义）。**分歧保留**：上游导出/格式化改走进程本地时区（a2b177220），本仓 §4.5 UTC 惯例不随——wire 时刻仍 UTC；`quota_value`/`file.size` 上游保留 uint64，契约照抄、Rust 侧桥接；`redis_cache.db_size` 上游漏转，按 fork 偏差定版 int64（与 notice 面同步对齐）；`TOO_MANY_ATTEMPTS=1161` fork 增补重钉清单时保留 | ✅ 完成 |
 | 2026-11-28 | 存储列翻转 naive timestamp → **timestamptz**（§4.5 存储层修订，2026-11-20 决策的列类型部分反转；wire 面 UTC 裁定不变）：列类型本身携带瞬间与偏移——程序层写错时数据库至少留有 tz 级冗余可对账，naive 列写错则无法还原真实时间。实体列族整体改 `DateTimeWithTimeZone`，`data::now()` 换框架钟 re-export，桥换 `datetime_to_ts`/`ts_to_datetime`（保瞬间），存量库经 `m20261128_000001_timestamptz_columns` 按 `AT TIME ZONE 'UTC'` 幂等翻转（与既有读取约定同瞬间，wire 零漂移）；教义新增：时间列一律 timestamptz。顺带修复：`task_monitor` 对 apalis 队列表（生而 TIMESTAMPTZ）的 naive 解码一直被 sqlx OID 兼容检查拒绝、`.ok()` 吞错致巡检时间戳恒空 | ✅ 完成 |
+| 2026-12-08 | 审批流引擎放**框架仓**新建 crate `rushwind-flow`（非本仓、非独立仓）：引擎是进程内领域内核，宿主按实例串行化后直接驱动，SPI 的持久化/身份/通知全在宿主侧实现；与其余框架 crate 同一条 lint/测试基线，且不引入仓间版本钉。本仓只写宿主侧适配（`data/flow_store.rs` 六 store 适配、`services/workflow_identity.rs`、`services/workflow_engine.rs`）。admin 是二进制侧，`forbid(unsafe_code)` 不适用——store 用 `unsafe` 做 id 写回与事务指针还原，均附 SAFETY 注释 | ✅ 定稿（依赖钉 rev 243d51b） |
 | 2026-12-01 | 本地代码生成补齐（fork OpenAPI / TS）：官方 buf 插件钉版（`protoc-gen-typescript-http v0.2.0`、`protoc-gen-openapi v0.7.1`、buf 1.73.0；v0.1.0 的 int64→number 回退不可用），`api/gen-artifacts.sh` 生成 `assets/fork/<root>.openapi.yaml` 与 `frontend/admin/fork/generated/**`；admin 面只做兼容子集校验（不覆盖快照；已知增量 `TOO_MANY_ATTEMPTS`/`Role.homePath`/`User.homePath`）；模块文档面经 `EdgePack.extras` 挂 `/template/*`，`sys_apis` 仍走 ROUTES；CI `codegen` job 重生成并 diff | ✅ 完成 |
