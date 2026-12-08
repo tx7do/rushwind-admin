@@ -8,10 +8,10 @@
 //! (an internal-message recipient row + a best-effort SSE push), so the
 //! engine, not the channel registry, owns that branch.
 //!
-//! On top of the seam sit the subscription fan-outs: supplementary
+//! On top of the seam sit the rule fan-outs: supplementary
 //! delivery lists that re-send one copy per recipient after the
 //! producer's own delivery. They are strictly additive and fail-open —
-//! no subscription rows means behavior identical to the feature being
+//! no rule rows means behavior identical to the feature being
 //! off, and one tenant's broken SMTP never blocks another tenant's
 //! webhook (per-row isolation; within a row the first error stops the
 //! loop: the recipients usually share one root cause, dialing it N times
@@ -23,11 +23,11 @@ use std::sync::Arc;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
 use crate::admin::data::repos::{
-    NotificationRuleRepo, NotificationSubscriptionDispatchRepo, NotificationTemplateRepo,
+    NotificationRuleRepo, NotificationTemplateRepo,
 };
 use crate::admin::data::{
     sys_notification_deliveries as ledger, sys_notification_preferences as prefs,
-    sys_notification_subscriptions as subs, sys_users,
+    sys_notification_rules as rules, sys_users,
 };
 use crate::admin::mailtext::{locale_of_tag, Locale, DEFAULT_LOCALE};
 use crate::admin::services::notification_sender::{self, SendRequest};
@@ -131,8 +131,8 @@ async fn resolve_route(
     event_type: &str,
     channel: Option<&str>,
 ) -> Result<DispatchRoute, StatusError> {
-    let rule = NotificationRuleRepo::new(db)
-        .find_by_event_type(event_type)
+    let rule = NotificationRuleRepo::new(db, crate::admin::data::Viewer::system())
+        .find_platform_by_event_type(event_type)
         .await?;
     match rule {
         Some(row) if row.is_enabled.unwrap_or(false) => {
@@ -691,21 +691,21 @@ pub(crate) async fn user_locale(db: &sea_orm::DatabaseConnection, user_id: i64) 
         .unwrap_or(DEFAULT_LOCALE)
 }
 
-/// One subscription row → one SendDirect per recipient group. INTERNAL
+/// One rule row → one SendDirect per recipient group. INTERNAL
 /// renders per recipient (each user reads in their own language), EMAIL
 /// and WEBHOOK have no recipient identity and render once in the default
 /// locale. Stop-on-error within the row; the accumulated ledger ids come
 /// back even on failure (the test-dispatch face reports them).
 ///
-/// One SendDirect with the subscription row's explicit channel (a
+/// One SendDirect with the rule row's explicit channel (a
 /// complete decision — the routing table is not consulted, the same
 /// semantics as the resolveRoute release for a request-named channel),
 /// always synchronous: every producer runs inside a background task and
 /// the per-recipient fan-out would only duplicate the async idempotence
 /// machinery.
-async fn dispatch_subscription_with(
+async fn dispatch_rule_with(
     state: &Arc<AppState>,
-    sub: &subs::Model,
+    sub: &rules::Model,
     related_id: i64,
     operator_user_id: i64,
     render: impl Fn(Locale) -> (String, String),
@@ -714,7 +714,7 @@ async fn dispatch_subscription_with(
     let channel = sub.channel.as_deref().unwrap_or_default();
     let channel_id = sub.channel_id.unwrap_or(0);
     let mut delivery_ids = Vec::new();
-    // One explicit parameter per subscription-audience field reads
+    // One explicit parameter per rule-audience field reads
     // clearer at the three call sites than a struct would (the house
     // allow follows the ai_agent precedent).
     #[allow(clippy::too_many_arguments)]
@@ -814,10 +814,12 @@ async fn dispatch_subscription_with(
         }
         "WEBHOOK" => {
             let (title, content) = render(DEFAULT_LOCALE);
-            // The webhook URL is read live from the channel row — a
-            // subscription references the configuration, never a snapshot.
-            let account =
-                NotificationSubscriptionDispatchRepo::webhook_account(&state.db, channel_id).await;
+            // The webhook URL rides the rule now; only when the rule
+            // carries none does the referenced channel row supply it,
+            // read live (never a snapshot).
+            let account = NotificationRuleRepo::new(&state.db, crate::admin::data::Viewer::system())
+                .webhook_target(sub)
+                .await;
             match account {
                 Ok(url) => {
                     match dispatch(
@@ -850,7 +852,7 @@ async fn dispatch_subscription_with(
         other => {
             let e = status_error(
                 "BAD_REQUEST",
-                format!("channel {other} is not supported for subscriptions"),
+                format!("channel {other} is not supported for rules"),
             );
             return (delivery_ids, Err(e));
         }
@@ -858,14 +860,14 @@ async fn dispatch_subscription_with(
     (delivery_ids, Ok(()))
 }
 
-fn log_dispatch_failure(subscription_id: i64, channel: &str, target: &str, e: &StatusError) {
+fn log_dispatch_failure(rule_id: i64, channel: &str, target: &str, e: &StatusError) {
     tracing::warn!(
         target: "rushwind.admin.notify",
-        subscription_id,
+        rule_id,
         channel,
         target = %mask_target(channel, target),
         error = %e.message,
-        "subscription dispatch failed"
+        "rule dispatch failed"
     );
 }
 
@@ -880,7 +882,7 @@ pub async fn dispatch_to_subscribers(
     content: &str,
     related_id: i64,
 ) {
-    let rows = match NotificationSubscriptionDispatchRepo::new(&state.db)
+    let rows = match NotificationRuleRepo::new(&state.db, crate::admin::data::Viewer::system())
         .list_enabled_by_event_type(event_type)
         .await
     {
@@ -890,7 +892,7 @@ pub async fn dispatch_to_subscribers(
                 target: "rushwind.admin.notify",
                 event_type,
                 error = %e.message,
-                "subscription fan-out read failed"
+                "rule fan-out read failed"
             );
             return;
         }
@@ -899,18 +901,18 @@ pub async fn dispatch_to_subscribers(
         if !sub.is_enabled.unwrap_or(false) {
             continue;
         }
-        let (ids, result) = dispatch_subscription_with(state, sub, related_id, 0, |_| {
+        let (ids, result) = dispatch_rule_with(state, sub, related_id, 0, |_| {
             (title.to_string(), content.to_string())
         })
         .await;
         if let Err(e) = result {
             tracing::warn!(
                 target: "rushwind.admin.notify",
-                subscription_id = sub.id,
+                rule_id = sub.id,
                 event_type,
                 delivered = ids.len(),
                 error = %e.message,
-                "subscription fan-out row failed"
+                "rule fan-out row failed"
             );
         }
     }
@@ -930,7 +932,7 @@ pub async fn dispatch_to_subscribers_for_tenant(
     if tenant_id <= 0 {
         return;
     }
-    let rows = match NotificationSubscriptionDispatchRepo::new(&state.db)
+    let rows = match NotificationRuleRepo::new(&state.db, crate::admin::data::Viewer::system())
         .list_enabled_by_event_type_for_tenant(tenant_id, event_type)
         .await
     {
@@ -941,7 +943,7 @@ pub async fn dispatch_to_subscribers_for_tenant(
                 tenant_id,
                 event_type,
                 error = %e.message,
-                "tenant subscription fan-out read failed"
+                "tenant rule fan-out read failed"
             );
             return;
         }
@@ -950,19 +952,19 @@ pub async fn dispatch_to_subscribers_for_tenant(
         if !sub.is_enabled.unwrap_or(false) {
             continue;
         }
-        let (ids, result) = dispatch_subscription_with(state, sub, related_id, 0, |_| {
+        let (ids, result) = dispatch_rule_with(state, sub, related_id, 0, |_| {
             (title.to_string(), content.to_string())
         })
         .await;
         if let Err(e) = result {
             tracing::warn!(
                 target: "rushwind.admin.notify",
-                subscription_id = sub.id,
+                rule_id = sub.id,
                 tenant_id,
                 event_type,
                 delivered = ids.len(),
                 error = %e.message,
-                "tenant subscription fan-out row failed"
+                "tenant rule fan-out row failed"
             );
         }
     }
@@ -977,7 +979,7 @@ pub async fn dispatch_to_subscribers_localized(
     related_id: i64,
     render: impl Fn(Locale) -> (String, String) + Send + Sync + 'static,
 ) {
-    let rows = match NotificationSubscriptionDispatchRepo::new(&state.db)
+    let rows = match NotificationRuleRepo::new(&state.db, crate::admin::data::Viewer::system())
         .list_enabled_by_event_type(event_type)
         .await
     {
@@ -987,7 +989,7 @@ pub async fn dispatch_to_subscribers_localized(
                 target: "rushwind.admin.notify",
                 event_type,
                 error = %e.message,
-                "localized subscription fan-out read failed"
+                "localized rule fan-out read failed"
             );
             return;
         }
@@ -996,33 +998,33 @@ pub async fn dispatch_to_subscribers_localized(
         if !sub.is_enabled.unwrap_or(false) {
             continue;
         }
-        let (ids, result) = dispatch_subscription_with(state, sub, related_id, 0, &render).await;
+        let (ids, result) = dispatch_rule_with(state, sub, related_id, 0, &render).await;
         if let Err(e) = result {
             tracing::warn!(
                 target: "rushwind.admin.notify",
-                subscription_id = sub.id,
+                rule_id = sub.id,
                 event_type,
                 delivered = ids.len(),
                 error = %e.message,
-                "localized subscription fan-out row failed"
+                "localized rule fan-out row failed"
             );
         }
     }
 }
 
-/// One subscription row fanned out on demand (the test-dispatch face and
+/// One rule row fanned out on demand (the test-dispatch face and
 /// the real events share this exact path — no test-mode branch). The
 /// accumulated ledger ids return with the error so the administrator can
 /// chase failures on the delivery-record page.
-pub async fn dispatch_subscription(
+pub async fn dispatch_rule(
     state: &Arc<AppState>,
-    sub: &subs::Model,
+    sub: &rules::Model,
     title: &str,
     content: &str,
     related_id: i64,
     operator_user_id: i64,
 ) -> (Vec<i64>, Result<(), StatusError>) {
-    dispatch_subscription_with(state, sub, related_id, operator_user_id, |_| {
+    dispatch_rule_with(state, sub, related_id, operator_user_id, |_| {
         (title.to_string(), content.to_string())
     })
     .await
@@ -1158,7 +1160,7 @@ pub(crate) fn quota_rejected_text(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin::data::sys_notification_subscriptions as subs;
+    use crate::admin::data::sys_notification_rules as rules;
     use crate::admin::data::{internal_message_recipients, sys_users};
     use crate::testsupport::test_state;
     use sea_orm::{ActiveModelTrait, EntityTrait, Set};
@@ -1178,7 +1180,7 @@ mod tests {
         .id
     }
 
-    async fn plant_subscription(
+    async fn plant_rule(
         db: &sea_orm::DatabaseConnection,
         tenant_id: i64,
         event: &str,
@@ -1186,8 +1188,8 @@ mod tests {
         user_ids: &[i64],
         emails: &[&str],
         channel_id: i64,
-    ) -> subs::Model {
-        subs::ActiveModel {
+    ) -> rules::Model {
+        rules::ActiveModel {
             tenant_id: Set(Some(tenant_id)),
             event_type: Set(Some(event.into())),
             channel: Set(Some(channel.into())),
@@ -1205,7 +1207,7 @@ mod tests {
         }
         .insert(db)
         .await
-        .expect("plant subscription")
+        .expect("plant rule")
     }
 
     async fn ledger_rows(db: &sea_orm::DatabaseConnection) -> Vec<ledger::Model> {
@@ -1230,7 +1232,7 @@ mod tests {
         // platform user) plus a PLATFORM's row — the tenant-scoped
         // fan-out must deliver the former and skip the latter ("your
         // expiry must not ring someone else's webhook").
-        plant_subscription(
+        plant_rule(
             &st.db,
             5,
             "PLAN_EXPIRING",
@@ -1240,7 +1242,7 @@ mod tests {
             0,
         )
         .await;
-        plant_subscription(
+        plant_rule(
             &st.db,
             0,
             "PLAN_EXPIRING",
@@ -1302,7 +1304,7 @@ mod tests {
     #[tokio::test]
     async fn email_fanout_without_channel_skips_per_address() {
         let st = test_state().await;
-        plant_subscription(
+        plant_rule(
             &st.db,
             5,
             "MONITOR_ALERT",
@@ -1312,13 +1314,13 @@ mod tests {
             0,
         )
         .await;
-        let sub = subs::Entity::find()
+        let sub = rules::Entity::find()
             .one(&st.db)
             .await
             .expect("load")
             .expect("row");
 
-        let (ids, result) = dispatch_subscription(&st, &sub, "[Alert] x", "y", 7, 0).await;
+        let (ids, result) = dispatch_rule(&st, &sub, "[Alert] x", "y", 7, 0).await;
         assert!(result.is_ok(), "SKIPPED is not an error");
         assert_eq!(ids.len(), 2, "one ledger row per address");
 
@@ -1341,14 +1343,14 @@ mod tests {
     #[tokio::test]
     async fn webhook_fanout_requires_a_live_channel_row() {
         let st = test_state().await;
-        plant_subscription(&st.db, 5, "MONITOR_ALERT", "WEBHOOK", &[], &[], 999).await;
-        let sub = subs::Entity::find()
+        plant_rule(&st.db, 5, "MONITOR_ALERT", "WEBHOOK", &[], &[], 999).await;
+        let sub = rules::Entity::find()
             .one(&st.db)
             .await
             .expect("load")
             .expect("row");
 
-        let (_, result) = dispatch_subscription(&st, &sub, "t", "c", 1, 0).await;
+        let (_, result) = dispatch_rule(&st, &sub, "t", "c", 1, 0).await;
         assert!(result.is_err(), "a dangling channel reference is an error");
         assert_eq!(
             ledger_count(&st.db).await,
@@ -1368,7 +1370,7 @@ mod tests {
     async fn quota_rejected_notice_cooldowns_twice() {
         use redis::AsyncCommands as _;
         let st = test_state().await;
-        plant_subscription(
+        plant_rule(
             &st.db,
             5,
             "QUOTA_EXCEEDED",
@@ -1519,5 +1521,67 @@ mod tests {
         assert_eq!(hits[0].used, 90);
         assert_eq!(hits[0].limit, 100);
         assert_eq!(hits[0].ratio_pct, 90);
+    }
+}
+
+/// The approval-finished tenant fan-out (`APPROVAL_FINISHED`).
+///
+/// Tenant-scoped: one tenant's approvals must not ring another's. The copy
+/// is bilingual via the tenant admin's locale, matching the quota notice.
+pub async fn dispatch_approval_finished(
+    state: &Arc<AppState>,
+    tenant_id: i64,
+    instance_id: i64,
+    status: crate::proto::workflow::service::v1::workflow_instance::InstanceStatus,
+) {
+    if tenant_id <= 0 {
+        return;
+    }
+    use crate::proto::workflow::service::v1::workflow_instance::InstanceStatus as S;
+    let (tenant_name, locale) = tenant_name_and_admin_locale(state, tenant_id).await;
+    let (title, content) = approval_finished_text(locale, &tenant_name, status);
+    let _ = S::Pending;
+    dispatch_to_subscribers_for_tenant(
+        state,
+        tenant_id,
+        "APPROVAL_FINISHED",
+        &title,
+        &content,
+        instance_id,
+    )
+    .await;
+}
+
+/// The bilingual approval-finished copy (unrecognized locale → Chinese).
+pub(crate) fn approval_finished_text(
+    locale: Locale,
+    tenant_name: &str,
+    status: crate::proto::workflow::service::v1::workflow_instance::InstanceStatus,
+) -> (String, String) {
+    use crate::proto::workflow::service::v1::workflow_instance::InstanceStatus as S;
+    let outcome = match status {
+        S::Approved => "已通过",
+        S::Rejected => "已驳回",
+        S::Withdrawn => "已撤回",
+        S::Suspended => "已挂起",
+        S::Pending => "进行中",
+    };
+    let outcome_en = match status {
+        S::Approved => "approved",
+        S::Rejected => "rejected",
+        S::Withdrawn => "withdrawn",
+        S::Suspended => "suspended",
+        S::Pending => "pending",
+    };
+    if locale == DEFAULT_LOCALE {
+        (
+            format!("审批单{outcome}"),
+            format!("{tenant_name} 的一条审批申请{outcome}，请登录系统查看详情。"),
+        )
+    } else {
+        (
+            format!("Approval {outcome_en}"),
+            format!("An approval in {tenant_name} was {outcome_en}. Log in for details."),
+        )
     }
 }

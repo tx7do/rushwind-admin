@@ -189,6 +189,7 @@ mod internal_message;
 mod internal_message_category;
 mod internal_message_recipient;
 mod language;
+mod leave_request;
 mod login_policy;
 mod menu;
 mod monitor_alert;
@@ -196,7 +197,6 @@ mod notification_channel;
 mod notification_delivery;
 mod notification_preference;
 mod notification_rule;
-mod notification_subscription;
 mod notification_template;
 mod org_unit;
 mod permission;
@@ -212,11 +212,18 @@ mod script_log;
 mod task;
 mod tenant;
 mod user;
+mod workflow_definition;
+mod workflow_delegation;
+mod workflow_instance;
+mod workflow_log;
+mod workflow_resolver;
+mod workflow_task;
 
 pub use access_key::AccessKeyRepo;
 pub use ai::{
     AiAgentRevisionRepo, AiConversationRepo, AiMessageRepo, AiProviderRepo, AiUsageLogRepo,
 };
+
 pub use api::ApiRepo;
 pub use audit::AuditRepo;
 pub use bi_dashboard::BiDashboardRepo;
@@ -229,6 +236,7 @@ pub use internal_message::InternalMessageRepo;
 pub use internal_message_category::InternalMessageCategoryRepo;
 pub use internal_message_recipient::InternalMessageRecipientRepo;
 pub use language::LanguageRepo;
+pub use leave_request::LeaveRequestRepo;
 pub use login_policy::LoginPolicyRepo;
 pub use menu::MenuRepo;
 pub use monitor_alert::MonitorAlertRepo;
@@ -236,9 +244,6 @@ pub use notification_channel::NotificationChannelRepo;
 pub use notification_delivery::NotificationDeliveryRepo;
 pub use notification_preference::NotificationPreferenceRepo;
 pub use notification_rule::NotificationRuleRepo;
-pub use notification_subscription::{
-    NotificationSubscriptionDispatchRepo, NotificationSubscriptionRepo,
-};
 pub use notification_template::NotificationTemplateRepo;
 pub use org_unit::OrgUnitRepo;
 pub use permission::PermissionRepo;
@@ -254,3 +259,12 @@ pub use script_log::ScriptLogRepo;
 pub use task::TaskRepo;
 pub use tenant::TenantRepo;
 pub use user::UserRepo;
+pub use workflow_definition::WorkflowDefinitionRepo;
+pub use workflow_delegation::WorkflowDelegationRepo;
+pub use workflow_instance::WorkflowInstanceRepo;
+pub use workflow_log::WorkflowLogRepo;
+pub use workflow_resolver::WorkflowResolverRepo;
+pub use workflow_task::{status_from_db as task_status_from_db, PendingTask, WorkflowTaskRepo};
+pub use leave_request::{
+    ensure_pending as ensure_leave_pending, leave_type_to_db, to_proto as leave_to_proto,
+};

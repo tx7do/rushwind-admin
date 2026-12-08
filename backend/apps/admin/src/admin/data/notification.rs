@@ -68,17 +68,51 @@ pub mod sys_notification_channels {
 pub mod sys_notification_rules {
     use sea_orm::entity::prelude::*;
 
+    /// One row = **event → channel + channel parameters + audience**: the
+    /// single configuration point the upstream subscription merge collapsed
+    /// into (a subscription is just a rule's audience). Two roles by
+    /// `tenant_id`: 0 = platform routing rule (built-in events, resolved by
+    /// SendDirect), >0 = tenant subscription rule (business events, fanned
+    /// out per rule). Several rules may share one event type (multi-channel
+    /// fan-out); the old unique index on event_type is dropped.
+    /// Webhook parameters and the SMS template id ride the rule ("what shape
+    /// this delivery takes" is the rule's business); the channel row keeps
+    /// only account-level basics.
     #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
     #[sea_orm(table_name = "sys_notification_rules")]
     pub struct Model {
         #[sea_orm(primary_key)]
         pub id: i64,
         #[sea_orm(
-            comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE) unique."
+            comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE,MONITOR_ALERT,CHANNEL_TEST_SMS,PHONE_BIND_CODE,CHANNEL_TEST_EXT,PLAN_EXPIRING,QUOTA_EXCEEDED,APPROVAL_FINISHED)."
         )]
         pub event_type: Option<String>,
-        #[sea_orm(comment = "enum(EMAIL,SMS,WEBHOOK,INTERNAL).")]
+        #[sea_orm(comment = "enum(EMAIL,SMS,WEBHOOK,INTERNAL,EXT).")]
         pub channel: Option<String>,
+        #[sea_orm(comment = "The owning tenant (0 = platform routing rule).")]
+        pub tenant_id: Option<i64>,
+        #[sea_orm(
+            comment = "Credential channel row (SMS/EMAIL/EXT); WEBHOOK rules carry their own URL."
+        )]
+        pub channel_id: Option<i64>,
+        #[sea_orm(comment = "Webhook callback URL (WEBHOOK rules only).")]
+        pub webhook_url: Option<String>,
+        #[sea_orm(comment = "Webhook signing secret, encrypted at rest (WEBHOOK rules only).")]
+        pub webhook_secret: Option<String>,
+        #[sea_orm(
+            comment = "enum(CUSTOM,NONE,DINGTALK,FEISHU,WECOM) default CUSTOM."
+        )]
+        pub webhook_sign_style: Option<String>,
+        #[sea_orm(comment = "Webhook payload template; empty uses the style's built-in default.")]
+        pub webhook_payload_template: Option<String>,
+        #[sea_orm(comment = "SMS template id (SMS rules only; overrides the channel row).")]
+        pub sms_template_code: Option<String>,
+        #[sea_orm(comment = "INTERNAL audience: recipient user ids; one ledger row per user.")]
+        pub user_ids: Option<Json>,
+        #[sea_orm(comment = "EMAIL audience: bare addresses; one ledger row per address.")]
+        pub emails: Option<Json>,
+        #[sea_orm(comment = "SMS audience: bare phone numbers; one ledger row per number.")]
+        pub phones: Option<Json>,
         #[sea_orm(default_value = false)]
         pub is_async: Option<bool>,
         #[sea_orm(default_value = true)]
@@ -202,56 +236,6 @@ pub mod sys_notification_templates {
         pub created_at: Option<DateTimeWithTimeZone>,
         pub updated_at: Option<DateTimeWithTimeZone>,
         pub deleted_at: Option<DateTimeWithTimeZone>,
-    }
-
-    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
-    pub enum Relation {}
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-pub mod sys_notification_subscriptions {
-    use sea_orm::entity::prelude::*;
-
-    /// A tenant's supplementary delivery list for one business event: when
-    /// the event fires, the producer's default delivery happens first, then
-    /// every enabled subscription row re-delivers one copy per recipient.
-    /// No subscription rows = behavior identical to the feature being off
-    /// (fail-open). One row = (tenant, event, channel) → audience; no DB
-    /// unique constraint on purpose (same event may carry an in-app row and
-    /// a DingTalk row; duplicates are visible on the page, never hidden).
-    /// Hard delete: rows carry no `deleted_at`.
-    #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
-    #[sea_orm(table_name = "notification_subscriptions")]
-    pub struct Model {
-        #[sea_orm(primary_key)]
-        pub id: i64,
-        #[sea_orm(comment = "The owning tenant (0 = the platform itself).")]
-        pub tenant_id: Option<i64>,
-        #[sea_orm(
-            comment = "enum(PASSWORD_RESET_CODE,CONTACT_BIND_CODE,CHANNEL_TEST_EMAIL,INTERNAL_MESSAGE,MONITOR_ALERT,CHANNEL_TEST_SMS,PHONE_BIND_CODE,CHANNEL_TEST_EXT,PLAN_EXPIRING,QUOTA_EXCEEDED); the service layer whitelist decides which are subscribable."
-        )]
-        pub event_type: Option<String>,
-        #[sea_orm(comment = "enum(INTERNAL,EMAIL,WEBHOOK) — one audience truth per row.")]
-        pub channel: Option<String>,
-        #[sea_orm(
-            comment = "INTERNAL audience: recipient user ids (JSON array); one ledger row per user."
-        )]
-        pub user_ids: Option<Json>,
-        #[sea_orm(
-            comment = "EMAIL audience: bare addresses (JSON array); one ledger row per address."
-        )]
-        pub emails: Option<Json>,
-        #[sea_orm(
-            comment = "WEBHOOK audience: the referenced platform channel row; its webhook_url is read live at dispatch time, never snapshotted."
-        )]
-        pub channel_id: Option<i64>,
-        #[sea_orm(default_value = true)]
-        pub is_enabled: Option<bool>,
-        pub remark: Option<String>,
-        pub created_by: Option<i64>,
-        pub updated_by: Option<i64>,
-        pub created_at: Option<DateTimeWithTimeZone>,
-        pub updated_at: Option<DateTimeWithTimeZone>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
