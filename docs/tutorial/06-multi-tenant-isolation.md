@@ -275,6 +275,7 @@ let tenant_id = impersonated.unwrap_or(token_tenant_id);
 - `repo_shell!` 的 tenant 臂 = viewer 字段 + 双谓词 condition；租户 get/delete 手写带谓词，故意没有租户名词臂；
 - 租户删除是停车进回收站（三个平台 RPC 管理复原与硬删；deleted_by/deleted_at 盖戳；alive/is_not_null 两副面孔互斥），平台管理员可携 `X-Tenant-Id` 代租户操作（门跑同标准、tid 换乘、审计仍归真实操作者）；
 - 平台/租户/系统三态是全部特权的来源，别在服务里另开旁路；
-- 新表接入按清单走，跨租户用例是回归的必测项。
+- 新表接入按清单走，跨租户用例是回归的必测项；
+- 引擎回调线程没有 viewer，审批流的读侧走显式租户谓词而非 Viewer 三态；审批实例还额外过 `WORKFLOW_INSTANCE` 月配额闸门，见 [审批流与请假单](../workflow.md)。
 
 下一步：[07 · 审计与等保](./07-audit-compliance.md)。

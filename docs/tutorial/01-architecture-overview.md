@@ -355,12 +355,12 @@ pub fn redact_plan() -> &'static rushwind_redact::RedactPlan { /* OnceLock，fai
 
 | 通道 | 端口 | 用途 |
 |---|---|---|
-| REST | :7788 | 全部管理面路由（291 条） |
+| REST | :7788 | 全部管理面路由（309 条） |
 | SSE | :7789 `/events` | 服务端推送（站内信、通知）；流按 userId 归属校验，连接独立鉴权 |
 | 任务队列 worker | —（无监听端口） | 消费 Postgres 队列（rushwind-apalis-postgres）：广播扇出、审计归档、定时备份等异步任务 |
 | cron 生产者 | —（无监听端口） | 周期投递任务：租户到期扫描（每小时）、审计归档（03:30）、sys_tasks 表驱动的用户任务 |
 
-四条通道在 `main.rs` 里逐一装配：REST 由 `rest::pack`（admin 面）+ `template::pack`（业务面）两个路由包骑同一台 http server；SSE 的 `factory` 把 `SseApp`（Hub + `AdminGate`）钉在 `:7789/events`——连接鉴权独立于 REST 的门，令牌校验同引擎同存储，流只投给令牌所属的 userId；任务 worker 与 cron 生产者是 factory transport，注册名分别为 `admin-tasks` 与 `cron`。三条 cron 的真实排程在 `server/apalis.rs`：`tenant_expiry_scan = "0 * * * *"`（每小时整点）、`audit_log_archive = "30 3 * * *"`（每日 03:30）、`sys_tasks_periodic = "* * * * *"`（每分钟扫 `sys_tasks` 表）。
+四条通道在 `main.rs` 里逐一装配：REST 由 `rest::pack`（admin 面）+ `template::pack`（业务面）两个路由包骑同一台 http server；SSE 的 `factory` 把 `SseApp`（Hub + `AdminGate`）钉在 `:7789/events`——连接鉴权独立于 REST 的门，令牌校验同引擎同存储，流只投给令牌所属的 userId；任务 worker 与 cron 生产者是 factory transport，注册名分别为 `admin-tasks` 与 `cron`。四条 cron 的真实排程在 `server/apalis.rs`：`tenant_expiry_scan = "0 * * * *"`（每小时整点）、`audit_log_archive = "30 3 * * *"`（每日 03:30）、`sys_tasks_periodic = "* * * * *"`（每分钟扫 `sys_tasks` 表）、`workflow_timeout_scan = "0 * * * *"`（审批待办超时巡检）。
 
 ## 4. 横切系统地图
 
@@ -373,6 +373,7 @@ pub fn redact_plan() -> &'static rushwind_redact::RedactPlan { /* OnceLock，fai
 | 字段级权限 | 角色黑名单字段（`hfs` 声明），服务端响应裁剪 + 前端隐藏 | `services/admin_portal.rs`、`role.rs` | 第 5 章 |
 | 审计日志 | 六类日志全覆盖：登录（含风控打分）/操作/API/数据访问/权限变更/策略评估 | `apps/admin/src/admin/audit/`（中间件层） | 第 7 章 |
 | 进程日志 | 框架 `rushwind-logging` 订阅者骨架 + `kind` 插件注册表；`logger.yaml` 组合 stdout/stderr/file/database/fluent/http/归档/采集器 sink，`RUST_LOG` 总闸 | 框架 `rushwind-logging*` + `rushwind-bootstrap` 的 `logging-*` feature；应用 `main.rs` 只 init/start/shutdown | 第 10 章 |
+| 审批流 | 令牌状态机引擎（框架 crate `rushwind-flow`）+ 定义发布门禁 + 审批办理 + 终结回调 + 超时巡检 | `apps/admin/src/admin/services/workflow_*.rs`、`data/flow_store.rs`、`services/leave_request.rs` | [workflow.md](../workflow.md) |
 | 异步任务 | Postgres 队列 + cron 生产者（系统任务 + sys_tasks 表驱动任务） | `apps/admin/src/admin/server/apalis.rs` | [docs/README.md](../README.md) 工程档案 |
 | SSE 推送 | 站内信/通知推送；Hub 广播 + 逐收件人投递 | `apps/admin/src/admin/server/sse.rs` | [docs/README.md](../README.md) 工程档案 |
 | 参数管理 | 平台全局参数键值（sys_config），缓存读取 + Redis 发布订阅多实例失效 | `apps/admin/src/admin/services/config.rs` | — |

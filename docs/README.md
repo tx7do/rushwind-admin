@@ -28,7 +28,7 @@
 
 ### 按角色的推荐路线
 
-- **全栈采用者**：01 → 02 → 03 → 04 → 05 → 06 → 08 → 09；07 按需。
+- **全栈采用者**：01 → 02 → 03 → 04 → 05 → 06 → 08 → 09；07 按需；接审批流时读 [workflow.md](./workflow.md)。
 - **后端开发者**：01 → 02 → 03 → 04 → 06 → 07，再按子系统读参考层。
 - **前端开发者**：01 → 02 → 03（重点 TS 客户端面）→ 05，再读 `frontend/admin/react` 内的说明文档。
 - **运维 / 安全**：01 → 02 → 07 → 08 → 10。
@@ -45,6 +45,7 @@
 | [binding-spec.md](./binding-spec.md) | **线上字节契约基准**：路由模型、请求绑定、响应序列化、错误信封、CORS、SSE 通道的对齐规格，差分测试以它为验收面 | 改绑定 / 序列化 / 错误信封 / CORS / SSE 前后 |
 | [operator-matrix.md](./operator-matrix.md) | **列表查询协议算子矩阵**：前端别名 × 过滤语法的映射、丢弃与拒绝三集，服务层 `query` 参数处理的输入契约 | 写列表查询、动过滤算子、定差分豁免前 |
 | [logging.md](./logging.md) | **进程日志与可观测边界**：框架 `rushwind-logging` 插件架构与 `logging-*` features、`logger.yaml` 多路输出（stdout/stderr/file/database/fluent/http/syslog/loki/otlp/journald/redis/discard/memory/archive/nats/sampling/rate_limit）、database 插件自动建表、框架/应用/sqlx 事件面、`RUST_LOG` 语义、关联 ID 差异、生产收集与告警锚点 | 接日志采集、排障、加日志点、评估 metrics/OTLP 前 |
+| [workflow.md](./workflow.md) | **审批流与请假单**：引擎归属与为什么放框架仓、windjson 定义形状与审批人类型、定义发布门禁、提交的配额闸门、办理三分支、撤回、终结回调与业务 hook（含自审窗口的对账）、委托、超时巡检、持久化事务模型、请假单语义 | 动 workflow / leave 服务、给新业务接审批流、排查卡单前 |
 | [architecture-decisions.md](./architecture-decisions.md) | **架构决策与演进路线**：单应用形态的定稿依据与已否决替代、契约双区制与 BFF 投影层（i_* 规则）、业务域按需打包的分级路线（部署级 feature 门 / 分发级三 crate）与触发条件 | 动仓库布局前、评估"业务域要不要拆独立 lib"前、全量上游同步前 |
 | [services-evolution.md](./services-evolution.md) | **服务演进路线**：从单体模块到多服务的五级阶梯（触发信号与反信号）、rushwind-cms 参考形态解剖（core 纯域 + BFF 生成代理 + 契约双面）、单体产物到服务的迁移映射 | 某个域长出单体边界（独立伸缩/部署/团队）时；规划多服务拓扑时 |
 | [development-plan.md](./development-plan.md) | 开发评估与分阶段计划：硬约束、能力映射、差距决策、里程碑与风险登记册、各会话回填 | 了解项目路线与既有决策前 |
@@ -60,7 +61,7 @@
 
 ### 规划中的参考层专题
 
-子系统参考文档随其行为面稳定逐篇落位，规划覆盖：认证与令牌链路、租户隔离与套餐管控、任务调度、SSE 推送架构、六类审计生产者、文件上传链路、列表查询协议。新增专题时加入本清单，并在对应教程章补深读链接。
+子系统参考文档随其行为面稳定逐篇落位，规划覆盖：认证与令牌链路、租户隔离与套餐管控、任务调度、SSE 推送架构、六类审计生产者、文件上传链路、列表查询协议。审批流已落位（[workflow.md](./workflow.md)）。新增专题时加入本清单，并在对应教程章补深读链接。
 
 ---
 

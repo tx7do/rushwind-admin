@@ -753,7 +753,7 @@ P4 收尾/验收                                    █████  (2-3M)
 >   runtime 上驱动（避免 `block_on` 重入），`async_block!` 封装。`BEGIN IMMEDIATE`
 >   而非默认 deferred——WAL 下读后升级写会与并发写者撞 `database is locked`。
 >   id 写回用 `unsafe` 指针（admin 是二进制侧，`forbid(unsafe_code)` 不适用）。
->   ② **服务面**：`WorkflowService` 12 方法（发布门禁跑 `validate`，ENABLED 定义
+>   ② **服务面**：`WorkflowService` 13 方法（发布门禁跑 `validate`，ENABLED 定义
 >   不可改，实例创建过 `WORKFLOW_INSTANCE` 月配额）、`LeaveRequestService` 5 方法
 >   （日历日计天、提交失败 fail-closed 置 REJECTED、撤回校验申请人、首提自举
 >   `leave-demo` 定义）。`WorkflowTimeoutSweep` 挂 `workflow_timeout_scan`
@@ -765,3 +765,7 @@ P4 收尾/验收                                    █████  (2-3M)
 >   ④ **测试**：新增 24 项服务层测试（含审批回写单据的端到端），`cargo test
 >   --workspace` 367+ 全绿，5 次连跑无抖动；`file_db` 转 WAL + busy_timeout，
 >   freeze_hunter deadline 5s→10s（引擎自驱线程是新增并发源）。
+>   ⑤ **文档**：参考层新增 [workflow.md](./workflow.md)（引擎归属、定义形状、
+>   发布门禁、生命周期、回调、委托、超时巡检、持久化约定），教程 01 章地图
+>   补行、04/05/06/09 章补深读链接，索引与三份 README 同步；根文档过期计数
+>   （路由/错误映射/接口数/服务数/测试基线）一并实测重钉。

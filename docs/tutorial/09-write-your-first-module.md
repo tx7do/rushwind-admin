@@ -294,3 +294,4 @@ cargo test --workspace           # 再跑守卫面（见下节清单）
 - 生成引擎的管线细节（单工作区多 face）：[03 契约与生成链路](./03-codegen-chain.md)
 - 架构的定稿依据与演进路线（为什么单应用、业务域按需打包的两级路线、BFF 投影层规则）：[架构决策与演进路线](../architecture-decisions.md)
 - 域长出进程边界之后（多服务的触发信号、rushwind-cms 参考形态、迁移映射）：[服务演进路线](../services-evolution.md)
+- 审批流宿主怎么接（定义格式、发布门禁、终结回调、业务单据回写）：[审批流与请假单](../workflow.md)

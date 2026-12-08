@@ -260,6 +260,7 @@ admin:login:captcha:user:{user}    admin:login:fail:user:{user}
 - 令牌 claims 携带全部横向信息（角色数组、数据范围、字段黑名单），每层各取所需；数字声明双形态可解、refresh 包四键精简；
 - authz 反查链三跳走 DB（端点快照起跳），60s TTL 自然过期、1024 容量回收，每次评估留痕不拦请求；
 - 登录侧防线层层叠加、阈值热调（验证码阈值 clamp 1..4、窗口滑动续期）、四个登录错误码各有 reason；
-- 角色继承的约束在编辑边界（子集校验 + 环防护 depth≤32），运行时反查零展开。
+- 角色继承的约束在编辑边界（子集校验 + 环防护 depth≤32），运行时反查零展开；
+- 审批流的办理人同样是权限面：USER/STARTER/LEADER/POSITION/ROLE 各有解析路径，未知类型 fail-closed，见 [审批流与请假单](../workflow.md)。
 
 下一步：[06 · 多租户与行级隔离](./06-multi-tenant-isolation.md)。
