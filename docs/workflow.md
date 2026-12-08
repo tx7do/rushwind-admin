@@ -45,7 +45,14 @@ Engine（rushwind-flow）── SPI ──┬── FlowStore      事务 + 六 
 | `ROLE` | **`code` 里放角色 id**（自举定义经 `resolve_role_id_by_code` 把编码换成 id 再写入） |
 | `EXPR` / `GROUP` | 内核定义了，但**宿主与上游都尚未实现**——命中即 `unsupported approver rule` 报错 |
 
-> **坑**：上游设计器保存的是 `approver: {rules: [{kind, value}]}` 形状，引擎**不解析**，走 legacy 分支把审批人整个丢掉。落库前必须是 `version: 2` + `approvers`。`backend/sql/workflow_seed_demo.sql` 的三个 demo 定义已按正确形状写好。
+> **坑（最常踩）**：v2 分支只认 `approvers: [{type, id|code}]` 数组。三种常见错形状的结果都不一样：
+> - `approver: {rules: [...]}`（对象）——`approver` 字段是 `i64`，**整份解析失败**（`invalid node config json`），不是丢字段；
+> - `approver_type` + `approver: <数字>`（单值）——解析能过，但 v2 分支下 rules 为空，**运行期 `no approver rules`**（legacy 数组分支才读这对字段）；
+> - 缺 `approvers`——同上，空 rules，运行期报错。
+>
+> **发布校验不查审批人在不在**，所以后两种能发布成功，到提交推进到该节点才炸。定义落库后先跑一次提交验证。
+>
+> `backend/sql/workflow_seed_demo.sql` 的三个 demo 定义是正确形状参照。
 
 > **坑**：`POSITION` / `ROLE` 虽然字段名叫 `code`，值必须是**数字 id**（上游 `FromFlowIDOrZero` 同款）。设计器存的是编码时得先换成 id。
 
