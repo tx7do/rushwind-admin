@@ -20,8 +20,11 @@
 --     instance_id 与实例的 business_id 双向对得上，审批中心/请假页/
 --     通知扇出（APPROVAL_FINISHED）都能拿这批数据走通
 --
--- 形状说明：node_config 为引擎 windjson（version 2 + approvers{type,id|code}）；
--- 业务类型 business_type 与定义编码分别为 leave / leave-demo，与后端常量一致。
+-- 形状说明：node_config 为引擎 windjson（version 2 + approvers{type,id|code}）。
+-- USER 用 id；POSITION / ROLE 的字段虽叫 code，值同样是**数字 id**（与上游
+-- FromFlowIDOrZero 同款）。EXPR / GROUP 内核有枚举但宿主未实现，写了会报
+-- unsupported approver rule。业务类型 business_type 与定义编码分别为
+-- leave / leave-demo，与后端常量一致。
 --
 -- 适用时机：**后端至少空库启动一次之后**（Go 侧播种已铺平台默认：
 -- admin/Abcd@1234、平台管理员、菜单/API/权限、租户管理员模板）。

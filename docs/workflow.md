@@ -41,20 +41,24 @@ Engine（rushwind-flow）── SPI ──┬── FlowStore      事务 + 六 
 | `USER` | `id` 是用户 id |
 | `STARTER` | 发起人 |
 | `LEADER` | 发起人主管（无值） |
-| `POSITION` | `code` 是岗位编码 |
-| `ROLE` | **`code` 里放角色 id** |
-| `EXPR` / `GROUP` | 表达式 / 组 |
+| `POSITION` | **`code` 里放岗位 id** |
+| `ROLE` | **`code` 里放角色 id**（自举定义经 `resolve_role_id_by_code` 把编码换成 id 再写入） |
+| `EXPR` / `GROUP` | 内核定义了，但**宿主与上游都尚未实现**——命中即 `unsupported approver rule` 报错 |
 
 > **坑**：上游设计器保存的是 `approver: {rules: [{kind, value}]}` 形状，引擎**不解析**，走 legacy 分支把审批人整个丢掉。落库前必须是 `version: 2` + `approvers`。`backend/sql/workflow_seed_demo.sql` 的三个 demo 定义已按正确形状写好。
 
-未知 `type` fail-closed（拒绝解析，不静默跳过）。
+> **坑**：`POSITION` / `ROLE` 虽然字段名叫 `code`，值必须是**数字 id**（上游 `FromFlowIDOrZero` 同款）。设计器存的是编码时得先换成 id。
+
+未知 `type` fail-closed（拒绝解析，不静默跳过）；`POSITION` / `ROLE` 缺值或非数字时同样报错，不静默变成空审批人。
+
+解析出办理人后统一做两件事：**剔除发起人本人**（审批人含发起人时自动跳过），剔除后若为空则**保留发起人**（由监听器代其立即通过，等价自动通过分支）；命中委托则把办理人改派受托人（`resolve_delegate`，无委托返回原人）。
 
 ## 3. 定义生命周期
 
 - 创建强制落 **DRAFT**，忽略客户端传入状态；`code` 租户内唯一，**版本号服务端自增**（`NextVersion`）。
 - 内容编辑（`node_config` / `form_schema` / `remark`）**仅 DRAFT**：ENABLED 定义不可变，改动须新建版本。
 - 状态切换与内容编辑**不能混在同一次 `update_mask`**——分开两次调用，否则 DRAFT 门禁语义含糊。
-- `DRAFT → ENABLED` 是发布门禁：解析 + 引擎全量校验（`validate_definition`），零副作用，失败原样透出且错误带节点 ID（设计器据此定位画布元素）。校验规则：userTask 恰 1 进 1 出；endEvent ≥1 进 0 出；至少 1 个 endEvent；恰 1 个 startEvent。
+- `DRAFT → ENABLED` 是发布门禁：解析 + 引擎全量校验（`validate_definition`），零副作用，失败原样透出且错误带节点 ID（设计器据此定位画布元素）。校验规则：恰 1 个 startEvent 且它 0 进 1 出；至少 1 个 endEvent 且它 ≥1 进 0 出；userTask 恰 1 进 1 出；每条边两端必须是已声明节点；节点必须有 id。
 
 **实例 Save 按 `(tenant, code, version)` 精确反查定义**——这就是版本号必须由服务端定、且提交时传**已解析的**版本号的原因（`version=0` 直传会让实例带 v0，Save 必 miss）。
 
@@ -82,13 +86,13 @@ Engine（rushwind-flow）── SPI ──┬── FlowStore      事务 + 六 
 
 引擎的历史 sink 只记 `SUBMIT` / `APPROVE` / `REJECT`；`FORWARD` 与 `WITHDRAW` 由服务层在**同一事务内**显式补，漏补就是历史断档。
 
-**自审自动通过**：审批人等于发起人时引擎直接放行，级联深度上限 64 级（`AUTO_APPROVE_MAX_DEPTH`），超过则停在待办，防自环定义把线程打爆。
+**自审自动通过**：审批人等于发起人时引擎直接放行，级联深度上限 64 级（`AUTO_APPROVE_MAX_DEPTH`），超过则记 error 并停在待办，防自环定义把线程打爆。判定依据是任务 assignee 等于实例 starter；自动通过落注释「审批人为申请人本人，自动通过」。
 
 ## 6. 撤回
 
 仅申请人本人可撤回（引擎校验 StarterID），仅进行中实例可撤回（引擎校验 Live）。撤回级联取消全部待办与令牌；**原待办人列表必须在级联前取**，否则没人可通知。
 
-终态（WITHDRAWN）由终结回调统一落，服务层不自己写——两条写路径只留一条。
+终态（WITHDRAWN）由终结回调统一落，服务层不自己写——两条写路径只留一条。回调同样可能早于单据绑定，所以撤回后也走一次 `reconcile_terminal`。
 
 ## 7. 终结回调与业务 hook
 
@@ -106,7 +110,7 @@ Engine（rushwind-flow）── SPI ──┬── FlowStore      事务 + 六 
 
 `workflow_timeout_scan`，cron `0 * * * *`（每小时整点），在 `server/apalis.rs` 注册，`spawn_blocking` 驱动（扫描自带线程，tick 保持短）。
 
-24h 催办、72h 升级；`reminded_at` / `escalated_at` 防重。
+24h 催办、72h 升级；`reminded_at` / `escalated_at` 防重。升级覆盖催办（双方都被告知，升级态不再补催办）。扫描是全租户全表（`list_all_pending`，无租户谓词——巡检属平台动作），多实例部署下每实例都会各扫一遍，靠 `reminded_at` / `escalated_at` 收敛重复通知。扫描末尾还驱动引擎计时器链（`resume_due_timers` / `check_due_tasks`），失败只记日志。
 
 ## 10. 持久化层约定（`data/flow_store.rs`）
 
