@@ -3,7 +3,7 @@ import type { ProColumns, ActionType } from '@ant-design/pro-components';
 import { TableExportButton } from '@go-wind/admin-react';
 import TableActions from '@/components/common/TableActions';
 import { ListTable } from '@go-wind/admin-react';
-import { Tag, Button, App } from 'antd';
+import { Tag, Button, App, Image } from 'antd';
 import {
   DeleteOutlined,
   CopyOutlined,
@@ -22,7 +22,6 @@ import {
   useCopyBiDashboard,
   useDeleteBiDashboard,
 } from '@/api/hooks/bi-dashboard';
-import { useProTableScrollY } from '@go-wind/admin-react';
 import ContentContainer from '@/layouts/components/PageContainer/ContentContainer';
 import BiDesignerDrawer from './components/BiDesignerDrawer';
 import RevisionsDrawer from './components/RevisionsDrawer';
@@ -45,8 +44,6 @@ const BiDashboardManagement = () => {
   const queryClient = useQueryClient();
   const { message } = App.useApp();
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const tableScrollY = useProTableScrollY(containerRef);
 
   const [revisionsFor, setRevisionsFor] = useState<BiDashboard | undefined>();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -87,6 +84,24 @@ const BiDashboardManagement = () => {
         const pageSize = pagination?.pageSize || 10;
         return (page - 1) * pageSize + index + 1;
       },
+    },
+    {
+      title: t('thumbnail'),
+      dataIndex: 'thumbnail',
+      width: 110,
+      hideInSearch: true,
+      // 后端 List 读侧现签免鉴权图片 URL；空值占位
+      render: (_, record) =>
+        record.thumbnail ? (
+          <Image
+            src={record.thumbnail}
+            width={72}
+            style={{ borderRadius: 6, objectFit: 'cover' }}
+            preview={{ cover: <EyeOutlined /> }}
+          />
+        ) : (
+          <span style={{ color: 'var(--ant-color-text-quaternary)' }}>—</span>
+        ),
     },
     {
       title: t('name'),
@@ -219,7 +234,7 @@ const BiDashboardManagement = () => {
   return (
     <>
       <ContentContainer heightMode="fixed" padding="16px" bottomMargin={0}>
-        <div ref={containerRef} className="page-container-content">
+        <div className="page-container-content flex flex-col">
           <ListTable<BiDashboard>
             actionRef={actionRef}
             columns={columns}
@@ -291,7 +306,7 @@ const BiDashboardManagement = () => {
             bordered
             cardBordered={false}
             scroll={{
-              y: tableScrollY,
+
               x: 1200,
             }}
           />

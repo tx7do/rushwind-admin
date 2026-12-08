@@ -6,7 +6,7 @@ import { h, ref } from 'vue';
 import { Page, type VbenFormProps } from '@vben/common-ui';
 import { LucideCopy, LucidePencil, LucideTrash2 , LucideHistory, LucideEye } from '@vben/icons';
 
-import { notification } from 'ant-design-vue';
+import { Image as AImage, notification } from 'ant-design-vue';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import { PaginationQuery } from '@go-wind/admin-core';
@@ -89,6 +89,12 @@ const gridOptions: VxeGridProps<BiDashboard> = {
   },
 
   columns: [
+    {
+      title: $t('page.bi.thumbnail'),
+      field: 'thumbnail',
+      width: 110,
+      slots: { default: 'thumbnail' },
+    },
     { title: $t('page.bi.name'), field: 'name', minWidth: 170 },
     { title: $t('page.bi.code'), field: 'code', minWidth: 180 },
     {
@@ -239,6 +245,19 @@ function rowActions(row: BiDashboard): TableAction[] {
       <template #toolbar-tools>
         <TableExportButton :fetcher="exportFetcher" :columns="gridOptions.columns" filename="bi-dashboards" />
         <TableAddButton @click="handleCreate" />
+      </template>
+      <!-- 缩略图（后端 List 读侧现签免鉴权图片 URL；空值占位）。
+           Image 不在 registerGlobComp 全局注册清单里——显式导入用 <AImage>，
+           写 a-image 会静默渲染成未知元素（cell 空白无 img）。 -->
+      <template #thumbnail="{ row }">
+        <AImage
+          v-if="row.thumbnail"
+          :src="row.thumbnail"
+          :preview="true"
+          fit="cover"
+          style="width: 72px; height: 44px; border-radius: 6px"
+        />
+        <span v-else class="text-muted-foreground">—</span>
       </template>
       <template #kind="{ row }">
         <a-tag :color="KIND_COLORS[row.kind] || 'default'">

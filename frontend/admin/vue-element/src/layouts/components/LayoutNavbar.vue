@@ -22,6 +22,12 @@
 
     <!-- ==================== 右侧区域 ==================== -->
     <div class="navbar__right">
+      <!-- 代租户操作切换器（仅平台管理员渲染；LeftLayout 此前无挂载点）。
+           位次对齐 react/vben：右区第一位、全局搜索之前 -->
+      <div class="navbar-action">
+        <TenantSwitcher />
+      </div>
+
       <!-- 全局搜索 -->
       <div v-if="widget.globalSearch" class="navbar-action navbar-action--search">
         <CommandPalette />
@@ -85,6 +91,7 @@ import ThemeSwitch from "@/components/ThemeSwitch/index.vue";
 import LangSelect from "@/components/LangSelect/index.vue";
 import LayoutFullscreen from "./LayoutFullscreen.vue";
 import NoticeDropdown from "@/components/NoticeDropdown/index.vue";
+import TenantSwitcher from "./TenantSwitcher.vue";
 import UserDropdown from "./UserDropdown.vue";
 
 // 偏好设置引用

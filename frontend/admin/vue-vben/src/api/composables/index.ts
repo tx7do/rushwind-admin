@@ -69,7 +69,6 @@ export * from './ai-agent';
 export * from './notification-delivery';
 // 通知路由规则（事件 → 渠道 + 派发方式）
 export * from './notification-rule';
-export * from './notification-subscription';
 export * from './notification-template';
 export * from './monitor-alert';
 export * from './audit-export';
@@ -96,3 +95,6 @@ export * from './script';
 // 打印模板
 export * from './bi_dashboard';
 export * from './print_template';
+
+// 工作流示例业务（M4 请假 demo）
+export * from './leave_request';

@@ -39,7 +39,14 @@ export default defineConfig(({mode}) => {
             //   - @tiptap/react 从 use-sync-external-store/shim 具名导入 useSyncExternalStore
             //   - lowlight 深引 highlight.js/lib/*（es/*.js 只是转发到 lib/*.js 的 CJS 实现）
             // 显式纳入预构建即可，预构建会把这些 CJS 转成 ESM 并补齐 default/具名导出。
-            exclude: ['@go-wind/editor-react'],
+            exclude: ['@go-wind/editor-react',
+                // flow-designer（M3）：进 include 会把 react 打进优化器私有 chunk，
+                // 与应用 React 双实例冲突（ReactCurrentDispatcher undefined）。
+                // exclude 后走源码 ESM 链路，react 单实例共享；bpmn-js 传递依赖
+                // 由 vite 按需 serve（2026-12-06 实测）。
+                '@go-wind/flow-designer-react',
+                '@go-wind/flow-designer-core',
+            ],
             include: [
                 'lowlight',
                 'highlight.js',
@@ -52,6 +59,10 @@ export default defineConfig(({mode}) => {
                 // 'react-dom'。机制层收编进 @go-wind/admin-react 包后，app 源码不再裸导 react-dom，
                 // 优化器不再为它建入口 chunk，raw CJS 直接 serve 即缺 default 导出——显式收编。
                 'react-dom',
+                // flow-designer（M3）在 exclude（走源码 ESM 共享应用 React）：其传递
+                // 依赖 classnames 是裸 CJS（无 default 导出），exclude 后 raw serve 报
+                // "does not provide an export named 'default'"——显式纳入预构建。
+                'classnames',
             ],
         },
         resolve: {
