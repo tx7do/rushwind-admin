@@ -87,6 +87,6 @@ health/ready/metrics 探针、authz 可配置化、时间列 timestamptz 翻转�
   自动应用。**timestamptz 迁移不可逆**，回滚需自备降级脚本。
 - 通知订阅的自定义配置在迁移里并入规则；有订阅页签书签的前端用户需改走
   规则页。
-- 新增依赖 `rushwind-flow`（框架仓，钉 rev `243d51b`）。
+- 新增依赖 `rushwind-flow`（框架仓，钉 tag `v0.1.0`）。
 - 新增 cron `workflow_timeout_scan`（每小时整点）。
 - 前端三快照升级后跑 `pnpm install`（brand 补丁 postinstall 幂等）。
