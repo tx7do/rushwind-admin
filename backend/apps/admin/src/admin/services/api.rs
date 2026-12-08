@@ -57,10 +57,11 @@ fn tag_to_module(tag: &str) -> &'static str {
         // tenant without the in-app module configures no channels), the
         // same doctrine as the subscription face below it.
         | "NotificationChannelService"
-        // The subscription face rides the internal-message module in the
-        // plan whitelist (same doctrine as the preference service: a
-        // tenant without the in-app module has no subscription entry).
-        | "NotificationSubscriptionService" => "INTERNAL_MESSAGE",
+        // The rule face (tenant rules = subscriptions) rides the
+        // internal-message module in the plan whitelist (same doctrine as
+        // the preference service: a tenant without the in-app module has
+        // no subscription entry).
+        | "NotificationRuleService" => "INTERNAL_MESSAGE",
         "AiProviderService"
         | "AiConversationService"
         | "AiMessageService"
@@ -79,6 +80,9 @@ fn tag_to_module(tag: &str) -> &'static str {
         | "MfaService" => "SYSTEM",
         // The PRINT module (2026-11-09 upstream: print templates opened to tenants)
         "PrintTemplateService" => "PRINT",
+        // The WORKFLOW module (approval center, definitions, the demo ticket
+        // face that rides it)
+        "WorkflowService" | "LeaveRequestService" => "WORKFLOW",
         _ => "SYSTEM",
     }
 }
@@ -589,18 +593,19 @@ mod tests {
             ("MonitorAlertService", "SYSTEM"),
             ("NotificationChannelService", "INTERNAL_MESSAGE"),
             ("NotificationService", "SYSTEM"),
-            ("NotificationRuleService", "SYSTEM"),
             ("NotificationTemplateService", "SYSTEM"),
             ("OnlineSessionService", "SYSTEM"),
             ("InternalMessageService", "INTERNAL_MESSAGE"),
             ("InternalMessageCategoryService", "INTERNAL_MESSAGE"),
             ("InternalMessageRecipientService", "INTERNAL_MESSAGE"),
             ("NotificationPreferenceService", "INTERNAL_MESSAGE"),
-            ("NotificationSubscriptionService", "INTERNAL_MESSAGE"),
+            ("NotificationRuleService", "INTERNAL_MESSAGE"),
             ("ScriptService", "SYSTEM"),
             ("ScriptLogService", "SYSTEM"),
             ("BiDashboardService", "SYSTEM"),
             ("PrintTemplateService", "PRINT"),
+            ("WorkflowService", "WORKFLOW"),
+            ("LeaveRequestService", "WORKFLOW"),
             ("MfaService", "SYSTEM"),
         ];
         for (tag, module) in &expected {

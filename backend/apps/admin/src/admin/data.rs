@@ -14,6 +14,7 @@ mod platform;
 mod print;
 mod rbac;
 mod scope;
+mod workflow;
 
 pub use ai::{
     sys_ai_agent_apps, sys_ai_agent_revisions, sys_ai_agent_runs, sys_ai_chunks,
@@ -36,7 +37,7 @@ pub use message::{internal_message_categories, internal_message_recipients, inte
 pub use monitor::sys_monitor_alert_rules;
 pub use notification::{
     sys_notification_channels, sys_notification_deliveries, sys_notification_preferences,
-    sys_notification_rules, sys_notification_subscriptions, sys_notification_templates,
+    sys_notification_rules, sys_notification_templates,
 };
 pub use ops::{sys_script_logs, sys_scripts, sys_tasks};
 pub use platform::{files, sys_access_keys, sys_configs, sys_login_policies};
@@ -46,7 +47,11 @@ pub use rbac::{
     sys_permissions, sys_role_field_permissions, sys_role_metadata, sys_role_org_units,
     sys_role_permissions, sys_roles,
 };
-pub use scope::Viewer;
+pub use scope::{Viewer, ViewerKind};
+pub use workflow::{
+    sys_leave_requests, workflow_definitions, workflow_delegations, workflow_instances,
+    workflow_logs, workflow_tasks, workflow_tokens,
+};
 
 /// Subtree collection (the reference collectTreeIDs semantics): an
 /// in-memory parent→children map + a visited guard — legacy cyclic rows
@@ -58,6 +63,7 @@ pub fn collect_subtree_ids<T: Copy + Eq + std::hash::Hash>(
     rust_utils::sliceutil::collect_subtree_ids(rows, root)
 }
 
+pub mod flow_store;
 pub mod repos;
 
 /// Wall clock for timestamp columns — always UTC.

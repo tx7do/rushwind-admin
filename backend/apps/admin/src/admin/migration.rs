@@ -30,7 +30,7 @@ struct EntityMigrations {
     bi_revisions: EntityTablesMigration,
     ai_agent_revisions: EntityTablesMigration,
     user_relations: EntityTablesMigration,
-    notification_subscription: EntityTablesMigration,
+    workflow: EntityTablesMigration,
 }
 
 impl EntityMigrations {
@@ -124,13 +124,17 @@ impl EntityMigrations {
             .table::<data::sys_user_org_units::Entity>()
             .table::<data::sys_user_positions::Entity>()
             .build();
-        // The tenant-level subscription table (supplementary delivery
-        // lists): landed with the 2026-12-06 notification train; existing
-        // environments rebuild via this migration, fresh runs include it.
-        let notification_subscription =
-            EntityTables::new("m20261206_000001_notification_subscription", backend)
-                .table::<data::sys_notification_subscriptions::Entity>()
-                .build();
+        // Workflow engine tables (definitions → instances → tasks/tokens/logs)
+        // plus the delegation table and the demo business ticket.
+        let workflow = EntityTables::new("m20261208_000001_workflow", backend)
+            .table::<data::workflow_definitions::Entity>()
+            .table::<data::workflow_instances::Entity>()
+            .table::<data::workflow_tasks::Entity>()
+            .table::<data::workflow_tokens::Entity>()
+            .table::<data::workflow_logs::Entity>()
+            .table::<data::workflow_delegations::Entity>()
+            .table::<data::sys_leave_requests::Entity>()
+            .build();
         Self {
             init,
             notification,
@@ -142,7 +146,7 @@ impl EntityMigrations {
             bi_revisions,
             ai_agent_revisions,
             user_relations,
-            notification_subscription,
+            workflow,
         }
     }
 
@@ -160,7 +164,7 @@ impl EntityMigrations {
             self.bi_revisions,
             self.ai_agent_revisions,
             self.user_relations,
-            self.notification_subscription,
+            self.workflow,
         ]
     }
 }
@@ -178,7 +182,7 @@ impl MigratorTrait for Migrator {
             bi_revisions,
             ai_agent_revisions,
             user_relations,
-            notification_subscription,
+            workflow,
         } = EntityMigrations::new(DatabaseBackend::Postgres);
         vec![
             Box::new(init),
@@ -205,9 +209,10 @@ impl MigratorTrait for Migrator {
             Box::new(PermissionGroupCode),
             Box::new(AiSearchIndexUtcTime),
             Box::new(user_relations),
+            Box::new(workflow),
             Box::new(DeliveryReceiptColumns),
             Box::new(ChannelTenantIdColumn),
-            Box::new(notification_subscription),
+            Box::new(NotificationRuleMergeColumns),
             Box::new(TimestamptzColumns),
             Box::new(ColumnComments),
         ]
@@ -371,6 +376,73 @@ impl MigrationTrait for ChannelTenantIdColumn {
             .get_connection()
             .execute_unprepared(
                 "ALTER TABLE sys_notification_channels                  ADD COLUMN IF NOT EXISTS tenant_id bigint DEFAULT 0",
+            )
+            .await
+            .map(|_| ())
+    }
+
+    async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        Ok(())
+    }
+}
+
+/// The subscription merge (upstream four-in-one): the rule table becomes the
+/// single configuration point — it gains the tenant stamp, the webhook /
+/// SMS parameter columns and the three audience columns, and the separate
+/// subscription table goes away. Rules are the surviving row set, so the
+/// old subscription rows are folded in before the drop: an environment that
+/// already configured subscriptions keeps every recipient.
+struct NotificationRuleMergeColumns;
+
+impl MigrationName for NotificationRuleMergeColumns {
+    fn name(&self) -> &str {
+        "m20261207_000001_notification_rule_merge"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for NotificationRuleMergeColumns {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        manager
+            .get_connection()
+            .execute_unprepared(
+                r#"
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS tenant_id bigint DEFAULT 0;
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS channel_id bigint;
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS webhook_url varchar(512);
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS webhook_secret varchar(512);
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS webhook_sign_style varchar(32) DEFAULT 'CUSTOM';
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS webhook_payload_template text;
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS sms_template_code varchar(128);
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS user_ids jsonb;
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS emails jsonb;
+                ALTER TABLE sys_notification_rules ADD COLUMN IF NOT EXISTS phones jsonb;
+                "#,
+            )
+            .await?;
+        // Fold the surviving subscription rows into the rule table. Guarded
+        // on the table's existence so a fresh database (never carrying the
+        // old table) skips the copy; the enum/text columns map 1:1 and the
+        // rows keep their tenant stamp, so a tenant's audience stays its own.
+        manager
+            .get_connection()
+            .execute_unprepared(
+                r#"
+                DO $$
+                BEGIN
+                    IF to_regclass('notification_subscriptions') IS NOT NULL THEN
+                        INSERT INTO sys_notification_rules
+                            (tenant_id, event_type, channel, channel_id, user_ids,
+                             emails, is_enabled, remark, created_by, updated_by,
+                             created_at, updated_at)
+                        SELECT tenant_id, event_type, channel, channel_id, user_ids,
+                               emails, is_enabled, remark, created_by, updated_by,
+                               created_at, updated_at
+                        FROM notification_subscriptions;
+                        DROP TABLE notification_subscriptions;
+                    END IF;
+                END $$;
+                "#,
             )
             .await
             .map(|_| ())
@@ -1428,7 +1500,6 @@ impl MigrationTrait for ColumnComments {
             data::sys_notification_deliveries::Entity,
             data::sys_notification_rules::Entity,
             data::sys_notification_preferences::Entity,
-            data::sys_notification_subscriptions::Entity,
             data::sys_notification_templates::Entity,
             data::sys_monitor_alert_rules::Entity,
             data::bi_dashboards::Entity,
@@ -1483,7 +1554,7 @@ mod tests {
         );
 
         // One representative table per migration segment (one from each of
-        // the list's ten; names follow the entity declarations — the
+        // the list's nine; names follow the entity declarations — the
         for table in [
             "sys_users",
             "sys_notification_rules",
@@ -1496,7 +1567,6 @@ mod tests {
             "sys_ai_agent_revisions",
             "sys_user_org_units",
             "sys_user_positions",
-            "notification_subscriptions",
         ] {
             let hit = db
                 .query_one_raw(sea_orm::Statement::from_string(

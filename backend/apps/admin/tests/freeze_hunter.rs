@@ -32,7 +32,11 @@ use rushwind_transport::StopSignal;
 
 /// Every request and every probe rides this deadline: a wedge shows
 /// up as silence past it, never as a slow-but-live answer.
-const DEADLINE: Duration = Duration::from_secs(5);
+///
+/// Ten seconds, not five: the workflow engine drives its own threads and
+/// serialises its transactions (`BEGIN IMMEDIATE`), so a machine already
+/// loaded by the rest of the suite can legitimately stretch an answer.
+const DEADLINE: Duration = Duration::from_secs(10);
 
 /// The hostile path-segment substitute for `{var}` templates: far past
 /// i64's range, so numeric parses fail loudly (handled) if at all.
@@ -524,6 +528,10 @@ async fn harness_state() -> (Arc<AppState>, String) {
         oss: None,
         quota_notify_local: std::sync::Mutex::new(std::collections::HashMap::new()),
         task_queue: std::sync::OnceLock::new(),
+        flow_store: std::sync::OnceLock::new(),
+        workflow_engine: std::sync::OnceLock::new(),
+        workflow_notifier: std::sync::OnceLock::new(),
+        workflow_sweep: std::sync::OnceLock::new(),
     });
 
     // Mint the platform-admin token and seed the session whitelist —

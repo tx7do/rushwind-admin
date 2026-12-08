@@ -75,6 +75,10 @@ async fn harness_state(kind: Option<AuthzKind>) -> Arc<AppState> {
         oss: None,
         quota_notify_local: std::sync::Mutex::new(std::collections::HashMap::new()),
         task_queue: std::sync::OnceLock::new(),
+        flow_store: std::sync::OnceLock::new(),
+        workflow_engine: std::sync::OnceLock::new(),
+        workflow_notifier: std::sync::OnceLock::new(),
+        workflow_sweep: std::sync::OnceLock::new(),
     });
 
     let role = admin::data::sys_roles::ActiveModel {

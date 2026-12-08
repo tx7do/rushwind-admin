@@ -37,6 +37,17 @@ pub struct AppState {
     /// path enqueues through it. `None` (tests) = the async rule falls
     /// back to the inline dial.
     pub task_queue: std::sync::OnceLock<Arc<crate::admin::server::apalis::TaskQueue>>,
+    /// The workflow engine's store adapter, wired once at bootstrap (it needs
+    /// the state's own `Arc`, so it cannot be built inside `connect`).
+    pub flow_store: std::sync::OnceLock<Arc<crate::admin::data::flow_store::FlowStore>>,
+    /// The assembled workflow engine, wired once at bootstrap (tests that
+    /// do not exercise approvals leave it empty).
+    pub workflow_engine: std::sync::OnceLock<Arc<rushwind_flow::Engine>>,
+    /// The workflow message sink (also carries the hook registry).
+    pub workflow_notifier:
+        std::sync::OnceLock<Arc<crate::admin::services::workflow_engine::WorkflowNotifier>>,
+    /// The workflow timeout sweep, wired once at bootstrap.
+    pub workflow_sweep: std::sync::OnceLock<Arc<crate::admin::services::workflow_engine::WorkflowTimeoutSweep>>,
 }
 
 /// The five content buckets the file service routes objects into, all
@@ -157,6 +168,10 @@ impl AppState {
             oss,
             quota_notify_local: std::sync::Mutex::new(std::collections::HashMap::new()),
             task_queue: std::sync::OnceLock::new(),
+            flow_store: std::sync::OnceLock::new(),
+            workflow_engine: std::sync::OnceLock::new(),
+            workflow_notifier: std::sync::OnceLock::new(),
+            workflow_sweep: std::sync::OnceLock::new(),
         })
     }
 }

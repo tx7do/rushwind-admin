@@ -46,6 +46,7 @@ dependencies = [
  "rushwind-authn",
  "rushwind-authn-jwt",
  "rushwind-bootstrap",
+ "rushwind-flow",
  "rushwind-http-binding",
  "rushwind-oss",
  "rushwind-oss-local",
@@ -4099,6 +4100,16 @@ dependencies = [
  "futures",
  "rushwind-transport",
  "tokio",
+]
+
+[[package]]
+name = "rushwind-flow"
+version = "0.0.1"
+source = "git+https://github.com/tx7do/rushwind?rev=243d51b#243d51bea3ada9db24412e23e1abb0f1fc77f306"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

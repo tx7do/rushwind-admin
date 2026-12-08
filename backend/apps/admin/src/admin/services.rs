@@ -32,6 +32,8 @@ mod internal_message;
 mod internal_message_category;
 mod internal_message_recipient;
 mod language;
+pub use leave_request::LeaveRequestService;
+pub mod leave_request;
 mod llm;
 mod login_audit_log;
 mod login_policy;
@@ -47,7 +49,6 @@ mod notification_dispatch;
 mod notification_preference;
 mod notification_rule;
 mod notification_sender;
-mod notification_subscription;
 mod notification_template;
 mod online_session;
 mod operation_audit_log;
@@ -70,6 +71,9 @@ mod task_monitor;
 mod tenant;
 mod user;
 mod user_profile;
+pub mod workflow_engine;
+pub mod workflow_identity;
+pub mod workflow_service;
 
 pub use access_key::AccessKeyService;
 pub use admin_portal::AdminPortalService;
@@ -107,12 +111,11 @@ pub use notification_channel::NotificationChannelService;
 pub use notification_delivery::NotificationDeliveryService;
 pub use notification_preference::NotificationPreferenceService;
 pub use notification_rule::NotificationRuleService;
-pub use notification_subscription::NotificationSubscriptionService;
 // The dispatch engine's consumer face: the producers (broadcast, monitor
 // alert, the quota gates) and the task worker path through these; the
 // module stays private, the seam's names are its public surface.
 pub use notification_dispatch::{
-    dispatch_subscription, dispatch_to_subscribers, dispatch_to_subscribers_for_tenant,
+    dispatch_rule, dispatch_to_subscribers, dispatch_to_subscribers_for_tenant,
     dispatch_to_subscribers_localized, notify_quota_rejected_async, run_async_dispatch,
     send_direct,
 };
@@ -135,3 +138,4 @@ pub use task_monitor::TaskMonitorService;
 pub use tenant::TenantService;
 pub use user::UserService;
 pub use user_profile::UserProfileService;
+pub use workflow_service::WorkflowService;

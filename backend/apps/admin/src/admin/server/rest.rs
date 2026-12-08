@@ -20,17 +20,17 @@ use crate::admin::services::{
     AiConversationService, AiKnowledgeBaseService, AiMessageService, AiProviderService,
     AiQueryService, AiUsageLogService, ApiAuditLogService, ApiService, AuthenticationService,
     BiDashboardService, ConfigService, DashboardService, DataAccessAuditLogService,
-    DictEntryService, DictTypeService, FileService, FileTransferService,
+    DictEntryService, DictTypeService, FileService, FileTransferService, LeaveRequestService,
     InternalMessageCategoryService, InternalMessageRecipientService, InternalMessageService,
     LanguageService, LoginAuditLogService, LoginPolicyService, MenuService, MfaService,
     MonitorAlertService, MyTenantUsageService, NotificationChannelService,
     NotificationDeliveryService, NotificationPreferenceService, NotificationRuleService,
-    NotificationSubscriptionService, NotificationTemplateService, OnlineSessionService,
+    NotificationTemplateService, OnlineSessionService,
     OperationAuditLogService, OrgUnitService, PermissionAuditLogService, PermissionGroupService,
     PermissionService, PlanModuleService, PlanQuotaService, PlanService,
     PolicyEvaluationLogService, PositionService, PrintTemplateService, RedisCacheMonitorService,
     RoleService, ScriptLogService, ScriptService, ServerMonitorService, TaskMonitorService,
-    TaskService, TenantService, UserProfileService, UserService,
+    TaskService, TenantService, UserProfileService, UserService, WorkflowService,
 };
 use crate::admin::state::AppState;
 use crate::pool;
@@ -139,6 +139,7 @@ fn mount_items(state: &Arc<AppState>) -> Vec<super::edge::MountItem> {
         mount_service!(state, mount_api_service, ApiService),
         mount_service!(state, mount_authentication_service, AuthenticationService),
         mount_service!(state, mount_bi_dashboard_service, BiDashboardService),
+        mount_service!(state, mount_leave_request_service, LeaveRequestService),
         mount_service!(state, mount_config_service, ConfigService),
         mount_service!(state, mount_dashboard_service, DashboardService),
         mount_service!(
@@ -192,11 +193,6 @@ fn mount_items(state: &Arc<AppState>) -> Vec<super::edge::MountItem> {
         ),
         mount_service!(
             state,
-            mount_notification_subscription_service,
-            NotificationSubscriptionService
-        ),
-        mount_service!(
-            state,
             mount_notification_template_service,
             NotificationTemplateService
         ),
@@ -244,5 +240,6 @@ fn mount_items(state: &Arc<AppState>) -> Vec<super::edge::MountItem> {
         mount_service!(state, mount_tenant_service, TenantService),
         mount_service!(state, mount_user_profile_service, UserProfileService),
         mount_service!(state, mount_user_service, UserService),
+        mount_service!(state, mount_workflow_service, WorkflowService),
     ]
 }

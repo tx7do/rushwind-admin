@@ -124,6 +124,16 @@ impl ApalisServer {
                 Ok(())
             }
             "plan_quota_watermark_scan" => crate::admin::services::run_daily_scan(state).await,
+            "workflow_timeout_scan" => {
+                if let Some(sweep) = state.workflow_sweep.get() {
+                    // The sweep drives its own threads; keep the tick short.
+                    let sweep = Arc::clone(sweep);
+                    tokio::task::spawn_blocking(move || sweep.scan())
+                        .await
+                        .map_err(|e| format!("workflow sweep join: {e}"))?;
+                }
+                Ok(())
+            }
             "notification_dispatch" => {
                 crate::admin::services::run_async_dispatch(state, payload).await
             }
@@ -277,6 +287,9 @@ pub fn cron_jobs(
         // digest fan-out + the PLAN_EXPIRING window walk ride this one
         // task — no separate scheduling.
         ("plan_quota_watermark_scan", "0 9 * * *"),
+        // The workflow timeout sweep (hourly, on the hour): 24h remind, 72h
+        // escalate to the org leader, plus the engine's own due timers.
+        ("workflow_timeout_scan", "0 * * * *"),
     ];
 
     // The wildcard job: DB-driven PERIODIC rows. The handler re-reads

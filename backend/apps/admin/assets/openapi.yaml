@@ -3493,6 +3493,159 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /admin/v1/leave-requests:
+        get:
+            tags:
+                - LeaveRequestService
+            description: 查询请假申请列表
+            operationId: LeaveRequestService_ListLeaveRequests
+            parameters:
+                - name: page
+                  in: query
+                  description: 当前页码（从1开始，默认1）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: pageSize
+                  in: query
+                  description: 每页条数（默认10，建议设置上限如100）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: offset
+                  in: query
+                  description: 跳过的记录数（从0开始，默认0）
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  description: 最多返回的记录数（默认10，建议设置上限如100）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: token
+                  in: query
+                  description: 上一页最后一条记录的游标（如ID/时间戳+ID，首次请求为空）
+                  schema:
+                    type: string
+                - name: noPaging
+                  in: query
+                  description: 是否不分页，如果为true，则page和pageSize参数无效。
+                  schema:
+                    type: boolean
+                - name: query
+                  in: query
+                  description: JSON字符串过滤条件，基础语法：{"field1":"val1", "field2___icontains":"val2"}，具体请参见：https://github.com/tx7do/go-crud/tree/main/pagination/filter/README.md
+                  schema:
+                    type: string
+                - name: filter
+                  in: query
+                  description: Google AIP规范字符串过滤条件
+                  schema:
+                    type: string
+                - name: filterExpr.type
+                  in: query
+                  description: 过滤表达式类型
+                  schema:
+                    enum:
+                        - EXPR_TYPE_UNSPECIFIED
+                        - AND
+                        - OR
+                    type: string
+                    format: enum
+                - name: orderBy
+                  in: query
+                  description: 排序条件
+                  schema:
+                    type: string
+                - name: fieldMask
+                  in: query
+                  description: 字段掩码，其作用为SELECT中的字段，其语法为使用逗号分隔字段名，例如：id,realName,userName。如果为空则选中所有字段，即SELECT *。
+                  schema:
+                    type: string
+                    format: field-mask
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListLeaveRequestsResponse'
+    /admin/v1/leave-requests/apply:
+        post:
+            tags:
+                - LeaveRequestService
+            description: 提交请假申请（创建单据 + 发起审批）
+            operationId: LeaveRequestService_ApplyLeave
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ApplyLeaveRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ApplyLeaveResponse'
+    /admin/v1/leave-requests/{id}:
+        get:
+            tags:
+                - LeaveRequestService
+            description: 查询请假申请详情
+            operationId: LeaveRequestService_GetLeaveRequest
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/LeaveRequest'
+        delete:
+            tags:
+                - LeaveRequestService
+            description: 删除申请（APPROVED 单据不可删）
+            operationId: LeaveRequestService_DeleteLeaveRequest
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /admin/v1/leave-requests/{id}/withdraw:
+        post:
+            tags:
+                - LeaveRequestService
+            description: 撤回申请（PENDING 才可撤）
+            operationId: LeaveRequestService_WithdrawLeave
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/WithdrawLeaveRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /admin/v1/login:
         post:
             tags:
@@ -4904,182 +5057,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/TestDispatchNotificationResponse'
-    /admin/v1/notification-subscriptions:
-        get:
-            tags:
-                - NotificationSubscriptionService
-            description: 查询订阅列表
-            operationId: NotificationSubscriptionService_ListNotificationSubscription
-            parameters:
-                - name: page
-                  in: query
-                  description: 当前页码（从1开始，默认1）
-                  schema:
-                    type: integer
-                    format: uint32
-                - name: pageSize
-                  in: query
-                  description: 每页条数（默认10，建议设置上限如100）
-                  schema:
-                    type: integer
-                    format: uint32
-                - name: offset
-                  in: query
-                  description: 跳过的记录数（从0开始，默认0）
-                  schema:
-                    type: string
-                - name: limit
-                  in: query
-                  description: 最多返回的记录数（默认10，建议设置上限如100）
-                  schema:
-                    type: integer
-                    format: uint32
-                - name: token
-                  in: query
-                  description: 上一页最后一条记录的游标（如ID/时间戳+ID，首次请求为空）
-                  schema:
-                    type: string
-                - name: noPaging
-                  in: query
-                  description: 是否不分页，如果为true，则page和pageSize参数无效。
-                  schema:
-                    type: boolean
-                - name: query
-                  in: query
-                  description: JSON字符串过滤条件，基础语法：{"field1":"val1", "field2___icontains":"val2"}，具体请参见：https://github.com/tx7do/go-crud/tree/main/pagination/filter/README.md
-                  schema:
-                    type: string
-                - name: filter
-                  in: query
-                  description: Google AIP规范字符串过滤条件
-                  schema:
-                    type: string
-                - name: filterExpr.type
-                  in: query
-                  description: 过滤表达式类型
-                  schema:
-                    enum:
-                        - EXPR_TYPE_UNSPECIFIED
-                        - AND
-                        - OR
-                    type: string
-                    format: enum
-                - name: orderBy
-                  in: query
-                  description: 排序条件
-                  schema:
-                    type: string
-                - name: fieldMask
-                  in: query
-                  description: 字段掩码，其作用为SELECT中的字段，其语法为使用逗号分隔字段名，例如：id,realName,userName。如果为空则选中所有字段，即SELECT *。
-                  schema:
-                    type: string
-                    format: field-mask
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/ListNotificationSubscriptionResponse'
-        post:
-            tags:
-                - NotificationSubscriptionService
-            description: 创建订阅
-            operationId: NotificationSubscriptionService_CreateNotificationSubscription
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/CreateNotificationSubscriptionRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/NotificationSubscription'
-    /admin/v1/notification-subscriptions/{id}:
-        get:
-            tags:
-                - NotificationSubscriptionService
-            description: 查询订阅详情
-            operationId: NotificationSubscriptionService_GetNotificationSubscription
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/NotificationSubscription'
-        put:
-            tags:
-                - NotificationSubscriptionService
-            description: 更新订阅
-            operationId: NotificationSubscriptionService_UpdateNotificationSubscription
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                    type: string
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/UpdateNotificationSubscriptionRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content: {}
-        delete:
-            tags:
-                - NotificationSubscriptionService
-            description: 删除订阅
-            operationId: NotificationSubscriptionService_DeleteNotificationSubscription
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content: {}
-    /admin/v1/notification-subscriptions/{id}/test-dispatch:
-        post:
-            tags:
-                - NotificationSubscriptionService
-            description: 测试投递：按这条订阅的受众当场走一遍扇出链
-            operationId: NotificationSubscriptionService_TestDispatchNotificationSubscription
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                    type: string
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/TestDispatchSubscriptionRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/TestDispatchSubscriptionResponse'
     /admin/v1/notification-templates:
         get:
             tags:
@@ -8609,6 +8586,374 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/UserExistsResponse'
+    /admin/v1/workflow/audit-task:
+        post:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_AuditTask
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/AuditTaskRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /admin/v1/workflow/create-workflow-definition:
+        post:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_CreateWorkflowDefinition
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateWorkflowDefinitionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/WorkflowDefinition'
+    /admin/v1/workflow/delete-workflow-delegation:
+        post:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_DeleteWorkflowDelegation
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/DeleteWorkflowDelegationRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /admin/v1/workflow/get-apply-form:
+        get:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_GetApplyForm
+            parameters:
+                - name: code
+                  in: query
+                  schema:
+                    type: string
+                - name: version
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/GetApplyFormResponse'
+    /admin/v1/workflow/get-my-tasks:
+        get:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_GetMyTasks
+            parameters:
+                - name: listType
+                  in: query
+                  schema:
+                    enum:
+                        - PENDING
+                        - DONE
+                        - SUBMITTED
+                    type: string
+                    format: enum
+                - name: page
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageSize
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/GetMyTasksResponse'
+    /admin/v1/workflow/get-task:
+        get:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_GetTask
+            parameters:
+                - name: id
+                  in: query
+                  schema:
+                    type: string
+                - name: instance_id
+                  in: query
+                  description: |-
+                    实例视图（任务详情按 taskId 查、仅待办人可见；已办/我的申请行没有
+                     taskId，发起人/参与者按实例查申请进展——task 字段为空）
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/GetTaskResponse'
+    /admin/v1/workflow/get-workflow-definition:
+        get:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_GetWorkflowDefinition
+            parameters:
+                - name: id
+                  in: query
+                  schema:
+                    type: string
+                - name: viewMask
+                  in: query
+                  schema:
+                    type: string
+                    format: field-mask
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/WorkflowDefinition'
+    /admin/v1/workflow/list-workflow-definition:
+        get:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_ListWorkflowDefinition
+            parameters:
+                - name: page
+                  in: query
+                  description: 当前页码（从1开始，默认1）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: pageSize
+                  in: query
+                  description: 每页条数（默认10，建议设置上限如100）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: offset
+                  in: query
+                  description: 跳过的记录数（从0开始，默认0）
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  description: 最多返回的记录数（默认10，建议设置上限如100）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: token
+                  in: query
+                  description: 上一页最后一条记录的游标（如ID/时间戳+ID，首次请求为空）
+                  schema:
+                    type: string
+                - name: noPaging
+                  in: query
+                  description: 是否不分页，如果为true，则page和pageSize参数无效。
+                  schema:
+                    type: boolean
+                - name: query
+                  in: query
+                  description: JSON字符串过滤条件，基础语法：{"field1":"val1", "field2___icontains":"val2"}，具体请参见：https://github.com/tx7do/go-crud/tree/main/pagination/filter/README.md
+                  schema:
+                    type: string
+                - name: filter
+                  in: query
+                  description: Google AIP规范字符串过滤条件
+                  schema:
+                    type: string
+                - name: filterExpr.type
+                  in: query
+                  description: 过滤表达式类型
+                  schema:
+                    enum:
+                        - EXPR_TYPE_UNSPECIFIED
+                        - AND
+                        - OR
+                    type: string
+                    format: enum
+                - name: orderBy
+                  in: query
+                  description: 排序条件
+                  schema:
+                    type: string
+                - name: fieldMask
+                  in: query
+                  description: 字段掩码，其作用为SELECT中的字段，其语法为使用逗号分隔字段名，例如：id,realName,userName。如果为空则选中所有字段，即SELECT *。
+                  schema:
+                    type: string
+                    format: field-mask
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListWorkflowDefinitionResponse'
+    /admin/v1/workflow/list-workflow-delegation:
+        get:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_ListWorkflowDelegation
+            parameters:
+                - name: page
+                  in: query
+                  description: 当前页码（从1开始，默认1）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: pageSize
+                  in: query
+                  description: 每页条数（默认10，建议设置上限如100）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: offset
+                  in: query
+                  description: 跳过的记录数（从0开始，默认0）
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  description: 最多返回的记录数（默认10，建议设置上限如100）
+                  schema:
+                    type: integer
+                    format: uint32
+                - name: token
+                  in: query
+                  description: 上一页最后一条记录的游标（如ID/时间戳+ID，首次请求为空）
+                  schema:
+                    type: string
+                - name: noPaging
+                  in: query
+                  description: 是否不分页，如果为true，则page和pageSize参数无效。
+                  schema:
+                    type: boolean
+                - name: query
+                  in: query
+                  description: JSON字符串过滤条件，基础语法：{"field1":"val1", "field2___icontains":"val2"}，具体请参见：https://github.com/tx7do/go-crud/tree/main/pagination/filter/README.md
+                  schema:
+                    type: string
+                - name: filter
+                  in: query
+                  description: Google AIP规范字符串过滤条件
+                  schema:
+                    type: string
+                - name: filterExpr.type
+                  in: query
+                  description: 过滤表达式类型
+                  schema:
+                    enum:
+                        - EXPR_TYPE_UNSPECIFIED
+                        - AND
+                        - OR
+                    type: string
+                    format: enum
+                - name: orderBy
+                  in: query
+                  description: 排序条件
+                  schema:
+                    type: string
+                - name: fieldMask
+                  in: query
+                  description: 字段掩码，其作用为SELECT中的字段，其语法为使用逗号分隔字段名，例如：id,realName,userName。如果为空则选中所有字段，即SELECT *。
+                  schema:
+                    type: string
+                    format: field-mask
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListWorkflowDelegationResponse'
+    /admin/v1/workflow/set-workflow-delegation:
+        post:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_SetWorkflowDelegation
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SetWorkflowDelegationRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/WorkflowDelegation'
+    /admin/v1/workflow/submit-apply:
+        post:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_SubmitApply
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SubmitApplyRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/SubmitApplyResponse'
+    /admin/v1/workflow/update-workflow-definition:
+        post:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_UpdateWorkflowDefinition
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UpdateWorkflowDefinitionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /admin/v1/workflow/withdraw-apply:
+        post:
+            tags:
+                - WorkflowService
+            operationId: WorkflowService_WithdrawApply
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/WithdrawApplyRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
 components:
     schemas:
         AccessKey:
@@ -9167,6 +9512,7 @@ components:
                         - TASK
                         - AI
                         - PRINT
+                        - WORKFLOW
                     type: string
                     description: 所属业务功能模块（用于套餐白名单过滤）
                     format: enum
@@ -9303,6 +9649,40 @@ components:
                     description: 日志创建时间
                     format: date-time
             description: 接口审计日志
+        ApplyLeaveRequest:
+            type: object
+            properties:
+                leaveType:
+                    enum:
+                        - PERSONAL
+                        - ANNUAL
+                        - SICK
+                        - COMPENSATORY
+                    type: string
+                    description: 请假类型
+                    format: enum
+                startDate:
+                    type: string
+                    description: 开始日期（含）
+                    format: date-time
+                endDate:
+                    type: string
+                    description: 结束日期（含）
+                    format: date-time
+                reason:
+                    type: string
+                    description: 请假事由
+            description: 提交请假申请 - 请求（天数不算入参：服务端按起止日历日计算，防客户端报假数）
+        ApplyLeaveResponse:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: 申请单ID
+                instanceId:
+                    type: string
+                    description: 审批实例ID
+            description: 提交请假申请 - 回应
         AskAiQueryRequest:
             type: object
             properties:
@@ -9351,6 +9731,33 @@ components:
                     type: string
                     description: 执行失败原因（SQL 语法/列不存在等；有值时 rows 为空）
             description: 智能问数 - 回应
+        AuditTaskRequest:
+            type: object
+            properties:
+                taskId:
+                    type: string
+                    description: 任务ID
+                action:
+                    enum:
+                        - APPROVE
+                        - REJECT
+                        - FORWARD
+                        - ADD_APPROVER
+                    type: string
+                    description: 审批动作
+                    format: enum
+                forwardTo:
+                    type: integer
+                    description: 转办目标用户ID
+                    format: uint32
+                comment:
+                    type: string
+                    description: 审批意见
+                additionalApprover:
+                    type: integer
+                    description: 加签目标用户ID
+                    format: uint32
+            description: 审批任务 - 请求
         BatchCreateLanguagesRequest:
             type: object
             properties:
@@ -9819,12 +10226,6 @@ components:
                 data:
                     $ref: '#/components/schemas/NotificationRule'
             description: 创建路由规则 - 请求
-        CreateNotificationSubscriptionRequest:
-            type: object
-            properties:
-                data:
-                    $ref: '#/components/schemas/NotificationSubscription'
-            description: 创建订阅 - 请求
         CreateNotificationTemplateRequest:
             type: object
             properties:
@@ -9922,6 +10323,12 @@ components:
                     type: string
                     description: 用户登录密码
             description: 创建用户 - 请求
+        CreateWorkflowDefinitionRequest:
+            type: object
+            properties:
+                data:
+                    $ref: '#/components/schemas/WorkflowDefinition'
+            description: 创建流程定义 - 请求
         DashboardOverviewResponse:
             type: object
             properties:
@@ -10086,6 +10493,14 @@ components:
                     items:
                         type: string
                     description: 收件箱记录ID列表，为空表示清空收件箱
+        DeleteWorkflowDelegationRequest:
+            type: object
+            properties:
+                id:
+                    readOnly: true
+                    type: string
+                    description: ID
+            description: 删除审批委托 - 请求
         DeviceInfo:
             type: object
             properties:
@@ -10761,6 +11176,13 @@ components:
                     type: string
                     description: 经度（微度）
             description: 地理位置
+        GetApplyFormResponse:
+            type: object
+            properties:
+                formSchema:
+                    type: string
+                    description: 表单字段描述数组（JSON）：[{key,label,type:text|textarea|number|date|select,required,options}]。空串表示无表单定义，客户端回退自由 JSON 输入
+            description: 获取申请表单定义 - 回应
         GetMFAStatusResponse:
             type: object
             properties:
@@ -10777,6 +11199,16 @@ components:
                         - MFA_REQUIRED
                     type: string
                     format: enum
+        GetMyTasksResponse:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/MyTaskItem'
+                total:
+                    type: string
+            description: 查询我的任务 - 回应
         GetSsoLoginInfoResponse:
             type: object
             properties:
@@ -10798,6 +11230,20 @@ components:
                 state:
                     type: string
                     description: 本次登录的 state（前端原样带到回调，SsoLogin 时一并提交）
+        GetTaskResponse:
+            type: object
+            properties:
+                task:
+                    $ref: '#/components/schemas/WorkflowTask'
+                logs:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/WorkflowLog'
+                    description: 审批历史
+                formData:
+                    type: string
+                    description: 申请表单数据（JSON，供审批人查看申请内容）
+            description: 查询任务详情 - 回应
         GetTenantBrandingRequest:
             type: object
             properties:
@@ -11213,6 +11659,65 @@ components:
                     description: 删除时间
                     format: date-time
             description: 语言
+        LeaveRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: 申请单ID
+                tenantId:
+                    type: string
+                    description: 所属租户（只读，服务端按操作者落）
+                leaveType:
+                    enum:
+                        - PERSONAL
+                        - ANNUAL
+                        - SICK
+                        - COMPENSATORY
+                    type: string
+                    description: 请假类型
+                    format: enum
+                startDate:
+                    type: string
+                    description: 开始日期（含）
+                    format: date-time
+                endDate:
+                    type: string
+                    description: 结束日期（含）
+                    format: date-time
+                days:
+                    type: number
+                    description: 请假天数（服务端按日历日计算，只读）
+                    format: double
+                reason:
+                    type: string
+                    description: 请假事由
+                status:
+                    enum:
+                        - PENDING
+                        - APPROVED
+                        - REJECTED
+                        - WITHDRAWN
+                    type: string
+                    description: 单据状态（审批终结自动回写）
+                    format: enum
+                instanceId:
+                    type: string
+                    description: 关联审批实例ID（申请成功后回填，只读）
+                createdBy:
+                    type: string
+                    description: 申请人
+                createdAt:
+                    type: string
+                    description: 申请时间
+                    format: date-time
+                remark:
+                    type: string
+                    description: 备注
+                applicantName:
+                    type: string
+                    description: 申请人姓名（列表/详情读侧回填，非存储列）
+            description: 请假申请单
         ListAccessKeyResponse:
             type: object
             properties:
@@ -11489,6 +11994,16 @@ components:
                 total:
                     type: string
             description: 语言列表 - 答复
+        ListLeaveRequestsResponse:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/LeaveRequest'
+                total:
+                    type: string
+            description: 查询列表 - 回应
         ListLoginAuditLogResponse:
             type: object
             properties:
@@ -11566,16 +12081,6 @@ components:
                 total:
                     type: string
             description: 查询路由规则列表 - 回应
-        ListNotificationSubscriptionResponse:
-            type: object
-            properties:
-                items:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/NotificationSubscription'
-                total:
-                    type: string
-            description: 查询订阅列表 - 回应
         ListNotificationTemplateResponse:
             type: object
             properties:
@@ -11803,6 +12308,26 @@ components:
                 total:
                     type: string
             description: 获取用户列表 - 答复
+        ListWorkflowDefinitionResponse:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/WorkflowDefinition'
+                total:
+                    type: string
+            description: 查询流程定义列表 - 回应
+        ListWorkflowDelegationResponse:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/WorkflowDelegation'
+                total:
+                    type: string
+            description: 查询审批委托列表 - 回应
         LoginAuditLog:
             type: object
             properties:
@@ -12156,6 +12681,7 @@ components:
                         - TASK
                         - AI
                         - PRINT
+                        - WORKFLOW
                     type: string
                     description: 所属业务功能模块
                     format: enum
@@ -12368,6 +12894,43 @@ components:
                 监控告警规则：指标阈值 → 触发通知。
                  渠道与目标显式写在规则上（不经路由表）：告警是"点对点"的运营配置，
                  路由表解决的是"事件该发去哪类渠道"，而这里要的是"这条告警发到这个邮箱"。
+        MyTaskItem:
+            type: object
+            properties:
+                taskId:
+                    type: string
+                    description: 任务ID（待办列表填充，供进入详情）
+                instanceId:
+                    type: string
+                    description: 实例ID
+                createdAt:
+                    type: string
+                    description: 创建时间
+                    format: date-time
+                statusLabel:
+                    type: string
+                    description: 状态标签（服务端拼装文本，兼容旧客户端）
+                auditAction:
+                    enum:
+                        - SUBMIT
+                        - APPROVE
+                        - REJECT
+                        - FORWARD
+                        - WITHDRAW
+                    type: string
+                    description: 审批动作（已办列表填充，客户端本地化渲染）
+                    format: enum
+                instanceStatus:
+                    enum:
+                        - PENDING
+                        - APPROVED
+                        - REJECTED
+                        - WITHDRAWN
+                        - SUSPENDED
+                    type: string
+                    description: 实例状态（我发起的列表填充，客户端本地化渲染）
+                    format: enum
+            description: 我的任务列表项
         NotificationCategoryItem:
             type: object
             properties:
@@ -12545,6 +13108,7 @@ components:
                         - CHANNEL_TEST_EXT
                         - PLAN_EXPIRING
                         - QUOTA_EXCEEDED
+                        - APPROVAL_FINISHED
                     type: string
                     description: 业务事件类型
                     format: enum
@@ -12658,8 +13222,9 @@ components:
                         - CHANNEL_TEST_EXT
                         - PLAN_EXPIRING
                         - QUOTA_EXCEEDED
+                        - APPROVAL_FINISHED
                     type: string
-                    description: 业务事件类型（一张表内唯一）
+                    description: 业务事件类型（同一事件可建多条规则，多渠道扇出）
                     format: enum
                 channel:
                     enum:
@@ -12672,6 +13237,45 @@ components:
                     type: string
                     description: 该事件投递走的渠道
                     format: enum
+                tenantId:
+                    type: string
+                    description: 归属租户（0=平台规则）
+                channelId:
+                    type: string
+                    description: 凭证渠道行ID（SMS/EMAIL/EXT 用）
+                webhookUrl:
+                    type: string
+                    description: Webhook 回调地址（仅 WEBHOOK 规则）
+                webhookSecret:
+                    type: string
+                    description: Webhook 签名密钥（写请求明文，读视图不下发）
+                hasWebhookSecret:
+                    type: boolean
+                    description: 是否已配置签名密钥（读视图）
+                webhookSignStyle:
+                    type: string
+                    description: Webhook 出站风格（仅 WEBHOOK 规则）
+                webhookPayloadTemplate:
+                    type: string
+                    description: Webhook 载荷模板（仅 WEBHOOK 规则）
+                smsTemplateCode:
+                    type: string
+                    description: 短信模板 ID（仅 SMS 规则）
+                userIds:
+                    type: array
+                    items:
+                        type: string
+                    description: 站内信订阅者用户ID（仅 INTERNAL 规则）
+                emails:
+                    type: array
+                    items:
+                        type: string
+                    description: 邮箱订阅者（仅 EMAIL 规则）
+                phones:
+                    type: array
+                    items:
+                        type: string
+                    description: 手机号订阅者（仅 SMS 规则）
                 isAsync:
                     type: boolean
                     description: 是否异步派发
@@ -12692,71 +13296,6 @@ components:
                     type: string
                     format: date-time
             description: 一条业务事件类型 → 一行规则（event_type 唯一）
-        NotificationSubscription:
-            type: object
-            properties:
-                id:
-                    type: string
-                    description: 订阅ID
-                eventType:
-                    enum:
-                        - EVENT_TYPE_UNSPECIFIED
-                        - PASSWORD_RESET_CODE
-                        - CONTACT_BIND_CODE
-                        - CHANNEL_TEST_EMAIL
-                        - INTERNAL_MESSAGE
-                        - MONITOR_ALERT
-                        - CHANNEL_TEST_SMS
-                        - PHONE_BIND_CODE
-                        - CHANNEL_TEST_EXT
-                        - PLAN_EXPIRING
-                        - QUOTA_EXCEEDED
-                    type: string
-                    description: 订阅的业务事件类型（白名单见服务层 subscribableEventTypes，服务端校验）
-                    format: enum
-                channel:
-                    enum:
-                        - CHANNEL_UNSPECIFIED
-                        - EMAIL
-                        - SMS
-                        - WEBHOOK
-                        - INTERNAL
-                        - EXT
-                    type: string
-                    description: 本行投递走的渠道（INTERNAL/EMAIL/WEBHOOK 三选一）
-                    format: enum
-                userIds:
-                    type: array
-                    items:
-                        type: string
-                    description: 站内信收件用户ID列表（仅 INTERNAL 渠道）
-                emails:
-                    type: array
-                    items:
-                        type: string
-                    description: 收件邮箱列表（仅 EMAIL 渠道）
-                channelId:
-                    type: string
-                    description: WEBHOOK 渠道配置ID（仅 WEBHOOK 渠道，派发时现读其 webhook_url）
-                isEnabled:
-                    type: boolean
-                    description: 是否启用
-                remark:
-                    type: string
-                    description: 备注
-                createdBy:
-                    type: string
-                updatedBy:
-                    type: string
-                createdAt:
-                    type: string
-                    format: date-time
-                updatedAt:
-                    type: string
-                    format: date-time
-            description: |-
-                一条订阅 = （租户, 事件, 渠道）→ 受众。同一事件允许多行（如同时发站内信和钉钉群），
-                 不设 DB 唯一约束：重复行=重复通知，列表页可见即可。
         NotificationTemplate:
             type: object
             properties:
@@ -13403,6 +13942,7 @@ components:
                         - TASK
                         - AI
                         - PRINT
+                        - WORKFLOW
                     type: string
                     description: 功能模块
                     format: enum
@@ -13445,6 +13985,7 @@ components:
                         - API_CALL
                         - AI_TOKENS
                         - TEMPLATE_COUNT
+                        - WORKFLOW_INSTANCE
                     type: string
                     description: 配额类型
                     format: enum
@@ -13730,6 +14271,7 @@ components:
                         - API_CALL
                         - AI_TOKENS
                         - TEMPLATE_COUNT
+                        - WORKFLOW_INSTANCE
                     type: string
                     description: 配额类型
                     format: enum
@@ -14251,6 +14793,12 @@ components:
                     description: 采集时间
                     format: date-time
             description: 服务监控聚合信息
+        SetWorkflowDelegationRequest:
+            type: object
+            properties:
+                data:
+                    $ref: '#/components/schemas/WorkflowDelegation'
+            description: 设置审批委托 - 请求
         SlowLogEntry:
             type: object
             properties:
@@ -14358,6 +14906,33 @@ components:
                     type: string
                     description: OSS 对象键（完整路径，如 'user/1001/avatar.jpg'）。若未提供，服务端将自动生成。
             description: 对象存储对象
+        SubmitApplyRequest:
+            type: object
+            properties:
+                code:
+                    type: string
+                    description: 流程代码
+                version:
+                    type: integer
+                    description: 版本号
+                    format: int32
+                formData:
+                    type: string
+                    description: 申请表单数据（JSON）
+                businessType:
+                    type: string
+                    description: 业务单据类型，由业务模块在服务端提交时填充
+                businessId:
+                    type: string
+                    description: 业务单据ID
+            description: 提交申请 - 请求
+        SubmitApplyResponse:
+            type: object
+            properties:
+                instanceId:
+                    type: string
+                    description: 实例ID
+            description: 提交申请 - 回应
         SyncMenusRequest:
             type: object
             properties:
@@ -14718,28 +15293,6 @@ components:
                     description: 投递结果
                     format: enum
             description: 测试投递 - 回应。台账行号一并回传：报错时拿它去投递记录页查这一条。
-        TestDispatchSubscriptionRequest:
-            type: object
-            properties:
-                id:
-                    type: string
-                    description: 订阅ID
-                title:
-                    type: string
-                    description: 通知标题，留空用测试文案
-                content:
-                    type: string
-                    description: 通知正文，留空用测试文案
-            description: 测试投递 - 请求。title/content 留空由服务端渲染一封测试文案。
-        TestDispatchSubscriptionResponse:
-            type: object
-            properties:
-                deliveryIds:
-                    type: array
-                    items:
-                        type: string
-                    description: 本次测试产生的台账ID列表
-            description: 测试投递 - 回应。扇出是逐收件人落台账，全部台账行号一并回传：报错时拿去投递记录页查。
         TestRunScriptRequest:
             type: object
             properties:
@@ -15083,17 +15636,6 @@ components:
                     type: string
                     format: field-mask
             description: 更新路由规则 - 请求
-        UpdateNotificationSubscriptionRequest:
-            type: object
-            properties:
-                id:
-                    type: string
-                data:
-                    $ref: '#/components/schemas/NotificationSubscription'
-                updateMask:
-                    type: string
-                    format: field-mask
-            description: 更新订阅 - 请求
         UpdateNotificationTemplateRequest:
             type: object
             properties:
@@ -15319,6 +15861,21 @@ components:
                     type: boolean
                     description: 如果设置为true的时候，资源不存在则会新增(插入)，并且在这种情况下`updateMask`字段将会被忽略。
             description: 更新用户 - 请求
+        UpdateWorkflowDefinitionRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                data:
+                    $ref: '#/components/schemas/WorkflowDefinition'
+                updateMask:
+                    type: string
+                    description: 要更新的字段列表
+                    format: field-mask
+                allowMissing:
+                    type: boolean
+                    description: 如果设置为true的时候，资源不存在则会新增(插入)，并且在这种情况下`updateMask`字段将会被忽略。
+            description: 更新流程定义 - 请求
         UploadAiDocFileRequest:
             type: object
             properties:
@@ -15630,6 +16187,188 @@ components:
                     type: string
                 rpId:
                     type: string
+        WithdrawApplyRequest:
+            type: object
+            properties:
+                instanceId:
+                    type: string
+                    description: 实例ID
+            description: 撤回申请 - 请求
+        WithdrawLeaveRequest:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: 申请单ID
+            description: 撤回申请 - 请求
+        WorkflowDefinition:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: 定义ID
+                code:
+                    type: string
+                    description: 流程代码
+                version:
+                    type: integer
+                    description: 版本号
+                    format: int32
+                nodeConfig:
+                    type: string
+                    description: 流程图配置（JSON）。图格式 {"version":2,"nodes":[{"id","type","approvers","strategy"}],"edges":[{"from","to","condition"}]}。节点 type：START/END/TASK/EXCLUSIVE_GATEWAY/PARALLEL_GATEWAY_FORK/PARALLEL_GATEWAY_JOIN。TASK 节点 approvers/strategy 同旧格式。EXCLUSIVE_GATEWAY 出边带 condition（表达式或 "default"）。兼容旧格式（节点数组自动转线性图）。
+                formSchema:
+                    type: string
+                    description: 表单 schema（JSON）
+                definitionStatus:
+                    enum:
+                        - DRAFT
+                        - ENABLED
+                        - DISABLED
+                    type: string
+                    description: 定义状态
+                    format: enum
+                remark:
+                    type: string
+                    description: 备注
+                tenantId:
+                    type: string
+                    description: 租户ID
+                createdBy:
+                    type: string
+                    description: 创建者用户ID
+                updatedBy:
+                    type: string
+                    description: 更新者用户ID
+                deletedBy:
+                    type: string
+                    description: 删除者用户ID
+                createdAt:
+                    type: string
+                    description: 创建时间
+                    format: date-time
+                updatedAt:
+                    type: string
+                    description: 更新时间
+                    format: date-time
+                deletedAt:
+                    type: string
+                    description: 删除时间
+                    format: date-time
+            description: 流程定义
+        WorkflowDelegation:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: 委托记录ID
+                delegatorUserId:
+                    type: string
+                    description: 委托人用户ID（原审批人）
+                delegateUserId:
+                    type: string
+                    description: 被委托人用户ID（代理人）
+                tenantId:
+                    type: string
+                    description: 租户ID
+                createdAt:
+                    type: string
+                    description: 创建时间
+                    format: date-time
+            description: 审批委托
+        WorkflowLog:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: 日志ID
+                nodeId:
+                    type: string
+                    description: 图节点ID
+                logAction:
+                    enum:
+                        - SUBMIT
+                        - APPROVE
+                        - REJECT
+                        - FORWARD
+                        - WITHDRAW
+                    type: string
+                    description: 日志动作
+                    format: enum
+                comment:
+                    type: string
+                    description: 审批意见
+                tenantId:
+                    type: string
+                    description: 租户ID
+                createdBy:
+                    type: string
+                    description: 创建者用户ID
+                updatedBy:
+                    type: string
+                    description: 更新者用户ID
+                deletedBy:
+                    type: string
+                    description: 删除者用户ID
+                createdAt:
+                    type: string
+                    description: 创建时间
+                    format: date-time
+                updatedAt:
+                    type: string
+                    description: 更新时间
+                    format: date-time
+                deletedAt:
+                    type: string
+                    description: 删除时间
+                    format: date-time
+            description: 审批日志
+        WorkflowTask:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: 任务ID
+                nodeId:
+                    type: string
+                    description: 图节点ID
+                assigneeUserId:
+                    type: string
+                    description: 指派审批人ID
+                taskStatus:
+                    enum:
+                        - PENDING
+                        - APPROVED
+                        - REJECTED
+                        - CANCELLED
+                    type: string
+                    description: 任务状态
+                    format: enum
+                tenantId:
+                    type: string
+                    description: 租户ID
+                createdBy:
+                    type: string
+                    description: 创建者用户ID
+                updatedBy:
+                    type: string
+                    description: 更新者用户ID
+                deletedBy:
+                    type: string
+                    description: 删除者用户ID
+                createdAt:
+                    type: string
+                    description: 创建时间
+                    format: date-time
+                updatedAt:
+                    type: string
+                    description: 更新时间
+                    format: date-time
+                deletedAt:
+                    type: string
+                    description: 删除时间
+                    format: date-time
+            description: 审批任务
     responses:
         default:
             description: default kratos response
@@ -15706,6 +16445,13 @@ tags:
       description: 站内信消息管理服务
     - name: LanguageService
       description: 语言管理服务
+    - name: LeaveRequestService
+      description: |-
+        请假申请（工作流示例业务，M4 demo）
+
+         演示一个普通业务模块怎么把审批交给工作流引擎：业务 RPC 在服务端创建单据后
+         调 SubmitApply（businessType/businessId 服务端填充），审批终结由业务侧注册
+         的终结回调回写单据状态。前端不需要理解引擎——只看见"申请 → 状态变了"。
     - name: LoginAuditLogService
       description: 登录审计日志管理服务
     - name: LoginPolicyService
@@ -15739,12 +16485,6 @@ tags:
          把它开放成端点等于给任意已登录操作员一个"向任意邮箱发信"的能力。
          两个刻意保留的手动触发口都是平台管理员专属、且只能发"测试文案"：
          渠道配置页的 send-test-email，与路由规则页的 notification-rules/{id}/test-dispatch。
-    - name: NotificationSubscriptionService
-      description: |-
-        通知订阅管理服务（租户级自服数据：租户管理员管本租户，平台管理员按平台视图
-         全量可见，与渠道/规则等平台级配置的 requirePlatformAdmin 口径不同）。
-         模块映射登记在 pkg/constants/module_mapping.go → Module_INTERNAL_MESSAGE（偏好服务同款），
-         路径不在 TenantManagerDeniedApiPrefixes 黑名单：租户闸门按套餐站内信白名单放行。
     - name: NotificationTemplateService
       description: 通知模板管理服务（平台管理员；租户由 notification_platform_guard 拒绝）
     - name: OnlineSessionService
@@ -15791,3 +16531,7 @@ tags:
       description: 用户个人资料服务
     - name: UserService
       description: 用户管理服务
+    - name: WorkflowService
+      description: |-
+        工作流中心（后台 BFF：流程定义/申请提交/审批任务/委托）。
+         部署注意：新端点须重启后在管理页「接口同步」登记，否则租户闸门 fail-closed 403。

@@ -450,25 +450,33 @@ async fn seed_menus(state: &Arc<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-/// The reference eventChannels static table, seeded (four rows, one-to-one,
+/// The reference eventChannels static table, seeded (four platform rules,
+/// one-to-one):
 async fn seed_notification_rules(state: &Arc<AppState>) -> Result<(), String> {
     use crate::admin::data::sys_notification_rules as rules;
     if rules::Entity::find().count(&state.db).await.unwrap_or(1) > 0 {
         return Ok(());
     }
+    // (event, channel, async): the two code mails are async — an SMTP
+    // round-trip must not hold the HTTP call; the channel test and the
+    // in-app row are sync (the former's product is the verdict, the latter
+    // must return the recipient row id in the same pass). All are platform
+    // routing rules (`tenant_id` 0): the built-in map, not tenant
+    // subscriptions.
     let rows = [
-        ("PASSWORD_RESET_CODE", "EMAIL"),
-        ("CONTACT_BIND_CODE", "EMAIL"),
-        ("CHANNEL_TEST_EMAIL", "EMAIL"),
-        ("INTERNAL_MESSAGE", "INTERNAL"),
+        ("PASSWORD_RESET_CODE", "EMAIL", true),
+        ("CONTACT_BIND_CODE", "EMAIL", true),
+        ("CHANNEL_TEST_EMAIL", "EMAIL", false),
+        ("INTERNAL_MESSAGE", "INTERNAL", false),
     ];
-    for (event_type, channel) in rows {
+    for (event_type, channel, is_async) in rows {
         insert_seed!(
             &state.db,
             rules::ActiveModel {
+                tenant_id: Set(Some(0)),
                 event_type: Set(Some(event_type.into())),
                 channel: Set(Some(channel.into())),
-                is_async: Set(Some(false)),
+                is_async: Set(Some(is_async)),
                 is_enabled: Set(Some(true)),
                 remark: Set(Some("初始路由".into())),
                 created_at: Set(Some(crate::admin::data::now())),

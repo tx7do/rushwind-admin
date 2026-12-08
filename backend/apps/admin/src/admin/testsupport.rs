@@ -35,6 +35,33 @@ pub(crate) async fn mem_db() -> DatabaseConnection {
         .expect("sqlite::memory: connect")
 }
 
+/// A temp-file SQLite pool: unlike `sqlite::memory:` every connection sees
+/// the same database, so an SPI that drives its own thread works.
+pub(crate) async fn file_db(tag: &str) -> DatabaseConnection {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("admin_test_{tag}_{seq}.db"));
+    let _ = std::fs::remove_file(&path);
+    // WAL + a busy timeout: the service tests run in parallel and the engine
+    // drives its own threads, so a plain rollback journal would collide.
+    let mut opts = sea_orm::ConnectOptions::new(format!("sqlite://{}?mode=rwc", path.display()));
+    // `map_sqlx_sqlite_opts` runs per connection, so the timeout survives
+    // pool churn; without it parallel writers trip `database is locked`.
+    opts.max_connections(8)
+        .min_connections(1)
+        .map_sqlx_sqlite_opts(|o| o.busy_timeout(std::time::Duration::from_secs(10)));
+    let db = Database::connect(opts)
+        .await
+        .expect("sqlite temp file connect");
+    // WAL: the service tests run in parallel and the engine drives its own
+    // threads, so a rollback journal would collide.
+    use sea_orm::ConnectionTrait as _;
+    let _ = db
+        .execute_unprepared("PRAGMA journal_mode=WAL")
+        .await;
+    db
+}
+
 /// Builds every entity table (the same migration list as prod, backend=Sqlite).
 pub(crate) async fn schema(db: &DatabaseConnection) {
     SqliteTestMigrator::up(db, None)
@@ -64,6 +91,12 @@ async fn redis_conn() -> redis::aio::ConnectionManager {
 pub(crate) async fn test_state() -> Arc<AppState> {
     let db = mem_db().await;
     schema(&db).await;
+    test_state_with_db(db).await
+}
+
+/// `test_state` over a caller-supplied pool (a temp-file database when the
+/// service drives its own threads).
+pub(crate) async fn test_state_with_db(db: DatabaseConnection) -> Arc<AppState> {
     let redis = redis_conn().await;
     let cfg = crate::config::Config {
         database_source: String::new(),
@@ -79,7 +112,7 @@ pub(crate) async fn test_state() -> Arc<AppState> {
         authz_kind: Some(crate::config::AuthzKind::Noop),
         oss: None,
     };
-    Arc::new(AppState {
+    let state = Arc::new(AppState {
         cfg,
         authz: Arc::new(crate::admin::authorizer::PolicyAuthorizer::new(Some(
             crate::admin::config::AuthzKind::Noop,
@@ -97,7 +130,15 @@ pub(crate) async fn test_state() -> Arc<AppState> {
         oss: None,
         quota_notify_local: std::sync::Mutex::new(std::collections::HashMap::new()),
         task_queue: std::sync::OnceLock::new(),
-    })
+        flow_store: std::sync::OnceLock::new(),
+        workflow_engine: std::sync::OnceLock::new(),
+        workflow_notifier: std::sync::OnceLock::new(),
+        workflow_sweep: std::sync::OnceLock::new(),
+    });
+    // The engine is wired like production: a service test that approves
+    // something needs a working state machine.
+    crate::admin::services::workflow_engine::assemble(&state);
+    state
 }
 
 /// The placeholder authenticator: the test face never validates or mints tokens; refusing in both directions is enough.
@@ -120,6 +161,23 @@ impl Authenticator for FakeAuthenticator {
 /// A request context with `sub`/`uid`/`tid` claims (the key names align
 /// with `UserTokenPayload::from_claims`; `tid = 0` is the platform view).
 pub(crate) fn ctx(tenant_id: i64, user_id: i64) -> RequestContext {
+    ctx_admin(tenant_id, user_id, false)
+}
+
+/// The same context with the administrator flag set: `platform` marks the
+/// caller a platform admin, otherwise a tenant admin (`tid = 0` + platform
+/// is the platform view; `tid > 0` + tenant is a tenant admin).
+pub(crate) fn ctx_admin(tenant_id: i64, user_id: i64, platform: bool) -> RequestContext {
+    let mut c = ctx_plain(tenant_id, user_id);
+    let claims = c.claims.get_or_insert_with(Default::default);
+    claims.insert(
+        if platform { "ipa" } else { "ita" }.into(),
+        serde_json::Value::Bool(true),
+    );
+    c
+}
+
+fn ctx_plain(tenant_id: i64, user_id: i64) -> RequestContext {
     let mut claims = serde_json::Map::new();
     claims.insert(
         "sub".into(),
@@ -132,3 +190,4 @@ pub(crate) fn ctx(tenant_id: i64, user_id: i64) -> RequestContext {
         ..Default::default()
     }
 }
+

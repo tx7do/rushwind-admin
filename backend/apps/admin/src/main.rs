@@ -120,6 +120,9 @@ async fn run(
     // (is_async rules) enqueues through the same storage.
     let _ = state.task_queue.set(Arc::clone(&task_queue));
 
+    // The workflow engine: store, identity, listener, hooks, notifier, sweep.
+    admin::services::workflow_engine::assemble(&state);
+
     let server_yaml = admin::config::read_config_file("server.yaml")?;
     let mut assembler = Bootstrap::from_yaml_str(&server_yaml)?
         .route_pack("admin-surface", rest::pack(Arc::clone(&state)))
