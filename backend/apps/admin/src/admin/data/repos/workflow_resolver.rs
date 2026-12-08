@@ -79,9 +79,7 @@ impl<'a> WorkflowResolverRepo<'a> {
                 return Ok(leader);
             }
         }
-        Err(unresolved(
-            "no org leader found for user",
-        ))
+        Err(unresolved("no org leader found for user"))
     }
 
     /// Every user holding the role (`ROLE` approvers — the tenant admin's
@@ -168,11 +166,7 @@ impl<'a> WorkflowResolverRepo<'a> {
 
     /// Whether the target exists and is `NORMAL` — a forward must not land on
     /// a missing or disabled account.
-    pub async fn user_is_active(
-        &self,
-        tenant_id: i64,
-        user_id: i64,
-    ) -> Result<bool, StatusError> {
+    pub async fn user_is_active(&self, tenant_id: i64, user_id: i64) -> Result<bool, StatusError> {
         if user_id == 0 {
             return Ok(false);
         }
@@ -214,9 +208,7 @@ impl<'a> WorkflowResolverRepo<'a> {
             .filter_map(|l| l.user_id.filter(|v| *v != 0))
             .collect();
         if user_ids.is_empty() {
-            return Err(unresolved(
-                "no active holder found for position",
-            ));
+            return Err(unresolved("no active holder found for position"));
         }
         Ok(user_ids)
     }
@@ -270,7 +262,13 @@ mod tests {
         .id
     }
 
-    async fn link(db: &DatabaseConnection, tenant_id: i64, user_id: i64, org_unit_id: i64, primary: bool) {
+    async fn link(
+        db: &DatabaseConnection,
+        tenant_id: i64,
+        user_id: i64,
+        org_unit_id: i64,
+        primary: bool,
+    ) {
         sys_user_org_units::ActiveModel {
             tenant_id: Set(Some(tenant_id)),
             user_id: Set(Some(user_id)),

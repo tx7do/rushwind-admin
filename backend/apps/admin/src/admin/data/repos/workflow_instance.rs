@@ -9,8 +9,8 @@
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 
 use crate::admin::data::workflow_instances as entity;
-use crate::proto::workflow::service::v1 as proto;
 use crate::admin::state::{db_err, not_found, status_error, StatusError};
+use crate::proto::workflow::service::v1 as proto;
 
 /// The one status that counts as live.
 pub const PENDING: &str = "PENDING";
@@ -81,7 +81,9 @@ impl<'a> WorkflowInstanceRepo<'a> {
     /// stripped (they are internal bookkeeping).
     pub async fn form_data(&self, id: i64, tenant_id: i64) -> Result<String, StatusError> {
         let row = self.row(id, tenant_id).await?;
-        Ok(row.form_data.map_or_else(String::new, |f| strip_reserved(&f)))
+        Ok(row
+            .form_data
+            .map_or_else(String::new, |f| strip_reserved(&f)))
     }
 
     /// The submitter's own applications, newest first.
@@ -144,10 +146,10 @@ impl<'a> WorkflowInstanceRepo<'a> {
                     instance_status: Some(if hung {
                         proto::workflow_instance::InstanceStatus::Suspended as i32
                     } else {
-                        row.instance_status
-                            .as_deref()
-                            .map_or(proto::workflow_instance::InstanceStatus::Pending, status_from_db)
-                            as i32
+                        row.instance_status.as_deref().map_or(
+                            proto::workflow_instance::InstanceStatus::Pending,
+                            status_from_db,
+                        ) as i32
                     }),
                     ..Default::default()
                 }
@@ -168,8 +170,7 @@ impl<'a> WorkflowInstanceRepo<'a> {
                 sea_orm::Condition::all()
                     .add(crate::admin::data::workflow_tokens::Column::ChildInstanceId.is_not_null())
                     .add(
-                        crate::admin::data::workflow_tokens::Column::InstanceId
-                            .is_in(ids.to_vec()),
+                        crate::admin::data::workflow_tokens::Column::InstanceId.is_in(ids.to_vec()),
                     ),
             )
             .select_only()
@@ -296,7 +297,10 @@ mod tests {
         .unwrap();
 
         let repo = WorkflowInstanceRepo::new(&db);
-        assert_eq!(repo.meta(id, 1).await.unwrap(), (7, "LEAVE_REQUEST".to_owned(), 4));
+        assert_eq!(
+            repo.meta(id, 1).await.unwrap(),
+            (7, "LEAVE_REQUEST".to_owned(), 4)
+        );
         assert!(repo.is_pending(id, 1).await.unwrap());
         // A foreign tenant cannot read it.
         assert!(repo.is_pending(id, 2).await.is_err());

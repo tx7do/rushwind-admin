@@ -5,11 +5,13 @@
 //! service layer's face (explicit audit appends, the done list, and the
 //! per-instance trail an approver sees).
 
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
+};
 
 use crate::admin::data::workflow_logs as entity;
-use crate::proto::workflow::service::v1 as proto;
 use crate::admin::state::{db_err, not_found, StatusError};
+use crate::proto::workflow::service::v1 as proto;
 
 pub struct WorkflowLogRepo<'a> {
     pub db: &'a sea_orm::DatabaseConnection,
@@ -83,11 +85,15 @@ impl<'a> WorkflowLogRepo<'a> {
             .map(|row| proto::MyTaskItem {
                 instance_id: row.instance_id,
                 created_at: row.created_at.and_then(crate::admin::state::datetime_to_ts),
-                status_label: row.log_action.as_deref().map(action_label).map(str::to_owned),
+                status_label: row
+                    .log_action
+                    .as_deref()
+                    .map(action_label)
+                    .map(str::to_owned),
                 audit_action: Some(
                     row.log_action
                         .as_deref()
-                        .and_then(|a| proto::workflow_log::LogAction::from_str_name(a))
+                        .and_then(proto::workflow_log::LogAction::from_str_name)
                         .unwrap_or_default() as i32,
                 ),
                 ..Default::default()
@@ -137,7 +143,7 @@ fn to_proto(row: &entity::Model) -> proto::WorkflowLog {
         log_action: row
             .log_action
             .as_deref()
-            .and_then(|a| proto::workflow_log::LogAction::from_str_name(a))
+            .and_then(proto::workflow_log::LogAction::from_str_name)
             .map(|a| a as i32),
         comment: row.comment.clone(),
         tenant_id: row.tenant_id,
@@ -184,7 +190,13 @@ mod tests {
         .id
     }
 
-    async fn log(db: &DatabaseConnection, tenant_id: i64, instance_id: i64, actor: i64, action: &str) {
+    async fn log(
+        db: &DatabaseConnection,
+        tenant_id: i64,
+        instance_id: i64,
+        actor: i64,
+        action: &str,
+    ) {
         entity::ActiveModel {
             tenant_id: Set(Some(tenant_id)),
             instance_id: Set(Some(instance_id)),
@@ -226,7 +238,10 @@ mod tests {
         let repo = WorkflowLogRepo::new(&db);
         let trail = repo.list_by_instance(1, id).await.unwrap();
         assert_eq!(trail.len(), 2);
-        assert_eq!(trail[0].log_action, Some(proto::workflow_log::LogAction::Submit as i32));
+        assert_eq!(
+            trail[0].log_action,
+            Some(proto::workflow_log::LogAction::Submit as i32)
+        );
         assert!(repo.list_by_instance(2, id).await.is_err());
     }
 }

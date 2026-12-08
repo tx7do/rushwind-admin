@@ -14,8 +14,8 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrde
 
 use crate::admin::data::workflow_definitions as entity;
 use crate::admin::data::Viewer;
-use crate::proto::workflow::service::v1 as proto;
 use crate::admin::state::{db_err, not_found, status_error, StatusError};
+use crate::proto::workflow::service::v1 as proto;
 
 /// The status a definition must carry before it may be started.
 pub const ENABLED: &str = "ENABLED";

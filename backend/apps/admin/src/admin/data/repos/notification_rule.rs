@@ -45,8 +45,12 @@ impl<'a> NotificationRuleRepo<'a> {
         &self,
         req: &crate::proto::pagination::PagingRequest,
     ) -> Result<(Vec<entity::Model>, u64), StatusError> {
-        crate::paging::fetch_paged(self.db, entity::Entity::find().filter(self.condition()), req)
-            .await
+        crate::paging::fetch_paged(
+            self.db,
+            entity::Entity::find().filter(self.condition()),
+            req,
+        )
+        .await
     }
 
     /// The row by id under the viewer scope: 404 when absent or foreign.

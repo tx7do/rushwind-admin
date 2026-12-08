@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike as _, FixedOffset, TimeZone as _, Utc};
 
-use crate::admin::data::repos::{ensure_leave_pending as ensure_pending, leave_to_proto as to_proto};
+use crate::admin::data::repos::{
+    ensure_leave_pending as ensure_pending, leave_to_proto as to_proto,
+};
 use crate::admin::data::repos::{
     leave_type_to_db, LeaveRequestRepo, WorkflowDefinitionRepo, WorkflowInstanceRepo,
     WorkflowResolverRepo,
@@ -46,9 +48,7 @@ pub struct LeaveRequestService {
 }
 
 /// The caller's `(tenant, user)`.
-fn caller_of(
-    ctx: &rushwind_http_binding::ctx::RequestContext,
-) -> Result<(i64, i64), StatusError> {
+fn caller_of(ctx: &rushwind_http_binding::ctx::RequestContext) -> Result<(i64, i64), StatusError> {
     let payload = operator_of(ctx)?;
     if payload.user_id == 0 {
         return Err(status_error("FORBIDDEN", "missing viewer context"));
@@ -94,10 +94,12 @@ impl crate::proto::gen::services::LeaveRequestServiceHandlers for LeaveRequestSe
         let (tenant_id, _) = caller_of(&ctx)?;
         let repo = LeaveRequestRepo::new(&self.state.db);
         let row = repo.get(tenant_id, req.id).await?;
-        Ok(name_them(&self.state, tenant_id, std::slice::from_ref(&row))
-            .await
-            .pop()
-            .unwrap_or_else(|| to_proto(&row)))
+        Ok(
+            name_them(&self.state, tenant_id, std::slice::from_ref(&row))
+                .await
+                .pop()
+                .unwrap_or_else(|| to_proto(&row)),
+        )
     }
 
     async fn apply_leave(
@@ -144,7 +146,9 @@ impl crate::proto::gen::services::LeaveRequestServiceHandlers for LeaveRequestSe
         // The ticket lands first: the engine needs its id as the business key,
         // and a submit failure must leave a record behind.
         let repo = LeaveRequestRepo::new(&self.state.db);
-        let id = repo.create(tenant_id, user_id, &req, start, end, days).await?;
+        let id = repo
+            .create(tenant_id, user_id, &req, start, end, days)
+            .await?;
 
         let outcome = submit_into_engine(&self.state, &ctx, tenant_id, user_id, id, &req).await;
         let instance_id = match outcome {
@@ -163,10 +167,7 @@ impl crate::proto::gen::services::LeaveRequestServiceHandlers for LeaveRequestSe
         // instance id lands — the terminal callback then finds no ticket and
         // skips. This is the one window to reconcile that.
         reconcile_terminal(&self.state, tenant_id, id, instance_id).await;
-        Ok(ApplyLeaveResponse {
-            id,
-            instance_id,
-        })
+        Ok(ApplyLeaveResponse { id, instance_id })
     }
 
     async fn withdraw_leave(
@@ -193,10 +194,7 @@ impl crate::proto::gen::services::LeaveRequestServiceHandlers for LeaveRequestSe
                 state: Arc::clone(&self.state),
             },
             ctx,
-            WithdrawApplyRequest {
-                instance_id,
-                ..Default::default()
-            },
+            WithdrawApplyRequest { instance_id },
         )
         .await?;
 
@@ -216,7 +214,10 @@ impl crate::proto::gen::services::LeaveRequestServiceHandlers for LeaveRequestSe
         // downstream); PENDING/REJECTED/WITHDRAWN are all cleanable traces.
         let row = repo.get(tenant_id, req.id).await?;
         if row.status.as_deref() == Some("APPROVED") {
-            return Err(status_error("BAD_REQUEST", "approved ticket cannot be deleted"));
+            return Err(status_error(
+                "BAD_REQUEST",
+                "approved ticket cannot be deleted",
+            ));
         }
         repo.delete(tenant_id, req.id).await?;
         Ok(Empty {})
@@ -235,17 +236,14 @@ async fn submit_into_engine(
 ) -> Result<i64, StatusError> {
     // The form is a snapshot of the ticket: the approver sees exactly these
     // fields in the task detail, so the shape matches the seed's form_schema.
-    let kind = leave_type_to_db(req.leave_type())
-        .unwrap_or_else(|| "PERSONAL".to_owned());
+    let kind = leave_type_to_db(req.leave_type()).unwrap_or_else(|| "PERSONAL".to_owned());
     let day = |ts: &pbjson_types::Timestamp| {
         chrono::DateTime::from_timestamp(ts.seconds, 0)
             .map(|t| t.format("%Y-%m-%d").to_string())
             .unwrap_or_default()
     };
     let days = match (req.start_date.as_ref(), req.end_date.as_ref()) {
-        (Some(a), Some(b)) => {
-            (b.seconds - a.seconds) / 86_400 + 1
-        }
+        (Some(a), Some(b)) => (b.seconds - a.seconds) / 86_400 + 1,
         _ => 1,
     };
     let form = serde_json::json!({
@@ -320,7 +318,9 @@ async fn reconcile_terminal(state: &Arc<AppState>, tenant_id: i64, id: i64, inst
 }
 
 /// The ticket status an instance terminal maps to; `None` while it runs.
-fn status_of(status: crate::proto::workflow::service::v1::workflow_instance::InstanceStatus) -> Option<LeaveStatus> {
+fn status_of(
+    status: crate::proto::workflow::service::v1::workflow_instance::InstanceStatus,
+) -> Option<LeaveStatus> {
     use crate::proto::workflow::service::v1::workflow_instance::InstanceStatus as I;
     match status {
         I::Approved => Some(LeaveStatus::Approved),
@@ -354,7 +354,11 @@ async fn ensure_definition(
         tenant_id,
     };
     let repo = WorkflowDefinitionRepo::new(&state.db, viewer);
-    if repo.get_by_code_version(WORKFLOW_CODE, WORKFLOW_VERSION).await.is_ok() {
+    if repo
+        .get_by_code_version(WORKFLOW_CODE, WORKFLOW_VERSION)
+        .await
+        .is_ok()
+    {
         return Ok(());
     }
     let role_id = WorkflowResolverRepo::new(&state.db)
@@ -413,10 +417,7 @@ async fn ensure_definition(
     data.updated_by = Some(user_id);
     // A concurrent first apply may win the unique key: the submit's own
     // lookup then gives the accurate verdict, so a duplicate is not fatal.
-    if let Err(e) = repo
-        .create(&data, WORKFLOW_VERSION, user_id)
-        .await
-    {
+    if let Err(e) = repo.create(&data, WORKFLOW_VERSION, user_id).await {
         if e.status != 409 && e.status != 500 {
             return Err(e);
         }
@@ -433,10 +434,12 @@ const _: fn(LeaveType) = |_t| {};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin::data::{sys_roles, sys_user_roles, sys_users, workflow_definitions};
-    use crate::proto::gen::services::{LeaveRequestServiceHandlers as _, WorkflowServiceHandlers as _};
-    use crate::testsupport::{ctx, file_db, schema, test_state_with_db};
     use crate::admin::data::repos::WorkflowTaskRepo;
+    use crate::admin::data::{sys_roles, sys_user_roles, sys_users, workflow_definitions};
+    use crate::proto::gen::services::{
+        LeaveRequestServiceHandlers as _, WorkflowServiceHandlers as _,
+    };
+    use crate::testsupport::{ctx, file_db, schema, test_state_with_db};
     use sea_orm::{ActiveModelTrait as _, EntityTrait as _, Set};
 
     async fn state(tag: &str) -> Arc<AppState> {
@@ -521,8 +524,14 @@ mod tests {
     #[tokio::test]
     async fn the_definition_is_bootstrapped_once() {
         let state = state("leave_bootstrap").await;
-        service(&state).apply_leave(ctx(1, 1), apply()).await.unwrap();
-        service(&state).apply_leave(ctx(1, 1), apply()).await.unwrap();
+        service(&state)
+            .apply_leave(ctx(1, 1), apply())
+            .await
+            .unwrap();
+        service(&state)
+            .apply_leave(ctx(1, 1), apply())
+            .await
+            .unwrap();
         let rows = workflow_definitions::Entity::find()
             .all(&state.db)
             .await
@@ -536,7 +545,10 @@ mod tests {
         let state = state("leave_self").await;
         // Applicant 1 is the approver: the instance ends inside the submit,
         // before the instance id lands, so the callback cannot write back.
-        service(&state).apply_leave(ctx(1, 1), apply()).await.unwrap();
+        service(&state)
+            .apply_leave(ctx(1, 1), apply())
+            .await
+            .unwrap();
         // Rewrite the bootstrapped definition to route to the applicant.
         let row = workflow_definitions::Entity::find()
             .one(&state.db)
@@ -550,7 +562,10 @@ mod tests {
         active.node_config = Set(Some(config.to_string()));
         active.update(&state.db).await.unwrap();
 
-        let response = service(&state).apply_leave(ctx(1, 1), apply()).await.unwrap();
+        let response = service(&state)
+            .apply_leave(ctx(1, 1), apply())
+            .await
+            .unwrap();
         let row = LeaveRequestRepo::new(&state.db)
             .get(1, response.id)
             .await
@@ -564,7 +579,10 @@ mod tests {
         let mut req = apply();
         req.start_date = Some(day(5));
         req.end_date = Some(day(1));
-        let err = service(&state).apply_leave(ctx(1, 1), req).await.unwrap_err();
+        let err = service(&state)
+            .apply_leave(ctx(1, 1), req)
+            .await
+            .unwrap_err();
         assert_eq!(err.status, 400);
     }
 
@@ -573,7 +591,10 @@ mod tests {
         let state = state("leave_reason").await;
         let mut req = apply();
         req.reason = "  ".to_owned();
-        let err = service(&state).apply_leave(ctx(1, 1), req).await.unwrap_err();
+        let err = service(&state)
+            .apply_leave(ctx(1, 1), req)
+            .await
+            .unwrap_err();
         assert_eq!(err.status, 400);
     }
 
@@ -633,7 +654,10 @@ mod tests {
         {
             panic!("withdraw failed: {e:?}");
         }
-        let row = LeaveRequestRepo::new(&state.db).get(1, response.id).await.unwrap();
+        let row = LeaveRequestRepo::new(&state.db)
+            .get(1, response.id)
+            .await
+            .unwrap();
         assert_eq!(row.status.as_deref(), Some("WITHDRAWN"));
     }
 
@@ -673,10 +697,7 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         let err = service(&state)
-            .delete_leave_request(
-                ctx(1, 1),
-                DeleteLeaveRequestRequest { id: response.id },
-            )
+            .delete_leave_request(ctx(1, 1), DeleteLeaveRequestRequest { id: response.id })
             .await
             .unwrap_err();
         assert_eq!(err.status, 400);

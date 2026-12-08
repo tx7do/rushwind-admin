@@ -237,6 +237,9 @@ pub use internal_message_category::InternalMessageCategoryRepo;
 pub use internal_message_recipient::InternalMessageRecipientRepo;
 pub use language::LanguageRepo;
 pub use leave_request::LeaveRequestRepo;
+pub use leave_request::{
+    ensure_pending as ensure_leave_pending, leave_type_to_db, to_proto as leave_to_proto,
+};
 pub use login_policy::LoginPolicyRepo;
 pub use menu::MenuRepo;
 pub use monitor_alert::MonitorAlertRepo;
@@ -265,6 +268,3 @@ pub use workflow_instance::WorkflowInstanceRepo;
 pub use workflow_log::WorkflowLogRepo;
 pub use workflow_resolver::WorkflowResolverRepo;
 pub use workflow_task::{status_from_db as task_status_from_db, PendingTask, WorkflowTaskRepo};
-pub use leave_request::{
-    ensure_pending as ensure_leave_pending, leave_type_to_db, to_proto as leave_to_proto,
-};

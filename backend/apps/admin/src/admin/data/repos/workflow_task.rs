@@ -4,11 +4,13 @@
 //! Engine task writes go through the `Store` adapter; this repo is the
 //! service layer's face over the same table.
 
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
+};
 
 use crate::admin::data::workflow_tasks as entity;
-use crate::proto::workflow::service::v1 as proto;
 use crate::admin::state::{db_err, not_found, status_error, StatusError};
+use crate::proto::workflow::service::v1 as proto;
 
 /// The one live task status.
 pub const PENDING: &str = "PENDING";
@@ -51,7 +53,11 @@ impl<'a> WorkflowTaskRepo<'a> {
 
     /// The guard read for a transition: `(assignee, pending, instance_id,
     /// node_id)`.
-    pub async fn state(&self, id: i64, tenant_id: i64) -> Result<(i64, bool, i64, String), StatusError> {
+    pub async fn state(
+        &self,
+        id: i64,
+        tenant_id: i64,
+    ) -> Result<(i64, bool, i64, String), StatusError> {
         let row = self.row(id, tenant_id).await?;
         let assignee = row
             .assignee_user_id
@@ -76,40 +82,67 @@ impl<'a> WorkflowTaskRepo<'a> {
     }
 
     /// Whether the caller is the assignee — the ownership guard.
-    pub async fn is_assignee(&self, id: i64, tenant_id: i64, user_id: i64) -> Result<bool, StatusError> {
+    pub async fn is_assignee(
+        &self,
+        id: i64,
+        tenant_id: i64,
+        user_id: i64,
+    ) -> Result<bool, StatusError> {
         Ok(self.assignee(id, tenant_id).await? == user_id)
     }
 
     /// Reassign (a forward keeps the task pending, so only the assignee moves).
-    pub async fn update_assignee(&self, id: i64, tenant_id: i64, assignee: i64) -> Result<(), StatusError> {
-        self.touch(id, tenant_id, entity::ActiveModel {
-            assignee_user_id: Set(Some(assignee)),
-            ..Default::default()
-        })
+    pub async fn update_assignee(
+        &self,
+        id: i64,
+        tenant_id: i64,
+        assignee: i64,
+    ) -> Result<(), StatusError> {
+        self.touch(
+            id,
+            tenant_id,
+            entity::ActiveModel {
+                assignee_user_id: Set(Some(assignee)),
+                ..Default::default()
+            },
+        )
         .await
     }
 
     /// Record a timeout reminder; non-null suppresses a repeat.
     pub async fn mark_reminded(&self, id: i64, tenant_id: i64) -> Result<(), StatusError> {
         let now = crate::admin::data::now();
-        self.touch(id, tenant_id, entity::ActiveModel {
-            reminded_at: Set(Some(now)),
-            ..Default::default()
-        })
+        self.touch(
+            id,
+            tenant_id,
+            entity::ActiveModel {
+                reminded_at: Set(Some(now)),
+                ..Default::default()
+            },
+        )
         .await
     }
 
     /// Record a timeout escalation; non-null suppresses a repeat.
     pub async fn mark_escalated(&self, id: i64, tenant_id: i64) -> Result<(), StatusError> {
         let now = crate::admin::data::now();
-        self.touch(id, tenant_id, entity::ActiveModel {
-            escalated_at: Set(Some(now)),
-            ..Default::default()
-        })
+        self.touch(
+            id,
+            tenant_id,
+            entity::ActiveModel {
+                escalated_at: Set(Some(now)),
+                ..Default::default()
+            },
+        )
         .await
     }
 
-    async fn touch(&self, id: i64, tenant_id: i64, changes: entity::ActiveModel) -> Result<(), StatusError> {
+    async fn touch(
+        &self,
+        id: i64,
+        tenant_id: i64,
+        changes: entity::ActiveModel,
+    ) -> Result<(), StatusError> {
         self.row(id, tenant_id).await?;
         entity::ActiveModel {
             id: Set(id),
@@ -182,7 +215,12 @@ impl<'a> WorkflowTaskRepo<'a> {
     }
 
     /// Every task status on one node (all/any counters).
-    pub async fn node_statuses(&self, tenant_id: i64, instance_id: i64, node_id: &str) -> Result<Vec<String>, StatusError> {
+    pub async fn node_statuses(
+        &self,
+        tenant_id: i64,
+        instance_id: i64,
+        node_id: &str,
+    ) -> Result<Vec<String>, StatusError> {
         let rows = entity::Entity::find()
             .filter(
                 sea_orm::Condition::all()
@@ -228,7 +266,11 @@ impl<'a> WorkflowTaskRepo<'a> {
     }
 
     /// Cancel every pending task of the instance (withdraw).
-    pub async fn cancel_all_pending(&self, tenant_id: i64, instance_id: i64) -> Result<(), StatusError> {
+    pub async fn cancel_all_pending(
+        &self,
+        tenant_id: i64,
+        instance_id: i64,
+    ) -> Result<(), StatusError> {
         entity::Entity::update_many()
             .set(entity::ActiveModel {
                 task_status: Set(Some(CANCELLED.to_owned())),
@@ -250,7 +292,12 @@ impl<'a> WorkflowTaskRepo<'a> {
     /// Cancel the node's tasks in every status. A back edge can re-enter a
     /// node, and last round's terminal rows would poison the all/any counter,
     /// so they go before the new tasks are created.
-    pub async fn cancel_all_on_node(&self, tenant_id: i64, instance_id: i64, node_id: &str) -> Result<(), StatusError> {
+    pub async fn cancel_all_on_node(
+        &self,
+        tenant_id: i64,
+        instance_id: i64,
+        node_id: &str,
+    ) -> Result<(), StatusError> {
         entity::Entity::update_many()
             .set(entity::ActiveModel {
                 task_status: Set(Some(CANCELLED.to_owned())),
@@ -270,7 +317,11 @@ impl<'a> WorkflowTaskRepo<'a> {
     }
 
     /// The instance's pending assignees (notification fan-out).
-    pub async fn pending_assignees(&self, tenant_id: i64, instance_id: i64) -> Result<Vec<i64>, StatusError> {
+    pub async fn pending_assignees(
+        &self,
+        tenant_id: i64,
+        instance_id: i64,
+    ) -> Result<Vec<i64>, StatusError> {
         let rows = entity::Entity::find()
             .filter(
                 sea_orm::Condition::all()
@@ -377,7 +428,13 @@ mod tests {
         db
     }
 
-    async fn seed(db: &DatabaseConnection, tenant_id: i64, instance_id: i64, node: &str, assignee: i64) -> i64 {
+    async fn seed(
+        db: &DatabaseConnection,
+        tenant_id: i64,
+        instance_id: i64,
+        node: &str,
+        assignee: i64,
+    ) -> i64 {
         entity::ActiveModel {
             tenant_id: Set(Some(tenant_id)),
             instance_id: Set(Some(instance_id)),
@@ -398,7 +455,10 @@ mod tests {
         let id = seed(&db, 1, 5, "n1", 9).await;
         let repo = WorkflowTaskRepo::new(&db);
         let (assignee, pending, instance_id, node) = repo.state(id, 1).await.unwrap();
-        assert_eq!((assignee, pending, instance_id, node.as_str()), (9, true, 5, "n1"));
+        assert_eq!(
+            (assignee, pending, instance_id, node.as_str()),
+            (9, true, 5, "n1")
+        );
         assert!(repo.is_assignee(id, 1, 9).await.unwrap());
         assert!(!repo.is_assignee(id, 1, 8).await.unwrap());
     }
@@ -411,7 +471,9 @@ mod tests {
         let other_node = seed(&db, 1, 5, "n2", 3).await;
         let repo = WorkflowTaskRepo::new(&db);
 
-        repo.cancel_pending_on_node(1, 5, "n1", winner).await.unwrap();
+        repo.cancel_pending_on_node(1, 5, "n1", winner)
+            .await
+            .unwrap();
 
         assert!(repo.state(winner, 1).await.unwrap().1);
         assert!(!repo.state(sibling, 1).await.unwrap().1);

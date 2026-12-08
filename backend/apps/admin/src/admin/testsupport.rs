@@ -56,9 +56,7 @@ pub(crate) async fn file_db(tag: &str) -> DatabaseConnection {
     // WAL: the service tests run in parallel and the engine drives its own
     // threads, so a rollback journal would collide.
     use sea_orm::ConnectionTrait as _;
-    let _ = db
-        .execute_unprepared("PRAGMA journal_mode=WAL")
-        .await;
+    let _ = db.execute_unprepared("PRAGMA journal_mode=WAL").await;
     db
 }
 
@@ -190,4 +188,3 @@ fn ctx_plain(tenant_id: i64, user_id: i64) -> RequestContext {
         ..Default::default()
     }
 }
-

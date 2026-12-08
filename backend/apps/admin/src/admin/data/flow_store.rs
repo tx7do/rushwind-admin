@@ -102,7 +102,11 @@ fn marshal_strings(list: &[String]) -> String {
 
 /// A nullable text column setter: empty answers `None`.
 fn nillable_string(s: &str) -> Option<String> {
-    if s.is_empty() { None } else { Some(s.to_owned()) }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s.to_owned())
+    }
 }
 
 fn now() -> DateTime<Utc> {
@@ -177,7 +181,9 @@ impl FlowStore {
                     // `database is locked` instead of waiting.
                     let tx = db
                         .begin_with_options(sea_orm::TransactionOptions {
-                            sqlite_transaction_mode: Some(sea_orm::SqliteTransactionMode::Immediate),
+                            sqlite_transaction_mode: Some(
+                                sea_orm::SqliteTransactionMode::Immediate,
+                            ),
                             ..Default::default()
                         })
                         .await
@@ -339,11 +345,11 @@ where
     F: for<'c> FnOnce(&'c Conn<'c>) -> BoxFuture<'c, FlowResult<T>> + Send,
 {
     let active = ACTIVE_TX.with(|c| *c.borrow());
-    // SAFETY: the pointer is a `&DatabaseTransaction` owned by the `with_tx`
-    // frame still live on this thread (the thread-local is restored before it
-    // drops), and it is not aliased mutably anywhere.
     match active {
         Some(p) => {
+            // SAFETY: the pointer is a `&DatabaseTransaction` owned by the
+            // `with_tx` frame still live on this thread (the thread-local is
+            // restored before it drops), and it is not aliased mutably.
             let tx = unsafe { &*p };
             let conn = Conn::Tx(tx);
             async_block!(f(&conn))
@@ -399,24 +405,27 @@ fn patch_position_approver_values(def: &mut Definition, node_config: &str) {
         approvers: Vec<SrcApprover>,
     }
 
-    let pairs: Vec<(String, Vec<SrcApprover>)> = match serde_json::from_str::<serde_json::Value>(node_config) {
-        Ok(serde_json::Value::Object(map))
-            if map.get("version").and_then(serde_json::Value::as_i64) == Some(2) =>
-        {
-            serde_json::from_value::<Vec<SrcNode>>(map.get("nodes").cloned().unwrap_or_default())
+    let pairs: Vec<(String, Vec<SrcApprover>)> =
+        match serde_json::from_str::<serde_json::Value>(node_config) {
+            Ok(serde_json::Value::Object(map))
+                if map.get("version").and_then(serde_json::Value::as_i64) == Some(2) =>
+            {
+                serde_json::from_value::<Vec<SrcNode>>(
+                    map.get("nodes").cloned().unwrap_or_default(),
+                )
                 .unwrap_or_default()
                 .into_iter()
                 .map(|n| (n.id, n.approvers))
                 .collect()
-        }
-        Ok(serde_json::Value::Array(_)) => serde_json::from_str::<Vec<SrcNode>>(node_config)
-            .unwrap_or_default()
-            .into_iter()
-            .enumerate()
-            .map(|(i, n)| (format!("__legacy_node_{i}"), n.approvers))
-            .collect(),
-        _ => Vec::new(),
-    };
+            }
+            Ok(serde_json::Value::Array(_)) => serde_json::from_str::<Vec<SrcNode>>(node_config)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+                .map(|(i, n)| (format!("__legacy_node_{i}"), n.approvers))
+                .collect(),
+            _ => Vec::new(),
+        };
 
     for (node_id, approvers) in pairs {
         let Some(node) = def.nodes.get_mut(&node_id) else {
@@ -738,26 +747,27 @@ impl InstanceStore for FlowStore {
                         FlowError::Store(format!("definition {key} v{version} not found"))
                     })?;
 
-                let inserted = workflow_instances::Entity::insert(workflow_instances::ActiveModel {
-                    tenant_id: Set(Some(tid)),
-                    definition_id: Set(Some(def.id)),
-                    definition_key: Set(nillable_string(&key)),
-                    definition_version: Set(Some(version)),
-                    instance_status: Set(Some(status)),
-                    form_data: Set(form),
-                    business_type: Set(btype),
-                    business_id: Set(bkey),
-                    parent_instance_id: Set(parent_inst),
-                    parent_token_id: Set(parent_tok),
-                    ended_at: Set(ended),
-                    created_by: Set(starter),
-                    created_at: Set(Some(created)),
-                    updated_at: Set(Some(created)),
-                    ..Default::default()
-                })
-                .exec_with_returning(conn)
-                .await
-                .map_err(|e| store_err("insert instance", e))?;
+                let inserted =
+                    workflow_instances::Entity::insert(workflow_instances::ActiveModel {
+                        tenant_id: Set(Some(tid)),
+                        definition_id: Set(Some(def.id)),
+                        definition_key: Set(nillable_string(&key)),
+                        definition_version: Set(Some(version)),
+                        instance_status: Set(Some(status)),
+                        form_data: Set(form),
+                        business_type: Set(btype),
+                        business_id: Set(bkey),
+                        parent_instance_id: Set(parent_inst),
+                        parent_token_id: Set(parent_tok),
+                        ended_at: Set(ended),
+                        created_by: Set(starter),
+                        created_at: Set(Some(created)),
+                        updated_at: Set(Some(created)),
+                        ..Default::default()
+                    })
+                    .exec_with_returning(conn)
+                    .await
+                    .map_err(|e| store_err("insert instance", e))?;
                 Ok(inserted.id)
             })
         })?;
@@ -825,7 +835,8 @@ impl InstanceStore for FlowStore {
                     );
                 } else {
                     query = query.filter(
-                        workflow_instances::Column::InstanceStatus.eq(instance_status_to_db(status)),
+                        workflow_instances::Column::InstanceStatus
+                            .eq(instance_status_to_db(status)),
                     );
                 }
                 query
@@ -1008,7 +1019,9 @@ impl TokenStore for FlowStore {
 impl TaskStore for FlowStore {
     fn save(&self, task: &Task) -> FlowResult<()> {
         let created = task.created_at.fixed_offset();
-        let groups = serde_json::from_str::<serde_json::Value>(&marshal_strings(&task.candidate_groups)).ok();
+        let groups =
+            serde_json::from_str::<serde_json::Value>(&marshal_strings(&task.candidate_groups))
+                .ok();
         let instance_id = nillable_id(&task.instance_id);
         let tenant_id = nillable_id(&task.tenant_id);
         let node_id = nillable_string(&task.node_id);
@@ -1049,7 +1062,9 @@ impl TaskStore for FlowStore {
         let assignee = nillable_id(&task.assignee);
         let outcome = task.outcome.map(|o| o.as_str().to_owned());
         let comment = nillable_string(&task.comment);
-        let groups = serde_json::from_str::<serde_json::Value>(&marshal_strings(&task.candidate_groups)).ok();
+        let groups =
+            serde_json::from_str::<serde_json::Value>(&marshal_strings(&task.candidate_groups))
+                .ok();
         let due = task.due_at.map(|t| t.fixed_offset());
         let ended = task.ended_at.map(|t| t.fixed_offset());
         run_tx(&self.db, |conn| {
@@ -1166,7 +1181,11 @@ impl TaskStore for FlowStore {
         .map(|rows| rows.into_iter().map(task_from_row).collect())
     }
 
-    fn list_unclaimed_by_groups(&self, tenant_id: &str, groups: &[String]) -> FlowResult<Vec<Task>> {
+    fn list_unclaimed_by_groups(
+        &self,
+        tenant_id: &str,
+        groups: &[String],
+    ) -> FlowResult<Vec<Task>> {
         let tid = from_flow_id_or_zero(tenant_id);
         let rows = run_tx(&self.db, |conn| {
             Box::pin(async move {
@@ -1458,21 +1477,21 @@ impl FlowStore {
 // the caller's value. The engine's borrows are exclusive (it owns the struct),
 // which is what makes the interior write below sound.
 fn write_back_instance_id(inst: &Instance, row: i64) {
+    let ptr = std::ptr::from_ref(inst).cast_mut();
     // SAFETY: the engine owns the instance exclusively for the duration of
     // `save` and only reads `id` afterwards; nothing else aliases it here.
-    let ptr = std::ptr::from_ref(inst).cast_mut();
     unsafe { (*ptr).id = flow_id_of(row) };
 }
 
 fn write_back_token_id(token: &Token, row: i64) {
-    // SAFETY: as above.
     let ptr = std::ptr::from_ref(token).cast_mut();
+    // SAFETY: as above.
     unsafe { (*ptr).id = flow_id_of(row) };
 }
 
 fn write_back_task_id(task: &Task, row: i64) {
-    // SAFETY: as above.
     let ptr = std::ptr::from_ref(task).cast_mut();
+    // SAFETY: as above.
     unsafe { (*ptr).id = flow_id_of(row) };
 }
 
@@ -1564,7 +1583,10 @@ mod tests {
         assert_eq!(instance_status_to_db(InstanceStatus::Aborted), "REJECTED");
         assert_eq!(instance_status_to_db(InstanceStatus::Running), "PENDING");
         // A legacy SUSPENDED row reads as running.
-        assert_eq!(instance_status_from_db("SUSPENDED"), InstanceStatus::Running);
+        assert_eq!(
+            instance_status_from_db("SUSPENDED"),
+            InstanceStatus::Running
+        );
         // FORWARDED is reserved; it lands as pending.
         assert_eq!(task_status_to_db(TaskStatus::Forwarded), "PENDING");
     }

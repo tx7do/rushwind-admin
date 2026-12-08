@@ -99,9 +99,7 @@ pub mod sys_notification_rules {
         pub webhook_url: Option<String>,
         #[sea_orm(comment = "Webhook signing secret, encrypted at rest (WEBHOOK rules only).")]
         pub webhook_secret: Option<String>,
-        #[sea_orm(
-            comment = "enum(CUSTOM,NONE,DINGTALK,FEISHU,WECOM) default CUSTOM."
-        )]
+        #[sea_orm(comment = "enum(CUSTOM,NONE,DINGTALK,FEISHU,WECOM) default CUSTOM.")]
         pub webhook_sign_style: Option<String>,
         #[sea_orm(comment = "Webhook payload template; empty uses the style's built-in default.")]
         pub webhook_payload_template: Option<String>,

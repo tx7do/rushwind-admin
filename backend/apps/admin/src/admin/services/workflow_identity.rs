@@ -51,7 +51,9 @@ impl IdentityProvider for WorkflowIdentity {
                 ApproverKind::User => push(from_flow_id_or_zero(&rule.value)),
                 ApproverKind::Starter => push(starter),
                 ApproverKind::Leader => {
-                    let leader = blocking(WorkflowResolverRepo::new(&self.db).resolve_org_leader(tenant_id, starter))?;
+                    let leader = blocking(
+                        WorkflowResolverRepo::new(&self.db).resolve_org_leader(tenant_id, starter),
+                    )?;
                     push(leader);
                 }
                 ApproverKind::Position => {
@@ -62,7 +64,8 @@ impl IdentityProvider for WorkflowIdentity {
                         ));
                     }
                     let holders = blocking(
-                        WorkflowResolverRepo::new(&self.db).resolve_position_holders(tenant_id, position_id),
+                        WorkflowResolverRepo::new(&self.db)
+                            .resolve_position_holders(tenant_id, position_id),
                     )?;
                     holders.into_iter().for_each(&mut push);
                 }
@@ -73,8 +76,9 @@ impl IdentityProvider for WorkflowIdentity {
                             "ROLE approver missing role id".to_owned(),
                         ));
                     }
-                    let members =
-                        blocking(WorkflowResolverRepo::new(&self.db).resolve_role_users(tenant_id, role_id))?;
+                    let members = blocking(
+                        WorkflowResolverRepo::new(&self.db).resolve_role_users(tenant_id, role_id),
+                    )?;
                     members.into_iter().for_each(&mut push);
                 }
                 other => {
@@ -173,11 +177,7 @@ mod tests {
         let db = Arc::new(mem_db().await);
         schema(&db).await;
         let identity = WorkflowIdentity::new(Arc::clone(&db));
-        let rules = vec![
-            user(5),
-            user(5),
-            user(6),
-        ];
+        let rules = vec![user(5), user(5), user(6)];
         assert_eq!(
             identity.resolve_approvers(&request(1, rules)).unwrap(),
             vec![flow_id_of(5), flow_id_of(6)]
@@ -199,10 +199,7 @@ mod tests {
         // With somebody else: dropped.
         assert_eq!(
             identity
-                .resolve_approvers(&request(
-                    9,
-                    vec![user(9), user(4)]
-                ))
+                .resolve_approvers(&request(9, vec![user(9), user(4)]))
                 .unwrap(),
             vec![flow_id_of(4)]
         );
@@ -214,10 +211,13 @@ mod tests {
         schema(&db).await;
         let identity = WorkflowIdentity::new(Arc::clone(&db));
         let err = identity
-            .resolve_approvers(&request(1, vec![ApproverRule {
-                kind: ApproverKind::Expr,
-                value: "x > 1".to_owned(),
-            }]))
+            .resolve_approvers(&request(
+                1,
+                vec![ApproverRule {
+                    kind: ApproverKind::Expr,
+                    value: "x > 1".to_owned(),
+                }],
+            ))
             .unwrap_err();
         assert!(format!("{err:?}").contains("unsupported approver rule"));
     }
@@ -228,10 +228,13 @@ mod tests {
         schema(&db).await;
         let identity = WorkflowIdentity::new(Arc::clone(&db));
         assert!(identity
-            .resolve_approvers(&request(1, vec![ApproverRule {
-                kind: ApproverKind::Position,
-                value: String::new(),
-            }]))
+            .resolve_approvers(&request(
+                1,
+                vec![ApproverRule {
+                    kind: ApproverKind::Position,
+                    value: String::new(),
+                }]
+            ))
             .is_err());
     }
 
@@ -242,7 +245,9 @@ mod tests {
         let identity = WorkflowIdentity::new(Arc::clone(&db));
         // Nobody delegates yet.
         assert_eq!(
-            identity.resolve_delegate(&flow_id_of(1), &flow_id_of(7)).unwrap(),
+            identity
+                .resolve_delegate(&flow_id_of(1), &flow_id_of(7))
+                .unwrap(),
             flow_id_of(7)
         );
         WorkflowDelegationRepo::new(&db)
@@ -250,7 +255,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            identity.resolve_delegate(&flow_id_of(1), &flow_id_of(7)).unwrap(),
+            identity
+                .resolve_delegate(&flow_id_of(1), &flow_id_of(7))
+                .unwrap(),
             flow_id_of(8)
         );
     }

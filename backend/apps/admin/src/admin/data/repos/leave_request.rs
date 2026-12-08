@@ -11,8 +11,8 @@
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 
 use crate::admin::data::sys_leave_requests as entity;
-use crate::proto::demo::service::v1 as proto;
 use crate::admin::state::{db_err, not_found, status_error, StatusError};
+use crate::proto::demo::service::v1 as proto;
 
 /// The only status a write-back may move off.
 const PENDING: &str = "PENDING";
@@ -208,13 +208,14 @@ impl<'a> LeaveRequestRepo<'a> {
         tenant_id: i64,
         paging: Option<&crate::proto::pagination::PagingRequest>,
     ) -> Result<Option<Vec<i64>>, StatusError> {
-        let Some(name) = paging.and_then(|p| match &p.filtering_type {
-            Some(crate::proto::pagination::paging_request::FilteringType::Query(q)) => {
-                Some(q.trim().to_owned())
-            }
-            _ => None,
-        })
-        .filter(|n| !n.is_empty())
+        let Some(name) = paging
+            .and_then(|p| match &p.filtering_type {
+                Some(crate::proto::pagination::paging_request::FilteringType::Query(q)) => {
+                    Some(q.trim().to_owned())
+                }
+                _ => None,
+            })
+            .filter(|n| !n.is_empty())
         else {
             return Ok(None);
         };
@@ -310,7 +311,10 @@ pub fn to_proto(row: &entity::Model) -> proto::LeaveRequest {
     proto::LeaveRequest {
         id: Some(row.id),
         tenant_id: row.tenant_id,
-        leave_type: row.leave_type.as_deref().map(|k| leave_type_from_db(k) as i32),
+        leave_type: row
+            .leave_type
+            .as_deref()
+            .map(|k| leave_type_from_db(k) as i32),
         start_date: Some(crate::admin::state::datetime_to_ts(row.start_date).unwrap_or_default()),
         end_date: Some(crate::admin::state::datetime_to_ts(row.end_date).unwrap_or_default()),
         days: Some(row.days),

@@ -22,9 +22,7 @@ use std::sync::Arc;
 
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
-use crate::admin::data::repos::{
-    NotificationRuleRepo, NotificationTemplateRepo,
-};
+use crate::admin::data::repos::{NotificationRuleRepo, NotificationTemplateRepo};
 use crate::admin::data::{
     sys_notification_deliveries as ledger, sys_notification_preferences as prefs,
     sys_notification_rules as rules, sys_users,
@@ -817,9 +815,10 @@ async fn dispatch_rule_with(
             // The webhook URL rides the rule now; only when the rule
             // carries none does the referenced channel row supply it,
             // read live (never a snapshot).
-            let account = NotificationRuleRepo::new(&state.db, crate::admin::data::Viewer::system())
-                .webhook_target(sub)
-                .await;
+            let account =
+                NotificationRuleRepo::new(&state.db, crate::admin::data::Viewer::system())
+                    .webhook_target(sub)
+                    .await;
             match account {
                 Ok(url) => {
                     match dispatch(
@@ -1154,6 +1153,68 @@ pub(crate) fn quota_rejected_text(
                 "Tenant: {tenant_name}\nQuota {quota_type} has reached its limit (used {current} / limit {limit}); related operations are being rejected.\nThis is an instant notice raised when a request gets rejected (at most one per 24 hours); the daily watermark alert complements it.\n"
             ),
         ),
+    }
+}
+
+/// The approval-finished tenant fan-out (`APPROVAL_FINISHED`).
+///
+/// Tenant-scoped: one tenant's approvals must not ring another's. The copy
+/// is bilingual via the tenant admin's locale, matching the quota notice.
+pub async fn dispatch_approval_finished(
+    state: &Arc<AppState>,
+    tenant_id: i64,
+    instance_id: i64,
+    status: crate::proto::workflow::service::v1::workflow_instance::InstanceStatus,
+) {
+    if tenant_id <= 0 {
+        return;
+    }
+    use crate::proto::workflow::service::v1::workflow_instance::InstanceStatus as S;
+    let (tenant_name, locale) = tenant_name_and_admin_locale(state, tenant_id).await;
+    let (title, content) = approval_finished_text(locale, &tenant_name, status);
+    let _ = S::Pending;
+    dispatch_to_subscribers_for_tenant(
+        state,
+        tenant_id,
+        "APPROVAL_FINISHED",
+        &title,
+        &content,
+        instance_id,
+    )
+    .await;
+}
+
+/// The bilingual approval-finished copy (unrecognized locale → Chinese).
+pub(crate) fn approval_finished_text(
+    locale: Locale,
+    tenant_name: &str,
+    status: crate::proto::workflow::service::v1::workflow_instance::InstanceStatus,
+) -> (String, String) {
+    use crate::proto::workflow::service::v1::workflow_instance::InstanceStatus as S;
+    let outcome = match status {
+        S::Approved => "已通过",
+        S::Rejected => "已驳回",
+        S::Withdrawn => "已撤回",
+        S::Suspended => "已挂起",
+        S::Pending => "进行中",
+    };
+    let outcome_en = match status {
+        S::Approved => "approved",
+        S::Rejected => "rejected",
+        S::Withdrawn => "withdrawn",
+        S::Suspended => "suspended",
+        S::Pending => "pending",
+    };
+    if locale == DEFAULT_LOCALE {
+        (
+            format!("审批单{outcome}"),
+            format!("{tenant_name} 的一条审批申请{outcome}，请登录系统查看详情。"),
+        )
+    } else {
+        (
+            format!("Approval {outcome_en}"),
+            format!("An approval in {tenant_name} was {outcome_en}. Log in for details."),
+        )
     }
 }
 
@@ -1521,67 +1582,5 @@ mod tests {
         assert_eq!(hits[0].used, 90);
         assert_eq!(hits[0].limit, 100);
         assert_eq!(hits[0].ratio_pct, 90);
-    }
-}
-
-/// The approval-finished tenant fan-out (`APPROVAL_FINISHED`).
-///
-/// Tenant-scoped: one tenant's approvals must not ring another's. The copy
-/// is bilingual via the tenant admin's locale, matching the quota notice.
-pub async fn dispatch_approval_finished(
-    state: &Arc<AppState>,
-    tenant_id: i64,
-    instance_id: i64,
-    status: crate::proto::workflow::service::v1::workflow_instance::InstanceStatus,
-) {
-    if tenant_id <= 0 {
-        return;
-    }
-    use crate::proto::workflow::service::v1::workflow_instance::InstanceStatus as S;
-    let (tenant_name, locale) = tenant_name_and_admin_locale(state, tenant_id).await;
-    let (title, content) = approval_finished_text(locale, &tenant_name, status);
-    let _ = S::Pending;
-    dispatch_to_subscribers_for_tenant(
-        state,
-        tenant_id,
-        "APPROVAL_FINISHED",
-        &title,
-        &content,
-        instance_id,
-    )
-    .await;
-}
-
-/// The bilingual approval-finished copy (unrecognized locale → Chinese).
-pub(crate) fn approval_finished_text(
-    locale: Locale,
-    tenant_name: &str,
-    status: crate::proto::workflow::service::v1::workflow_instance::InstanceStatus,
-) -> (String, String) {
-    use crate::proto::workflow::service::v1::workflow_instance::InstanceStatus as S;
-    let outcome = match status {
-        S::Approved => "已通过",
-        S::Rejected => "已驳回",
-        S::Withdrawn => "已撤回",
-        S::Suspended => "已挂起",
-        S::Pending => "进行中",
-    };
-    let outcome_en = match status {
-        S::Approved => "approved",
-        S::Rejected => "rejected",
-        S::Withdrawn => "withdrawn",
-        S::Suspended => "suspended",
-        S::Pending => "pending",
-    };
-    if locale == DEFAULT_LOCALE {
-        (
-            format!("审批单{outcome}"),
-            format!("{tenant_name} 的一条审批申请{outcome}，请登录系统查看详情。"),
-        )
-    } else {
-        (
-            format!("Approval {outcome_en}"),
-            format!("An approval in {tenant_name} was {outcome_en}. Log in for details."),
-        )
     }
 }

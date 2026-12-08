@@ -47,7 +47,8 @@ pub struct AppState {
     pub workflow_notifier:
         std::sync::OnceLock<Arc<crate::admin::services::workflow_engine::WorkflowNotifier>>,
     /// The workflow timeout sweep, wired once at bootstrap.
-    pub workflow_sweep: std::sync::OnceLock<Arc<crate::admin::services::workflow_engine::WorkflowTimeoutSweep>>,
+    pub workflow_sweep:
+        std::sync::OnceLock<Arc<crate::admin::services::workflow_engine::WorkflowTimeoutSweep>>,
 }
 
 /// The five content buckets the file service routes objects into, all

@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 use sea_orm::{ActiveModelTrait, Set};
 
-use crate::admin::mapping;
 use crate::admin::data::repos::NotificationChannelRepo;
 use crate::admin::data::Viewer;
+use crate::admin::mapping;
 use crate::admin::state::{
     db_err, not_found, operator_of, require_data, require_tenant_or_platform_admin, status_error,
     AppState, StatusError,
@@ -157,7 +157,11 @@ fn apply_fields(
     // The secret is write-only on the wire: an empty payload means "keep
     // the stored one", so it never rides the plain opt clear form.
     if mask.touches("webhook_secret") {
-        if let Some(v) = data.webhook_secret.as_ref().filter(|s| !s.trim().is_empty()) {
+        if let Some(v) = data
+            .webhook_secret
+            .as_ref()
+            .filter(|s| !s.trim().is_empty())
+        {
             a.webhook_secret = Set(Some(v.clone()));
         }
     }
@@ -395,7 +399,10 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
             return Err(status_error("BAD_REQUEST", "event_type is required"));
         }
         if payload.tenant_id == 0
-            && repo.find_platform_by_event_type(&event_type).await?.is_some()
+            && repo
+                .find_platform_by_event_type(&event_type)
+                .await?
+                .is_some()
         {
             // Platform rules stay one-per-event (the built-in routing map);
             // tenant rules fan out, several per event.
@@ -483,7 +490,11 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         let target = req
             .target
             .filter(|t| !t.trim().is_empty())
-            .or_else(|| (channel == "WEBHOOK").then(|| rule.webhook_url.clone()).flatten())
+            .or_else(|| {
+                (channel == "WEBHOOK")
+                    .then(|| rule.webhook_url.clone())
+                    .flatten()
+            })
             .ok_or_else(|| status_error("BAD_REQUEST", "target is required"))?;
         let event_type = rule.event_type.clone().unwrap_or_default();
         let sreq = super::notification_sender::SendRequest {

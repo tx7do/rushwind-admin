@@ -14,25 +14,23 @@ use std::sync::Arc;
 use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _, Set};
 
 use crate::admin::data::flow_store::{flow_id_of, FlowStore};
-use rushwind_flow::spi::Store as _;
 use crate::admin::data::repos::{
     WorkflowDefinitionRepo, WorkflowDelegationRepo, WorkflowInstanceRepo, WorkflowLogRepo,
     WorkflowResolverRepo, WorkflowTaskRepo,
 };
 use crate::admin::data::Viewer;
-use crate::admin::state::{
-    operator_of, require_data, status_error, AppState, StatusError,
-};
+use crate::admin::state::{operator_of, require_data, status_error, AppState, StatusError};
 use crate::proto::pagination::PagingRequest;
 use crate::proto::workflow::service::v1::{
     workflow_definition, workflow_instance, workflow_log, AuditAction, AuditTaskRequest,
     CreateWorkflowDefinitionRequest, DeleteWorkflowDelegationRequest, GetApplyFormRequest,
     GetApplyFormResponse, GetMyTasksRequest, GetMyTasksResponse, GetTaskRequest, GetTaskResponse,
-    GetWorkflowDefinitionRequest, ListWorkflowDelegationResponse, ListType, SubmitApplyRequest,
-    SubmitApplyResponse, UpdateWorkflowDefinitionRequest, WorkflowDefinition, WorkflowDelegation,
-    WithdrawApplyRequest,
+    GetWorkflowDefinitionRequest, ListType, ListWorkflowDelegationResponse, SubmitApplyRequest,
+    SubmitApplyResponse, UpdateWorkflowDefinitionRequest, WithdrawApplyRequest, WorkflowDefinition,
+    WorkflowDelegation,
 };
 use pbjson_types::Empty;
+use rushwind_flow::spi::Store as _;
 
 /// The quota key the instance gate meters.
 const QUOTA_TYPE: &str = "WORKFLOW_INSTANCE";
@@ -44,9 +42,7 @@ pub struct WorkflowService {
 }
 
 /// The caller's `(tenant, user)`; a missing viewer or user 0 fails closed.
-fn caller_of(
-    ctx: &rushwind_http_binding::ctx::RequestContext,
-) -> Result<(i64, i64), StatusError> {
+fn caller_of(ctx: &rushwind_http_binding::ctx::RequestContext) -> Result<(i64, i64), StatusError> {
     let payload = operator_of(ctx)?;
     if payload.user_id == 0 {
         return Err(status_error("FORBIDDEN", "missing viewer context"));
@@ -68,7 +64,7 @@ fn map_engine_error(err: rushwind_flow::FlowError) -> StatusError {
         F::InvalidDefinition(_) | F::Expression(_) | F::Script(_) | F::NotConfigured(_) => {
             status_error("BAD_REQUEST", "invalid workflow operation")
         }
-        other => status_error("INTERNAL", &format!("{other:?}")),
+        other => status_error("INTERNAL", format!("{other:?}")),
     }
 }
 
@@ -132,9 +128,11 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
             ));
         }
         let data = require_data(req.data)?;
-        let code = data.code.clone().filter(|c| !c.trim().is_empty()).ok_or_else(|| {
-            status_error("BAD_REQUEST", "code is required")
-        })?;
+        let code = data
+            .code
+            .clone()
+            .filter(|c| !c.trim().is_empty())
+            .ok_or_else(|| status_error("BAD_REQUEST", "code is required"))?;
         let repo = WorkflowDefinitionRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
         // The version is the server's: the instance store looks the
         // definition back up by (tenant, code, version), so a client-chosen
@@ -151,14 +149,17 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
         &self,
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
-    ) -> Result<crate::proto::workflow::service::v1::ListWorkflowDefinitionResponse, StatusError> {
+    ) -> Result<crate::proto::workflow::service::v1::ListWorkflowDefinitionResponse, StatusError>
+    {
         let _ = caller_of(&ctx)?;
         let repo = WorkflowDefinitionRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
         let (rows, total) = repo.paged_list(&req).await?;
-        Ok(crate::proto::workflow::service::v1::ListWorkflowDefinitionResponse {
-            items: rows.iter().map(definition_proto).collect(),
-            total: i64::try_from(total).unwrap_or(i64::MAX),
-        })
+        Ok(
+            crate::proto::workflow::service::v1::ListWorkflowDefinitionResponse {
+                items: rows.iter().map(definition_proto).collect(),
+                total: i64::try_from(total).unwrap_or(i64::MAX),
+            },
+        )
     }
 
     async fn get_workflow_definition(
@@ -169,7 +170,9 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
         let _ = caller_of(&ctx)?;
         let id = match req.query_by {
             Some(
-                crate::proto::workflow::service::v1::get_workflow_definition_request::QueryBy::Id(id),
+                crate::proto::workflow::service::v1::get_workflow_definition_request::QueryBy::Id(
+                    id,
+                ),
             ) => id,
             None => return Err(status_error("BAD_REQUEST", "id is required")),
         };
@@ -197,7 +200,7 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
             ) {
                 return Err(status_error(
                     "BAD_REQUEST",
-                    &format!("field {path:?} is not updatable"),
+                    format!("field {path:?} is not updatable"),
                 ));
             }
         }
@@ -226,19 +229,22 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
         // Publishing: the engine's validator is the sole referee and has no
         // side effects, so a failure surfaces verbatim with its node ids.
         let publishing = paths.iter().any(|p| p == "definition_status")
-            && data.definition_status == Some(workflow_definition::DefinitionStatus::Enabled as i32);
+            && data.definition_status
+                == Some(workflow_definition::DefinitionStatus::Enabled as i32);
         if publishing {
             let Some(text) = row.node_config.clone().filter(|c| !c.is_empty()) else {
-                return Err(status_error("BAD_REQUEST", "definition has no content to publish"));
+                return Err(status_error(
+                    "BAD_REQUEST",
+                    "definition has no content to publish",
+                ));
             };
             let mut def = crate::admin::data::flow_store::parse_definition_text(&text)
                 .map_err(map_engine_error)?;
             def.key = row.code.clone().unwrap_or_default();
             def.tenant_id = flow_id_of(tenant_id);
             def.version = row.version.unwrap_or(0);
-            rushwind_flow::validate_definition(&def).map_err(|e| {
-                status_error("BAD_REQUEST", &format!("invalid definition: {e}"))
-            })?;
+            rushwind_flow::validate_definition(&def)
+                .map_err(|e| status_error("BAD_REQUEST", format!("invalid definition: {e}")))?;
         }
 
         repo.update(row.id, &data, &paths, user_id).await?;
@@ -268,9 +274,10 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
         if def.definition_status.as_deref() != Some("ENABLED") {
             return Err(status_error("BAD_REQUEST", "definition not enabled"));
         }
-        let version = def.version.filter(|v| *v > 0).ok_or_else(|| {
-            status_error("CONFLICT", "definition version missing")
-        })?;
+        let version = def
+            .version
+            .filter(|v| *v > 0)
+            .ok_or_else(|| status_error("CONFLICT", "definition version missing"))?;
 
         let vars: rushwind_flow::Vars =
             crate::admin::services::workflow_engine::decode_form_vars(&req.form_data)
@@ -286,25 +293,24 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
 
         let instance_id = store
             .with_tx(|_tx| {
-                let (inst, _) = engine
-                    .start(rushwind_flow::StartRequest {
-                        tenant_id: flow_id_of(tenant_id),
-                        key: code,
-                        version,
-                        business_key: flow_id_of(business_id),
-                        business_type,
-                        starter_id: flow_id_of(user_id),
-                        variables: vars,
-                        parent_instance_id: String::new(),
-                        parent_token_id: String::new(),
-                    })?;
-                Ok(crate::admin::data::flow_store::from_flow_id_or_zero(&inst.id))
+                let (inst, _) = engine.start(rushwind_flow::StartRequest {
+                    tenant_id: flow_id_of(tenant_id),
+                    key: code,
+                    version,
+                    business_key: flow_id_of(business_id),
+                    business_type,
+                    starter_id: flow_id_of(user_id),
+                    variables: vars,
+                    parent_instance_id: String::new(),
+                    parent_token_id: String::new(),
+                })?;
+                Ok(crate::admin::data::flow_store::from_flow_id_or_zero(
+                    &inst.id,
+                ))
             })
             .map_err(map_engine_error)?;
 
-        Ok(SubmitApplyResponse {
-            instance_id,
-        })
+        Ok(SubmitApplyResponse { instance_id })
     }
 
     async fn get_apply_form(
@@ -347,15 +353,14 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
                 };
                 store
                     .with_tx(|_tx| {
-                        engine
-                            .complete_task(rushwind_flow::CompleteTaskRequest {
-                                task_id: flow_id_of(task_id),
-                                actor_id: flow_id_of(user_id),
-                                outcome: Some(outcome),
-                                comment: req.comment.clone(),
-                                variables: Default::default(),
-                                local_variables: Default::default(),
-                            })
+                        engine.complete_task(rushwind_flow::CompleteTaskRequest {
+                            task_id: flow_id_of(task_id),
+                            actor_id: flow_id_of(user_id),
+                            outcome: Some(outcome),
+                            comment: req.comment.clone(),
+                            variables: Default::default(),
+                            local_variables: Default::default(),
+                        })
                     })
                     .map_err(map_engine_error)?;
                 Ok(Empty {})
@@ -368,7 +373,10 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
                 }
                 let resolver = WorkflowResolverRepo::new(&self.state.db);
                 if !resolver.user_is_active(tenant_id, target).await? {
-                    return Err(status_error("BAD_REQUEST", "forward target user is unavailable"));
+                    return Err(status_error(
+                        "BAD_REQUEST",
+                        "forward target user is unavailable",
+                    ));
                 }
                 let task_repo = WorkflowTaskRepo::new(&self.state.db);
                 let (assignee, pending, instance_id, node_id) =
@@ -378,9 +386,11 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
                 }
                 store
                     .with_tx(|tx| {
-                        engine
-                            .forward_task(&flow_id_of(task_id), &flow_id_of(user_id), &flow_id_of(target))
-                            ?;
+                        engine.forward_task(
+                            &flow_id_of(task_id),
+                            &flow_id_of(user_id),
+                            &flow_id_of(target),
+                        )?;
                         // The engine's history sink does not record FORWARD.
                         let now = chrono::Utc::now();
                         tx.store().history().append(&rushwind_flow::HistoryEvent {
@@ -418,15 +428,18 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
                     ));
                 }
                 let task_repo = WorkflowTaskRepo::new(&self.state.db);
-                let (_, pending, instance_id, node_id) = task_repo.state(task_id, tenant_id).await?;
+                let (_, pending, instance_id, node_id) =
+                    task_repo.state(task_id, tenant_id).await?;
                 if !pending {
                     return Err(status_error("FORBIDDEN", "not your pending task"));
                 }
                 let created = store
                     .with_tx(|_tx| {
-                        let tasks = engine
-                            .add_task_approvers(&flow_id_of(task_id), &flow_id_of(user_id), &[flow_id_of(target)])
-                            ?;
+                        let tasks = engine.add_task_approvers(
+                            &flow_id_of(task_id),
+                            &flow_id_of(user_id),
+                            &[flow_id_of(target)],
+                        )?;
                         // The repo call is async; the transaction lives on the
                         // worker thread, so drive it there.
                         crate::admin::services::workflow_identity::blocking({
@@ -448,7 +461,9 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
                         .map_err(|e| rushwind_flow::FlowError::Store(e.to_string()))?;
                         Ok(tasks
                             .iter()
-                            .map(|t| crate::admin::data::flow_store::from_flow_id_or_zero(&t.assignee))
+                            .map(|t| {
+                                crate::admin::data::flow_store::from_flow_id_or_zero(&t.assignee)
+                            })
                             .filter(|id| *id != 0)
                             .collect::<Vec<_>>())
                     })
@@ -486,8 +501,7 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
         let store = store_of(&self.state);
         store
             .with_tx(|tx| {
-                engine
-                    .withdraw(&flow_id_of(instance_id), &flow_id_of(user_id))?;
+                engine.withdraw(&flow_id_of(instance_id), &flow_id_of(user_id))?;
                 // The engine's history sink does not record WITHDRAW.
                 let now = chrono::Utc::now();
                 tx.store().history().append(&rushwind_flow::HistoryEvent {
@@ -553,9 +567,9 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
         let instance_repo = WorkflowInstanceRepo::new(&self.state.db);
 
         // Instance view: the done/own-application rows carry no task id.
-        if let Some(
-            crate::proto::workflow::service::v1::get_task_request::QueryBy::InstanceId(instance_id),
-        ) = req.query_by
+        if let Some(crate::proto::workflow::service::v1::get_task_request::QueryBy::InstanceId(
+            instance_id,
+        )) = req.query_by
         {
             let (creator, _, _) = instance_repo.meta(instance_id, tenant_id).await?;
             let logs = log_repo.list_by_instance(tenant_id, instance_id).await?;
@@ -715,18 +729,10 @@ async fn check_instance_quota(state: &Arc<AppState>, tenant_id: i64) -> Result<(
     let month_start = {
         use chrono::Datelike as _;
         let now = chrono::Utc::now();
-        chrono::TimeZone::with_ymd_and_hms(
-            &chrono::Utc,
-            now.year(),
-            now.month(),
-            1,
-            0,
-            0,
-            0,
-        )
-        .single()
-        .map(|t| t.fixed_offset())
-        .unwrap_or_else(crate::admin::data::now)
+        chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, now.year(), now.month(), 1, 0, 0, 0)
+            .single()
+            .map(|t| t.fixed_offset())
+            .unwrap_or_else(crate::admin::data::now)
     };
     let current = WorkflowInstanceRepo::new(&state.db)
         .count_by_tenant_since(tenant_id, month_start)
@@ -734,16 +740,12 @@ async fn check_instance_quota(state: &Arc<AppState>, tenant_id: i64) -> Result<(
         .unwrap_or(0);
     if current >= limit {
         crate::admin::services::notification_dispatch::notify_quota_rejected_async(
-            state,
-            tenant_id,
-            QUOTA_TYPE,
-            limit,
-            current,
+            state, tenant_id, QUOTA_TYPE, limit, current,
         )
         .await;
         return Err(status_error(
             "RESOURCE_EXHAUSTED",
-            &format!("quota {QUOTA_TYPE} exceeded: {current}/{limit}"),
+            format!("quota {QUOTA_TYPE} exceeded: {current}/{limit}"),
         ));
     }
     Ok(())
@@ -823,7 +825,6 @@ mod tests {
                         code: Some("leave".to_owned()),
                         ..Default::default()
                     }),
-                    ..Default::default()
                 },
             )
             .await
@@ -845,7 +846,6 @@ mod tests {
                         node_config: Some(LINEAR.to_owned()),
                         ..Default::default()
                     }),
-                    ..Default::default()
                 },
             )
             .await

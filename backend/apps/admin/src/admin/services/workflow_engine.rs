@@ -17,13 +17,11 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 
-use rushwind_flow::Result as FlowResult;
 use rushwind_flow::runtime::{Event, EventType, InstanceStatus, Listener, Outcome, TaskStatus};
 use rushwind_flow::spi::fire;
 use rushwind_flow::spi::{ListenerSlot, Logger, Store};
-use sea_orm::{
-    ActiveModelTrait, DatabaseConnection, Set,
-};
+use rushwind_flow::Result as FlowResult;
+use sea_orm::{ActiveModelTrait, DatabaseConnection, Set};
 use serde_json::json;
 
 use crate::admin::data::flow_store::{flow_id_of, from_flow_id_or_zero, FlowStore};
@@ -40,9 +38,8 @@ const AUTO_APPROVE_MAX_DEPTH: u32 = 64;
 ///
 /// The implementation must re-check the document↔instance link itself — the
 /// `business` fields on an instance are client-supplied.
-pub type BusinessHook = Arc<
-    dyn Fn(i64, i64, i64, proto::workflow_instance::InstanceStatus) + Send + Sync,
->;
+pub type BusinessHook =
+    Arc<dyn Fn(i64, i64, i64, proto::workflow_instance::InstanceStatus) + Send + Sync>;
 
 /// Registered business hooks, by `business_type`.
 #[derive(Default)]
@@ -161,7 +158,10 @@ impl WorkflowNotifier {
             };
             runtime.block_on(async move {
                 crate::admin::services::notification_dispatch::dispatch_approval_finished(
-                    &state, tenant_id, instance_id, status,
+                    &state,
+                    tenant_id,
+                    instance_id,
+                    status,
                 )
                 .await;
             });
@@ -532,7 +532,10 @@ async fn remind(
         "您有待审批任务超时未处理",
         "请尽快登录系统处理待审批事项，超时未处理将自动升级至您的上级。",
     );
-    if let Err(e) = WorkflowTaskRepo::new(db).mark_reminded(task.task_id, task.tenant_id).await {
+    if let Err(e) = WorkflowTaskRepo::new(db)
+        .mark_reminded(task.task_id, task.tenant_id)
+        .await
+    {
         tracing::error!(task = task.task_id, error = ?e, "mark reminded failed");
     }
 }
@@ -572,7 +575,10 @@ async fn escalate(
     };
 
     let repo = WorkflowTaskRepo::new(db);
-    if let Err(e) = repo.update_assignee(task.task_id, task.tenant_id, leader).await {
+    if let Err(e) = repo
+        .update_assignee(task.task_id, task.tenant_id, leader)
+        .await
+    {
         tracing::error!(task = task.task_id, error = ?e, "escalation reassign failed");
         return;
     }
@@ -606,10 +612,7 @@ async fn escalate(
     );
 }
 
-async fn mark_reminded(
-    db: &DatabaseConnection,
-    task: &crate::admin::data::repos::PendingTask,
-) {
+async fn mark_reminded(db: &DatabaseConnection, task: &crate::admin::data::repos::PendingTask) {
     if let Err(e) = WorkflowTaskRepo::new(db)
         .mark_reminded(task.task_id, task.tenant_id)
         .await
@@ -657,8 +660,14 @@ pub fn assemble(state: &Arc<crate::admin::state::AppState>) {
     register_leave_hook(&registry, Arc::new(state.db.clone()));
     let notifier = Arc::new(WorkflowNotifier::new(Arc::clone(state), registry));
     let store = Arc::new(FlowStore::new(Arc::new(state.db.clone())));
-    let listener = Arc::new(WorkflowListener::new(Arc::clone(state), Arc::clone(&notifier)));
-    let sweep = Arc::new(WorkflowTimeoutSweep::new(Arc::clone(state), Arc::clone(&notifier)));
+    let listener = Arc::new(WorkflowListener::new(
+        Arc::clone(state),
+        Arc::clone(&notifier),
+    ));
+    let sweep = Arc::new(WorkflowTimeoutSweep::new(
+        Arc::clone(state),
+        Arc::clone(&notifier),
+    ));
     let engine = build(EngineParts {
         store: Arc::clone(&store),
         identity: Arc::new(super::workflow_identity::WorkflowIdentity::new(Arc::new(
@@ -679,10 +688,7 @@ pub fn assemble(state: &Arc<crate::admin::state::AppState>) {
 ///
 /// The ticket↔instance link is re-checked here, because the instance's
 /// business fields are client-supplied.
-fn register_leave_hook(
-    registry: &Arc<WorkflowEventRegistry>,
-    db: Arc<DatabaseConnection>,
-) {
+fn register_leave_hook(registry: &Arc<WorkflowEventRegistry>, db: Arc<DatabaseConnection>) {
     registry.register(
         super::leave_request::BUSINESS_TYPE,
         Arc::new(move |tenant_id, instance_id, business_id, status| {

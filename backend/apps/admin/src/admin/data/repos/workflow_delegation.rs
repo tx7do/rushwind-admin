@@ -5,13 +5,11 @@
 //! SPI consults to widen the claim set, so history keeps naming the original
 //! approver.
 
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 
 use crate::admin::data::workflow_delegations as entity;
-use crate::proto::workflow::service::v1 as proto;
 use crate::admin::state::{db_err, not_found, StatusError};
+use crate::proto::workflow::service::v1 as proto;
 
 pub struct WorkflowDelegationRepo<'a> {
     pub db: &'a sea_orm::DatabaseConnection,
