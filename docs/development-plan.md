@@ -743,3 +743,25 @@ P4 收尾/验收                                    █████  (2-3M)
 >   ④ **分歧保留**：上游导出/格式化改走进程本地时区（a2b177220），本仓
 >   §4.5 UTC 惯例不随；`TOO_MANY_ATTEMPTS=1161` fork 增补在镜像 admin_error
 >   保留（上游无此码，登录链 answer 1161），MANIFEST 重钉时同步留痕。
+
+> - **会话十八（2026-12-08，workflow 引擎 + leave 服务移植）**：上游 `flow/`
+>   引擎与 `workflow_*`/`leave_request` 服务整面移植。**引擎不在本仓**——新建
+>   `rushwind` 框架仓 crate `rushwind-flow`（内核 + SPI，零外部依赖，51 项测试），
+>   本仓只写持久化适配与服务层。
+>   ① **持久化适配** `data/flow_store.rs`：六个 store trait 全实现，事务走
+>   `ACTIVE_TX` 线程局部指针 + `run_tx` 唯一入口；每个 store 操作在新线程/新
+>   runtime 上驱动（避免 `block_on` 重入），`async_block!` 封装。`BEGIN IMMEDIATE`
+>   而非默认 deferred——WAL 下读后升级写会与并发写者撞 `database is locked`。
+>   id 写回用 `unsafe` 指针（admin 是二进制侧，`forbid(unsafe_code)` 不适用）。
+>   ② **服务面**：`WorkflowService` 12 方法（发布门禁跑 `validate`，ENABLED 定义
+>   不可改，实例创建过 `WORKFLOW_INSTANCE` 月配额）、`LeaveRequestService` 5 方法
+>   （日历日计天、提交失败 fail-closed 置 REJECTED、撤回校验申请人、首提自举
+>   `leave-demo` 定义）。`WorkflowTimeoutSweep` 挂 `workflow_timeout_scan`
+>   每小时整点。终结回调按 `businessType` 注册并校验单据↔实例关联。
+>   ③ **两处语义对齐上游**：定义自举用 windjson 真实形状（`version:2` +
+>   `approvers{type,id|code}`，设计器的 `approver.rules` 引擎不解析），业务类型/
+>   定义编码为 `leave`/`leave-demo`；撤回的终结回调映射 WITHDRAWN 而非 REJECTED
+>   （此前会被 hook 覆盖成 REJECTED）。
+>   ④ **测试**：新增 24 项服务层测试（含审批回写单据的端到端），`cargo test
+>   --workspace` 367+ 全绿，5 次连跑无抖动；`file_db` 转 WAL + busy_timeout，
+>   freeze_hunter deadline 5s→10s（引擎自驱线程是新增并发源）。
