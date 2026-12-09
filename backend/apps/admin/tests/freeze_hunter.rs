@@ -362,20 +362,39 @@ async fn no_single_request_wedges_the_service() {
         ),
     }
     for i in 0..3 {
+        // The rejected oversized write leaves the pool holding a connection
+        // the server may be closing: reusing it can surface as a transport
+        // error (`IncompleteMessage`) rather than an answer. That is the same
+        // pre-read race the attack request above tolerates, so it gets one
+        // retry on a fresh connection — a wedge still shows as the deadline
+        // elapsing, or as the retry failing too.
         let probe_started = std::time::Instant::now();
-        let follow = tokio::time::timeout(
-            DEADLINE,
-            client
-                .post(format!("{base}{probe_path}"))
-                .header("content-type", "application/json")
-                .body(probe_body())
-                .send(),
-        )
-        .await
-        .unwrap_or_else(|_| {
-            panic!("SERVICE WEDGED: follow-up {i} silent after the undrained rejection")
-        });
-        let resp = follow.expect("follow-up transport");
+        let mut resp = None;
+        for attempt in 0..2 {
+            let sent = tokio::time::timeout(
+                DEADLINE,
+                client
+                    .post(format!("{base}{probe_path}"))
+                    .header("content-type", "application/json")
+                    .body(probe_body())
+                    .send(),
+            )
+            .await
+            .unwrap_or_else(|_| {
+                panic!("SERVICE WEDGED: follow-up {i} silent after the undrained rejection")
+            });
+            match sent {
+                Ok(r) => {
+                    resp = Some(r);
+                    break;
+                }
+                Err(e) if attempt == 0 => {
+                    eprintln!("[freeze-hunter]   follow-up {i} connection reused after close ({e}), retrying")
+                }
+                Err(e) => panic!("follow-up {i} transport failed twice: {e}"),
+            }
+        }
+        let resp = resp.expect("follow-up answers");
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
         eprintln!(

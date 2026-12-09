@@ -578,12 +578,32 @@ mod tests {
     }
 
     async fn plant_render_script_with(db: &sea_orm::DatabaseConnection, name: &str, source: &str) {
+        plant_full(
+            db,
+            name,
+            source,
+            true,
+            0,
+            super::super::PRINT_RENDER_HOOK_POINT,
+        )
+        .await;
+    }
+
+    async fn plant_full(
+        db: &sea_orm::DatabaseConnection,
+        name: &str,
+        source: &str,
+        enabled: bool,
+        priority: i32,
+        hook_point: &str,
+    ) {
         crate::data::sys_scripts::ActiveModel {
             name: Set(name.into()),
             language: Set(Some("LUA".into())),
-            hook_point: Set(Some(super::super::PRINT_RENDER_HOOK_POINT.into())),
+            hook_point: Set(Some(hook_point.into())),
             source: Set(Some(source.into())),
-            is_enabled: Set(Some(true)),
+            is_enabled: Set(Some(enabled)),
+            priority: Set(Some(priority)),
             ..Default::default()
         }
         .insert(db)
@@ -766,5 +786,91 @@ mod tests {
             .unwrap()
             .expect("ledger row exists");
         assert_eq!(row.success, Some(true));
+    }
+
+    /// A disabled script is mounted but does not run.
+    #[tokio::test]
+    async fn render_hook_skips_disabled_scripts() {
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+        plant_full(
+            &state.db,
+            "off",
+            "function execute() error('ran') end",
+            false,
+            0,
+            super::super::PRINT_RENDER_HOOK_POINT,
+        )
+        .await;
+
+        let id = svc
+            .invoke_render_hook(&ctx(7, 1), &render_req(r#"{"orderNo":"SO-1"}"#))
+            .await;
+        assert!(
+            id.is_empty(),
+            "a point with only disabled scripts is unmounted"
+        );
+    }
+
+    /// A script mounted on another point does not fire here.
+    #[tokio::test]
+    async fn render_hook_ignores_other_points() {
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+        plant_full(
+            &state.db,
+            "elsewhere",
+            "function execute() error('ran') end",
+            true,
+            0,
+            "user.before_create",
+        )
+        .await;
+
+        let id = svc
+            .invoke_render_hook(&ctx(7, 1), &render_req(r#"{"orderNo":"SO-1"}"#))
+            .await;
+        assert!(id.is_empty());
+    }
+
+    /// Priority decides the chain order, ascending (the reference's order).
+    #[tokio::test]
+    async fn render_hook_runs_in_priority_order() {
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+        plant_full(
+            &state.db,
+            "later",
+            "function execute() error('later') end",
+            true,
+            10,
+            super::super::PRINT_RENDER_HOOK_POINT,
+        )
+        .await;
+        plant_full(
+            &state.db,
+            "first",
+            "function execute() error('first') end",
+            true,
+            5,
+            super::super::PRINT_RENDER_HOOK_POINT,
+        )
+        .await;
+
+        let id = svc
+            .invoke_render_hook(&ctx(7, 1), &render_req(r#"{"orderNo":"SO-1"}"#))
+            .await;
+        let row = crate::data::sys_script_logs::Entity::find_by_id(id.parse::<i64>().unwrap())
+            .one(&state.db)
+            .await
+            .unwrap()
+            .expect("ledger row exists");
+        assert_eq!(row.script_name.as_deref(), Some("first"));
     }
 }

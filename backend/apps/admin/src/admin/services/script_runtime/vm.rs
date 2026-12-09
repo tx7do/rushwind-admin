@@ -585,6 +585,65 @@ function execute() {
         assert!(err.contains("unsupported script language"), "got: {err}");
     }
 
+    #[tokio::test]
+    async fn lua_stop_records_the_reason() {
+        let src = "function execute() __stop('enough') return true end";
+        let out = run(LUA, "stop", src, &payload()).await.unwrap();
+        assert_eq!(out.stop_reason.as_deref(), Some("enough"));
+    }
+
+    #[tokio::test]
+    async fn lua_ctx_set_is_visible_to_a_later_get() {
+        let src = r#"
+function execute()
+  local c = __get_ctx()
+  c.set("sum", 8)
+  if c.get("sum") ~= 8 then error("write not visible") end
+  return true
+end
+"#;
+        let out = run(LUA, "write", src, &payload()).await.unwrap();
+        assert_eq!(out.context.get("sum"), Some(&ScriptValue::Int(8)));
+    }
+
+    #[tokio::test]
+    async fn lua_sandbox_drops_the_host_libs() {
+        // `io`/`os`/`package` are not in the allow-list.
+        let src = "function execute() return io == nil and os == nil and package == nil end";
+        run(LUA, "sandbox", src, &payload()).await.unwrap();
+    }
+
+    #[test]
+    fn context_json_encodes_every_value_shape() {
+        let mut out = RunOutcome::default();
+        out.context.insert("n".into(), ScriptValue::Null);
+        out.context.insert("b".into(), ScriptValue::Bool(true));
+        out.context.insert("i".into(), ScriptValue::Int(-3));
+        out.context.insert("u".into(), ScriptValue::UInt(4));
+        out.context.insert("f".into(), ScriptValue::Float(1.5));
+        out.context
+            .insert("s".into(), ScriptValue::String("hi".into()));
+        out.context
+            .insert("y".into(), ScriptValue::Bytes(b"ab".to_vec()));
+        out.context
+            .insert("a".into(), ScriptValue::Array(vec![ScriptValue::Int(1)]));
+        out.context.insert(
+            "m".into(),
+            ScriptValue::Map([("k".to_string(), ScriptValue::Int(2))].into()),
+        );
+
+        let json = out.context_json();
+        assert_eq!(json.get("n").map(String::as_str), Some("null"));
+        assert_eq!(json.get("b").map(String::as_str), Some("true"));
+        assert_eq!(json.get("i").map(String::as_str), Some("-3"));
+        assert_eq!(json.get("u").map(String::as_str), Some("4"));
+        assert_eq!(json.get("f").map(String::as_str), Some("1.5"));
+        assert_eq!(json.get("s").map(String::as_str), Some("\"hi\""));
+        assert_eq!(json.get("y").map(String::as_str), Some("\"ab\""));
+        assert_eq!(json.get("a").map(String::as_str), Some("[1]"));
+        assert_eq!(json.get("m").map(String::as_str), Some("{\"k\":2}"));
+    }
+
     #[test]
     fn both_languages_are_supported() {
         assert!(is_supported(LUA));
