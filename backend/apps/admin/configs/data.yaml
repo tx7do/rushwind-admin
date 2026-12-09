@@ -1,7 +1,7 @@
 data:
   database:
     driver: "postgres"
-    source: "host=postgres port=5432 user=postgres password=*Abcd123456 dbname=rushwind_admin sslmode=disable"
+    source: "postgres://postgres:%2AAbcd123456@postgres:5432/rushwind_admin?sslmode=disable"
 #    driver: "mysql"
 #    source: "root:*Abcd123456@tcp(localhost:3306)/rushwind_admin?parseTime=true&charset=utf8mb4&loc=Asia%2FShanghai"
     migrate: true
