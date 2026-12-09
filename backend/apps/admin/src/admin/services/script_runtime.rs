@@ -117,10 +117,7 @@ impl ScriptRuntime {
             let language = script.language.as_deref().unwrap_or("LUA");
             let source = script.source.as_deref().unwrap_or_default();
 
-            let outcome = match language {
-                "JAVASCRIPT" => Err("javascript engine not wired yet".to_string()),
-                _ => vm::run(&script.name, source, &data).await,
-            };
+            let outcome = vm::run(language, &script.name, source, &data).await;
 
             let id = self
                 .log_execution(

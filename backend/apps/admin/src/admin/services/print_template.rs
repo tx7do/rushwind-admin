@@ -731,4 +731,40 @@ mod tests {
             .unwrap_or_default()
             .contains("returned false"));
     }
+
+    /// The hook path is language-agnostic: a JavaScript script gets the same
+    /// treatment as a Lua one.
+    #[tokio::test]
+    async fn render_hook_runs_javascript_scripts() {
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+        crate::data::sys_scripts::ActiveModel {
+            name: Set("js_hook".into()),
+            language: Set(Some("JAVASCRIPT".into())),
+            hook_point: Set(Some(super::super::PRINT_RENDER_HOOK_POINT.into())),
+            source: Set(Some(
+                "function execute() { return __get_ctx().get('printData').orderNo === 'SO-1'; }"
+                    .into(),
+            )),
+            is_enabled: Set(Some(true)),
+            ..Default::default()
+        }
+        .insert(&state.db)
+        .await
+        .unwrap();
+
+        let id = svc
+            .invoke_render_hook(&ctx(7, 1), &render_req(r#"{"orderNo":"SO-1"}"#))
+            .await;
+        assert!(!id.is_empty());
+
+        let row = crate::data::sys_script_logs::Entity::find_by_id(id.parse::<i64>().unwrap())
+            .one(&state.db)
+            .await
+            .unwrap()
+            .expect("ledger row exists");
+        assert_eq!(row.success, Some(true));
+    }
 }

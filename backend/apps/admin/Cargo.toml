@@ -17,10 +17,11 @@ auth = { path = "../../crates/auth" }
 # 独立钉 tag（不随下面那批 38f4fb3 rev）：该 crate 晚于那波才落地，且已随
 # 框架仓 v0.1.0 首发。换版本时连 tag 一起升。
 rushwind-flow = { git = "https://github.com/tx7do/rushwind", tag = "v0.1.0" }
-# 脚本引擎（development-plan D8）：rushwind-script 契约 + Lua 沙盒实现
+# 脚本引擎（development-plan D8）：rushwind-script 契约 + Lua/JS 沙盒实现
 # （mlua 走 vendored Lua 5.4）。与 rushwind-flow 同 tag 钉住，换版本时一并升。
 rushwind-script = { git = "https://github.com/tx7do/rushwind", tag = "v0.1.0" }
 rushwind-script-lua = { git = "https://github.com/tx7do/rushwind", tag = "v0.1.0" }
+rushwind-script-javascript = { git = "https://github.com/tx7do/rushwind", tag = "v0.1.0" }
 # rushwind framework stack (rev-pinned to the framework wave).
 rushwind-authn = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
 rushwind-authn-jwt = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }

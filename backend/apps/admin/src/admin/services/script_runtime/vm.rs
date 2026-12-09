@@ -1,6 +1,6 @@
-//! The Lua VM host under [`super::ScriptRuntime`]: one sandboxed engine per
-//! run, the upstream hook convention (`__get_ctx` / `__set_ctx` / `__stop`
-//! plus the `execute()` entry), and the 5s quota.
+//! The script VM hosts under [`super::ScriptRuntime`]: one sandboxed engine
+//! per run, the upstream hook convention (`__get_ctx` / `__set_ctx` /
+//! `__stop` plus the `execute()` entry), and the 5s budget.
 //!
 //! Sandbox posture matches the reference: the minimal safe stdlib set
 //! (coroutine/table/string/math) — `io`/`os`/`package` stay closed unless
@@ -23,6 +23,17 @@ use rushwind_script::{
 
 /// Wall-clock budget for one run (the reference's `VMTimeout`).
 pub const HOOK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The two engines with a host behind them, spelled as the `language`
+/// column stores them.
+pub const LUA: &str = "LUA";
+pub const JAVASCRIPT: &str = "JAVASCRIPT";
+
+/// Answers whether a host backs the language. Anything else is rejected
+/// before a run instead of failing inside the VM.
+pub fn is_supported(language: &str) -> bool {
+    matches!(language, LUA | JAVASCRIPT)
+}
 
 /// The sentinel parked in the `execute` global before the body runs. A
 /// script that defines `execute` overwrites it; one that does not leaves it
@@ -105,29 +116,58 @@ fn json_to_script(v: &serde_json::Value) -> ScriptValue {
     }
 }
 
-/// Builds an initialized, sandboxed engine with the hook convention mounted.
-async fn build_engine() -> Result<rushwind_script::SharedEngine, String> {
-    let engine = rushwind_script_lua::factory().map_err(|e| e.to_string())?;
+/// Builds an initialized, sandboxed engine for the language.
+async fn build_engine(language: &str) -> Result<rushwind_script::SharedEngine, String> {
+    let engine = match language {
+        LUA => rushwind_script_lua::factory(),
+        JAVASCRIPT => rushwind_script_javascript::factory(),
+        other => return Err(format!("unsupported script language: {other}")),
+    }
+    .map_err(|e| e.to_string())?;
     if let Some(sandbox) = engine.clone().as_sandbox_configurator() {
-        sandbox.set_open_libs(&["coroutine", "table", "string", "math"]);
+        sandbox.set_open_libs(sandbox_libs(language));
     }
     engine.init().await.map_err(|e| e.to_string())?;
-    // Arm the wall-clock budget before any run: the engine maps it onto the
-    // VM's instruction counter, so a runaway script trips instead of hanging.
+    // Arm the budget before any run.
     arm_quota(&engine);
     Ok(engine)
 }
 
-/// Runs one script against one payload under the timeout quota.
+/// The stdlib an engine keeps. Both are deliberately minimal — no
+/// filesystem, no process, no module loading.
+fn sandbox_libs(language: &str) -> &'static [&'static str] {
+    match language {
+        JAVASCRIPT => &[
+            "Math", "JSON", "Date", "RegExp", "String", "Array", "Object",
+        ],
+        // The default: everything else (`io`/`os`/`package`) stays closed.
+        _ => &["coroutine", "table", "string", "math"],
+    }
+}
+
+/// Runs one script against one payload under the budget.
 ///
 /// Answers `Err` on any engine fault; the caller records it and carries on
 /// (fail-open).
 pub async fn run(
+    language: &str,
     script_name: &str,
     source: &str,
     payload: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<RunOutcome, String> {
-    let engine = build_engine().await?;
+    match language {
+        JAVASCRIPT => run_js(script_name, source, payload).await,
+        _ => run_lua(script_name, source, payload).await,
+    }
+}
+
+/// The Lua path: host sinks plus a Lua prelude.
+async fn run_lua(
+    script_name: &str,
+    source: &str,
+    payload: &serde_json::Map<String, serde_json::Value>,
+) -> Result<RunOutcome, String> {
+    let engine = build_engine(LUA).await?;
 
     let registrar: Arc<dyn FunctionRegistrar> = engine
         .clone()
@@ -217,6 +257,124 @@ pub async fn run(
     })
 }
 
+/// The JS `ctx` the scripts see: the injected payload plus `get`/`set`/`stop`.
+/// Host functions are unavailable on this engine, so the methods close over a
+/// local copy — the context writes stay script-side, which is all the hook
+/// needs (the caller never reads them back).
+const JS_PRELUDE: &str = r#"
+// `globalThis`-attached on purpose: the engine's top-level bindings do not
+// reach the global object, so a plain `var`/`const` is invisible to
+// `get_global` (the host reads the context back after the run).
+var __raw = (typeof __ctxData === "object" && __ctxData !== null) ? __ctxData : {};
+var __writes = {};
+// With no host callbacks the writes have to live somewhere the host can read
+// back, so they go into the injected object under a reserved key instead of a
+// host-side sink.
+var ctx = {
+  get(k) {
+    const w = __writes;
+    return Object.prototype.hasOwnProperty.call(w, k) ? w[k] : __raw[k];
+  },
+  set(k, v) { __writes[k] = v; },
+  stop(reason) { ctx.__stopped = reason === undefined ? null : String(reason); },
+};
+function __get_ctx() { return ctx; }
+function __set_ctx(k, v) { ctx.set(k, v); }
+function __stop(reason) { ctx.stop(reason); }
+globalThis.__ctx = ctx;
+"#;
+
+/// The JavaScript path.
+///
+/// Two engine differences shape it: host functions are unavailable (the
+/// engine runs under a no-unsafe policy), so the `ctx` methods are a pure-JS
+/// prelude over the injected `__ctxData` object rather than host callbacks;
+/// and the engine offers no interruption point — its quota is checked after
+/// the run returns — so a runaway script is only bounded by the outer
+/// `tokio::time::timeout` (the engine runs on its own worker thread, so the
+/// timeout really does abandon it).
+async fn run_js(
+    script_name: &str,
+    source: &str,
+    payload: &serde_json::Map<String, serde_json::Value>,
+) -> Result<RunOutcome, String> {
+    let engine = build_engine(JAVASCRIPT).await?;
+
+    let accessor: Arc<dyn GlobalAccessor> = engine
+        .clone()
+        .as_global_accessor()
+        .ok_or("javascript engine: no global accessor")?;
+    accessor
+        .register_global(
+            "__ctxData",
+            json_to_script(&serde_json::Value::Object(payload.clone())),
+        )
+        .map_err(|e| e.to_string())?;
+    // The sentinel is a string, exactly as on the Lua path: a script that
+    // never defines `execute` leaves it in place.
+    accessor
+        .register_global("execute", ScriptValue::String(EXECUTE_SENTINEL.into()))
+        .map_err(|e| e.to_string())?;
+
+    let executor: Arc<dyn ScriptExecutor> = engine
+        .clone()
+        .as_executor()
+        .ok_or("javascript engine: no executor")?;
+
+    // `execute_string` answers the completion value, but the body's own
+    // trailing expression would shadow it, so the run is one statement: the
+    // body, then the guarded entry call whose result is the value.
+    let combined = format!(
+        "{JS_PRELUDE}\n{source}\n\
+         if (execute !== \"{EXECUTE_SENTINEL}\" && execute() === false) {{\n\
+         \tthrow new Error(\"script returned false\");\n\
+         }}"
+    );
+
+    let run = tokio::time::timeout(
+        HOOK_TIMEOUT,
+        executor.execute_string(script_name, &combined),
+    )
+    .await
+    .map_err(|_| format!("script timed out after {}s", HOOK_TIMEOUT.as_secs()))?;
+
+    // The engine has no interruption point, so the post-hoc budget check is
+    // what reports an overrun — surface it as the timeout it is.
+    let run = run.map_err(|e| {
+        let text = e.to_string();
+        if text.contains("quota") || text.contains("timed out") {
+            format!("script timed out after {}s", HOOK_TIMEOUT.as_secs())
+        } else {
+            text
+        }
+    });
+
+    run?;
+
+    // Read the context back off the VM: with no host callbacks the script's
+    // `set` writes and `stop` reason only exist there. This has to happen
+    // before `close`, which tears the VM down.
+    let mut outcome = RunOutcome::default();
+    if let Ok(ScriptValue::Map(mut map)) = accessor.get_global("__ctx") {
+        outcome.stop_reason = match map.remove("__stopped") {
+            Some(ScriptValue::String(s)) => Some(s),
+            _ => None,
+        };
+        // The payload lives on the VM side; only the script's writes are
+        // interesting here, plus the untouched payload keys for the snapshot.
+        if let Ok(ScriptValue::Map(raw)) = accessor.get_global("__ctxData") {
+            outcome.context = raw;
+        }
+        for (k, v) in map {
+            if !matches!(k.as_str(), "get" | "set" | "stop") {
+                outcome.context.insert(k, v);
+            }
+        }
+    }
+    let _ = engine.close();
+    Ok(outcome)
+}
+
 /// What a run leaves behind: the context as the script left it (its `set`
 /// writes included) and the `stop` reason when one was raised. Only the test
 /// face consumes this; the hook path just wants the `Result`.
@@ -297,19 +455,19 @@ mod tests {
 
     #[tokio::test]
     async fn benign_script_runs() {
-        run("ok", "function execute() return true end", &payload())
+        run(LUA, "ok", "function execute() return true end", &payload())
             .await
             .unwrap();
     }
 
     #[tokio::test]
     async fn missing_execute_is_fine() {
-        run("noop", "local x = 1", &payload()).await.unwrap();
+        run(LUA, "noop", "local x = 1", &payload()).await.unwrap();
     }
 
     #[tokio::test]
     async fn false_return_aborts() {
-        let err = run("no", "function execute() return false end", &payload())
+        let err = run(LUA, "no", "function execute() return false end", &payload())
             .await
             .unwrap_err();
         assert!(err.contains("returned false"));
@@ -317,15 +475,20 @@ mod tests {
 
     #[tokio::test]
     async fn runtime_error_surfaces() {
-        let err = run("boom", "function execute() error('boom') end", &payload())
-            .await
-            .unwrap_err();
+        let err = run(
+            LUA,
+            "boom",
+            "function execute() error('boom') end",
+            &payload(),
+        )
+        .await
+        .unwrap_err();
         assert!(err.contains("boom"));
     }
 
     #[tokio::test]
     async fn runaway_trips_the_quota() {
-        let err = run("spin", "while true do end", &payload())
+        let err = run(LUA, "spin", "while true do end", &payload())
             .await
             .unwrap_err();
         assert!(
@@ -344,6 +507,91 @@ function execute()
   return true
 end
 "#;
-        run("delivers", src, &payload()).await.unwrap();
+        run(LUA, "delivers", src, &payload()).await.unwrap();
+    }
+
+    // ---- JavaScript path ----
+
+    #[tokio::test]
+    async fn js_benign_script_runs() {
+        run(
+            JAVASCRIPT,
+            "ok",
+            "function execute() { return true; }",
+            &payload(),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn js_missing_execute_is_fine() {
+        run(JAVASCRIPT, "noop", "const x = 1;", &payload())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn js_false_return_aborts() {
+        let err = run(
+            JAVASCRIPT,
+            "no",
+            "function execute() { return false; }",
+            &payload(),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("returned false"), "got: {err}");
+    }
+
+    #[tokio::test]
+    async fn js_payload_reaches_the_script() {
+        let src = r#"
+function execute() {
+  const c = __get_ctx();
+  if (c.get("templateCode") !== "demo.order") throw new Error("bad code");
+  if (c.get("printData").orderNo !== "SO-1") throw new Error("bad data");
+  c.set("seen", true);
+  return true;
+}
+"#;
+        run(JAVASCRIPT, "delivers", src, &payload()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn js_stop_records_the_reason() {
+        let src = "function execute() { __stop('enough'); return true; }";
+        let out = run(JAVASCRIPT, "stop", src, &payload()).await.unwrap();
+        assert_eq!(out.stop_reason.as_deref(), Some("enough"));
+    }
+
+    #[tokio::test]
+    async fn js_runaway_is_bounded() {
+        // Boa has no interruption point, so the outer timeout is the only
+        // bound — the run must still come back with an error.
+        let err = run(JAVASCRIPT, "spin", "while (true) {}", &payload())
+            .await
+            .unwrap_err();
+        assert!(err.contains("timed out"), "got: {err}");
+    }
+
+    #[test]
+    fn both_languages_are_supported() {
+        assert!(is_supported(LUA));
+        assert!(is_supported(JAVASCRIPT));
+        assert!(!is_supported("PYTHON"));
+    }
+
+    #[tokio::test]
+    async fn js_sandbox_drops_the_host_globals() {
+        // `require`/`process` are not in the allow-list, so they are gone.
+        let err = run(
+            JAVASCRIPT,
+            "sandbox",
+            "function execute() { return typeof process === 'undefined' && typeof require === 'undefined'; }",
+            &payload(),
+        )
+        .await;
+        assert!(err.is_ok());
     }
 }

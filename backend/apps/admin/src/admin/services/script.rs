@@ -249,7 +249,7 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
                 ))
             }
         };
-        if !matches!(language.as_str(), "LUA" | "JAVASCRIPT") {
+        if !super::script_runtime::vm::is_supported(&language) {
             return Err(status_error(
                 "BAD_REQUEST",
                 format!("unsupported script language: {language}"),
@@ -265,10 +265,7 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
         }
 
         let started = std::time::Instant::now();
-        let outcome = match language.as_str() {
-            "JAVASCRIPT" => Err("javascript engine not wired yet".to_string()),
-            _ => super::script_runtime::vm::run(&name, &source, &input).await,
-        };
+        let outcome = super::script_runtime::vm::run(&language, &name, &source, &input).await;
 
         let mut resp = TestRunScriptResponse {
             success: outcome.is_ok(),
@@ -318,8 +315,10 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
                     script_count: 0,
                 })
                 .collect(),
-            // Only Lua has a host behind it; JavaScript is still pending.
-            languages: vec!["LUA".to_string()],
+            languages: vec![
+                super::script_runtime::vm::LUA.to_string(),
+                super::script_runtime::vm::JAVASCRIPT.to_string(),
+            ],
         })
     }
 }
