@@ -258,7 +258,7 @@ pub use position::PositionRepo;
 pub use print_template::PrintTemplateRepo;
 pub use role::RoleRepo;
 pub use script::ScriptRepo;
-pub use script_log::ScriptLogRepo;
+pub use script_log::{ScriptLogRecord, ScriptLogRepo};
 pub use task::TaskRepo;
 pub use tenant::TenantRepo;
 pub use user::UserRepo;

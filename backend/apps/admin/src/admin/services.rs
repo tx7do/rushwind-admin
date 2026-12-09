@@ -66,6 +66,7 @@ mod print_template;
 mod printrender;
 mod role;
 mod script;
+mod script_runtime;
 mod task;
 mod task_monitor;
 mod tenant;
@@ -133,6 +134,9 @@ pub use position::PositionService;
 pub use print_template::PrintTemplateService;
 pub use role::RoleService;
 pub use script::{ScriptLogService, ScriptService};
+pub use script_runtime::{
+    RenderHookPayload, ScriptRuntime, PRINT_RENDER_HOOK_MAX_DATA, PRINT_RENDER_HOOK_POINT,
+};
 pub use task::TaskService;
 pub use task_monitor::TaskMonitorService;
 pub use tenant::TenantService;

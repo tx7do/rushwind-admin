@@ -233,6 +233,9 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
             "role.after_update",
             "internal_message.after_create",
             "notification_channel.after_update",
+            // Output-chain point: fired explicitly by RenderPdf (side-channel
+            // observation, fail-open) — not an entity hook.
+            super::script_runtime::PRINT_RENDER_HOOK_POINT,
         ];
         Ok(crate::proto::script::service::v1::ListHookPointsResponse {
             items: hook_points

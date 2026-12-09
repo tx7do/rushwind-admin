@@ -7,6 +7,14 @@
 //! understands templates; paper width/height and orientation arrive from
 //! the caller per the template metadata, guaranteeing "the preview is what
 //! you get".
+//!
+//! Output chain v2 (the `print_template.render` pre-hook): the request may
+//! carry `print_data` (row JSON) and `template_code`, so the render data
+//! really passes through the backend — the v1 body held only the finished
+//! HTML, leaving backend hooks nothing to reach. The hook fires after
+//! [`super::print_sanitize`] and before Chromium; its position is
+//! side-channel observation, so the script reads a copy and writes nothing
+//! back, and every failure is fail-open (the PDF still ships).
 
 use std::sync::Arc;
 
@@ -222,11 +230,20 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
     /// private/loopback/metadata addresses answer 400 — an iframe is a
     async fn render_pdf(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: RenderPrintTemplateRequest,
     ) -> Result<RenderPrintTemplateResponse, StatusError> {
         let html = super::print_sanitize::sanitize_print_html(&req.html)
             .map_err(|e| status_error("BAD_REQUEST", e))?;
+
+        // Output chain v2: the render pre-hook. The anchor only exists because
+        // printData really passes the backend (v1 carried finished HTML only,
+        // the data sat entirely in the frontend). Position is side-channel
+        // observation: html is already the authoritative product and the hook's
+        // edits do not write back, so the render result is unchanged and the
+        // post-sanitize injection surface stays shut.
+        let script_log_id = self.invoke_render_hook(&ctx, &req).await;
+
         let pdf = super::printrender::render_pdf(super::printrender::PrintOptions {
             html,
             paper_width_mm: req.paper_width_mm,
@@ -240,7 +257,11 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
             true => "print.pdf".to_string(),
             false => format!("{}.pdf", req.filename),
         };
-        Ok(RenderPrintTemplateResponse { pdf, filename })
+        Ok(RenderPrintTemplateResponse {
+            pdf,
+            filename,
+            script_log_id,
+        })
     }
 
     /// AI one-sentence template generation (M4-1): describe the document's
@@ -347,6 +368,51 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
             fields,
             total_tokens,
         })
+    }
+}
+
+/// Inherent helpers (not part of the generated handler trait).
+impl PrintTemplateService {
+    /// Fires the render pre-hook and answers the ledger id (empty when the
+    /// point is unmounted or the payload degraded). Fail-open throughout: the
+    /// caller keeps the PDF no matter what.
+    ///
+    /// Payload unusable (absent / invalid JSON / oversize) degrades to
+    /// "skip", never to a refused print — the same trade as the entity hooks.
+    async fn invoke_render_hook(
+        &self,
+        ctx: &rushwind_http_binding::ctx::RequestContext,
+        req: &RenderPrintTemplateRequest,
+    ) -> String {
+        let runtime = super::ScriptRuntime::new(self.state.clone());
+        let point = super::PRINT_RENDER_HOOK_POINT;
+        // An unmounted point is the norm — probe before decoding anything.
+        if !runtime.is_mounted(point).await {
+            return String::new();
+        }
+        let identity = operator_of(ctx)
+            .ok()
+            .map(|p| (p.user_id, p.tenant_id, p.username));
+        let payload = match super::RenderHookPayload::from_request(
+            &req.template_code,
+            &req.print_data,
+            identity,
+        ) {
+            Ok(Some(payload)) => payload,
+            Ok(None) => return String::new(),
+            Err(reason) => {
+                tracing::warn!("print render hook skipped: {reason}");
+                return String::new();
+            }
+        };
+        let (log_id, err) = runtime.invoke_render_hook(point, &payload).await;
+        if let Some(e) = err {
+            tracing::warn!("print render hook failed (fail-open): {e}");
+        }
+        match log_id {
+            0 => String::new(),
+            id => id.to_string(),
+        }
     }
 }
 
@@ -502,5 +568,111 @@ mod tests {
             fresh.name, "对账单",
             "req column (name None) never cleared by the mask"
         );
+    }
+
+    // ── output chain v2: the render pre-hook (fail-open, side-channel) ──
+
+    /// Plants a script row mounted on the render point.
+    async fn plant_render_script(db: &sea_orm::DatabaseConnection, name: &str) {
+        crate::data::sys_scripts::ActiveModel {
+            name: Set(name.into()),
+            language: Set(Some("LUA".into())),
+            hook_point: Set(Some(super::super::PRINT_RENDER_HOOK_POINT.into())),
+            source: Set(Some("return true".into())),
+            is_enabled: Set(Some(true)),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+    }
+
+    fn render_req(print_data: &str) -> RenderPrintTemplateRequest {
+        RenderPrintTemplateRequest {
+            html: "<p>单据</p>".into(),
+            paper_width_mm: 210.0,
+            paper_height_mm: 297.0,
+            template_code: "demo.order".into(),
+            print_data: print_data.into(),
+            ..Default::default()
+        }
+    }
+
+    /// Unmounted point is the norm: no ledger row, no id (not a failure).
+    #[tokio::test]
+    async fn render_hook_unmounted_answers_empty() {
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+        let id = svc
+            .invoke_render_hook(&ctx(7, 1), &render_req(r#"{"no":"hook"}"#))
+            .await;
+        assert!(id.is_empty(), "an unmounted point hands back no id");
+        assert_eq!(
+            crate::admin::data::repos::ScriptLogRepo::new(&state.db)
+                .count()
+                .await,
+            0
+        );
+    }
+
+    /// Absent / invalid / oversize printData all skip without a row.
+    #[tokio::test]
+    async fn render_hook_bad_payload_skips_without_row() {
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+        plant_render_script(&state.db, "should_not_fire").await;
+        let me = ctx(7, 1);
+        for body in [
+            String::new(),
+            "{not json".to_string(),
+            format!(
+                "\"{}\"",
+                "x".repeat(super::super::PRINT_RENDER_HOOK_MAX_DATA + 1)
+            ),
+        ] {
+            assert!(svc
+                .invoke_render_hook(&me, &render_req(&body))
+                .await
+                .is_empty());
+        }
+        assert_eq!(
+            crate::admin::data::repos::ScriptLogRepo::new(&state.db)
+                .count()
+                .await,
+            0,
+            "degraded payloads leave no ledger row"
+        );
+    }
+
+    /// A mounted point with a usable payload records the ledger row and hands
+    /// its id back for troubleshooting jumps.
+    #[tokio::test]
+    async fn render_hook_mounted_records_and_returns_id() {
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+        plant_render_script(&state.db, "render_hook_fires").await;
+
+        let id = svc
+            .invoke_render_hook(&ctx(7, 1), &render_req(r#"{"orderNo":"SO-1"}"#))
+            .await;
+        assert!(!id.is_empty(), "a mounted hook hands its ledger id back");
+
+        let row = crate::data::sys_script_logs::Entity::find_by_id(id.parse::<i64>().unwrap())
+            .one(&state.db)
+            .await
+            .unwrap()
+            .expect("ledger row exists");
+        assert_eq!(row.trigger_type.as_deref(), Some("hook"));
+        assert_eq!(
+            row.hook_point.as_deref(),
+            Some(super::super::PRINT_RENDER_HOOK_POINT)
+        );
+        assert_eq!(row.success, Some(true));
     }
 }
