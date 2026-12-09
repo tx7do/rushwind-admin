@@ -644,6 +644,57 @@ end
         assert_eq!(json.get("m").map(String::as_str), Some("{\"k\":2}"));
     }
 
+    /// The budget is both-bounded: the instruction count is what the Lua
+    /// engine honours, the wall clock is the outer guard.
+    #[test]
+    fn the_quota_bounds_both_axes() {
+        let q = quota();
+        assert_eq!(q.timeout, Some(HOOK_TIMEOUT));
+        assert_eq!(q.max_instructions, Some(HOOK_MAX_INSTRUCTIONS));
+    }
+
+    /// A second `init` on the same engine is the one build fault a caller can
+    /// hit; it must surface as an error, not a half-built engine.
+    #[tokio::test]
+    async fn a_second_init_fails() {
+        let engine = build_engine(LUA).await.unwrap();
+        let err = engine.init().await.unwrap_err();
+        assert!(
+            err.to_string().contains("already initialized"),
+            "got: {err}"
+        );
+        let _ = engine.close();
+    }
+
+    /// `arm_quota` really reaches the engine: armed, a runaway script trips
+    /// instead of running forever.
+    #[tokio::test]
+    async fn arming_the_quota_stops_a_runaway() {
+        let engine = build_engine(LUA).await.unwrap();
+        // A tight budget so the trip is quick and unmistakable.
+        engine
+            .clone()
+            .as_quota_controller()
+            .unwrap()
+            .set_quota(Quota {
+                timeout: Some(HOOK_TIMEOUT),
+                max_instructions: Some(1_000),
+            });
+        let err = tokio::time::timeout(
+            HOOK_TIMEOUT,
+            engine
+                .clone()
+                .as_executor()
+                .unwrap()
+                .execute_string("spin", "while true do end"),
+        )
+        .await
+        .expect("trips inside the budget")
+        .unwrap_err();
+        assert!(err.to_string().contains("quota"), "got: {err}");
+        let _ = engine.close();
+    }
+
     #[test]
     fn both_languages_are_supported() {
         assert!(is_supported(LUA));

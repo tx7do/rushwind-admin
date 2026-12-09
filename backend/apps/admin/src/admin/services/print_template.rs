@@ -873,4 +873,62 @@ mod tests {
             .expect("ledger row exists");
         assert_eq!(row.script_name.as_deref(), Some("first"));
     }
+
+    /// End to end through the handler: the hook id rides back on the render
+    /// response, and an unmounted point leaves it empty without disturbing
+    /// the PDF.
+    ///
+    /// Skips on a host without a browser (`printrender`'s own lookup order,
+    /// mirrored here) so the CI matrix does not need Chrome installed.
+    fn has_a_browser() -> bool {
+        if let Ok(p) = std::env::var("CHROME_PATH") {
+            if !p.trim().is_empty() && std::path::Path::new(p.trim()).exists() {
+                return true;
+            }
+        }
+        [
+            "/usr/bin/google-chrome",
+            "/usr/bin/google-chrome-stable",
+            "/usr/bin/chromium",
+            "/usr/bin/chromium-browser",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            "/usr/bin/microsoft-edge",
+        ]
+        .iter()
+        .any(|p| std::path::Path::new(p).exists())
+    }
+
+    /// Both cases share one test on purpose: `printrender` keeps the browser
+    /// in a process-wide `OnceLock` pumped by a spawned task, and each
+    /// `#[tokio::test]` builds its own runtime — a second test would inherit
+    /// an instance whose pump died with the first runtime.
+    #[tokio::test]
+    async fn render_pdf_hands_the_hook_id_back() {
+        if !has_a_browser() {
+            eprintln!("skipped: no browser on this host");
+            return;
+        }
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+
+        // Unmounted first: no id, PDF unaffected.
+        let plain = svc
+            .render_pdf(ctx(7, 1), render_req(r#"{"orderNo":"SO-1"}"#))
+            .await
+            .unwrap();
+        assert!(plain.pdf.starts_with(b"%PDF"), "a real PDF comes back");
+        assert!(plain.script_log_id.is_empty(), "no hook, no id");
+
+        plant_render_script(&state.db, "render_pdf_fires").await;
+        let hooked = svc
+            .render_pdf(ctx(7, 1), render_req(r#"{"orderNo":"SO-1"}"#))
+            .await
+            .unwrap();
+        assert!(hooked.pdf.starts_with(b"%PDF"));
+        assert!(!hooked.script_log_id.is_empty(), "the hook id rides back");
+    }
 }
