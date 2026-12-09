@@ -574,11 +574,15 @@ mod tests {
 
     /// Plants a script row mounted on the render point.
     async fn plant_render_script(db: &sea_orm::DatabaseConnection, name: &str) {
+        plant_render_script_with(db, name, "function execute() return true end").await;
+    }
+
+    async fn plant_render_script_with(db: &sea_orm::DatabaseConnection, name: &str, source: &str) {
         crate::data::sys_scripts::ActiveModel {
             name: Set(name.into()),
             language: Set(Some("LUA".into())),
             hook_point: Set(Some(super::super::PRINT_RENDER_HOOK_POINT.into())),
-            source: Set(Some("return true".into())),
+            source: Set(Some(source.into())),
             is_enabled: Set(Some(true)),
             ..Default::default()
         }
@@ -674,5 +678,57 @@ mod tests {
             Some(super::super::PRINT_RENDER_HOOK_POINT)
         );
         assert_eq!(row.success, Some(true));
+    }
+
+    /// A failing script is still observation only: the print keeps its id and
+    /// the row records the failure (fail-open, never a refused document).
+    #[tokio::test]
+    async fn render_hook_script_error_is_fail_open() {
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+        plant_render_script_with(&state.db, "boom", "function execute() error('boom') end").await;
+
+        let id = svc
+            .invoke_render_hook(&ctx(7, 1), &render_req(r#"{"orderNo":"SO-1"}"#))
+            .await;
+        assert!(!id.is_empty(), "the ledger row survives a script fault");
+
+        let row = crate::data::sys_script_logs::Entity::find_by_id(id.parse::<i64>().unwrap())
+            .one(&state.db)
+            .await
+            .unwrap()
+            .expect("ledger row exists");
+        assert_eq!(row.success, Some(false));
+        assert!(row.error.unwrap_or_default().contains("boom"));
+    }
+
+    /// A `false` return aborts the remaining chain, the reference's
+    /// semantics: the second script never runs.
+    #[tokio::test]
+    async fn render_hook_false_return_stops_the_chain() {
+        let state = test_state().await;
+        let svc = PrintTemplateService {
+            state: state.clone(),
+        };
+        plant_render_script_with(&state.db, "stop", "function execute() return false end").await;
+        plant_render_script_with(&state.db, "after", "function execute() error('ran') end").await;
+
+        svc.invoke_render_hook(&ctx(7, 1), &render_req(r#"{"orderNo":"SO-1"}"#))
+            .await;
+
+        let rows = crate::data::sys_script_logs::Entity::find()
+            .all(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1, "the abort stops the rest of the chain");
+        assert_eq!(rows[0].script_name.as_deref(), Some("stop"));
+        assert_eq!(rows[0].success, Some(false));
+        assert!(rows[0]
+            .error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("returned false"));
     }
 }

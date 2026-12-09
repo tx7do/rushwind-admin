@@ -5,11 +5,11 @@
 //! copy of the render data and its edits do not write back. Execution failures
 //! therefore never block the caller's main path.
 //!
-//! The Lua/JS VM itself is a later phase (see the script service's TestRun
-//! face, which still answers UNIMPLEMENTED). What lands here is the whole
-//! wiring around it: the payload guards, the unmounted fast path, the ledger
-//! row and the id handed back to the caller. Once an engine lands only
-//! [`ScriptRuntime::execute`] changes.
+//! Lua runs through the framework's `rushwind-script-lua` sandbox (see the
+//! [`vm`] submodule for the host functions, the sentinel entry call and the
+//! instruction budget). JavaScript is not wired yet and reports as much.
+
+pub mod vm;
 
 use std::sync::Arc;
 
@@ -85,15 +85,14 @@ impl ScriptRuntime {
             .await
     }
 
-    /// The render-hook entry: runs synchronously and answers the ledger id
-    /// (0 when unmounted). Fail-open by contract — the caller keeps the PDF
-    /// regardless.
+    /// The render-hook entry: runs the mounted scripts in priority order,
+    /// synchronously, and answers the first ledger id (0 when unmounted).
+    /// Fail-open by contract — the caller keeps the PDF regardless, so a
+    /// failing script only stamps `success=false` on its row.
     ///
-    /// The engine is not wired yet, so a mounted point currently records one
-    /// ledger row per mounted script marked `success=true` and reports the
-    /// first id; the script source is not interpreted. That keeps the
-    /// frontend's `scriptLogId` hand-back honest (a row really exists to jump
-    /// to) instead of dangling.
+    /// A `false` return aborts the remaining scripts, the same as the
+    /// reference's chain semantics; it still only stamps the ledger (a render
+    /// hook is observation, not a veto).
     pub async fn invoke_render_hook(
         &self,
         hook_point: &str,
@@ -110,10 +109,19 @@ impl ScriptRuntime {
             return (0, None);
         }
 
+        let data = payload.as_map();
         let mut first_id = 0;
+        let mut first_err = None;
         for script in scripts {
             let started = std::time::Instant::now();
             let language = script.language.as_deref().unwrap_or("LUA");
+            let source = script.source.as_deref().unwrap_or_default();
+
+            let outcome = match language {
+                "JAVASCRIPT" => Err("javascript engine not wired yet".to_string()),
+                _ => vm::run(&script.name, source, &data).await,
+            };
+
             let id = self
                 .log_execution(
                     hook_point,
@@ -121,17 +129,18 @@ impl ScriptRuntime {
                     language,
                     script.version,
                     started,
-                    None,
+                    outcome.as_ref().err().map(String::as_str),
                 )
                 .await;
             if first_id == 0 {
                 first_id = id;
             }
+            if let Err(e) = outcome {
+                first_err.get_or_insert(e);
+                break;
+            }
         }
-        // `payload` is unused until the engine lands; keep it referenced so
-        // the seam shape (payload in, ledger id out) is already the final one.
-        let _ = payload;
-        (first_id, None)
+        (first_id, first_err)
     }
 }
 
@@ -147,6 +156,23 @@ pub struct RenderHookPayload {
 }
 
 impl RenderHookPayload {
+    /// The script-visible payload map (identity included only when present).
+    fn as_map(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        m.insert("templateCode".into(), self.template_code.clone().into());
+        m.insert("printData".into(), self.print_data.clone());
+        if let Some(v) = self.user_id {
+            m.insert("userId".into(), v.into());
+        }
+        if let Some(v) = self.tenant_id {
+            m.insert("tenantId".into(), v.into());
+        }
+        if let Some(v) = &self.username {
+            m.insert("username".into(), v.clone().into());
+        }
+        m
+    }
+
     /// Builds the payload from the raw wire fields. Answers the guard
     /// decision: `Ok(None)` means "skip the hook, do not fail the print",
     /// with the reason logged; `Ok(Some)` means run.

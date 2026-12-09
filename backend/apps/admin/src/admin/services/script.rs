@@ -10,10 +10,10 @@ use crate::admin::mapping;
 use crate::admin::state::{db_err, not_found, operator_of, status_error, AppState, StatusError};
 use crate::proto::pagination::PagingRequest;
 use crate::proto::script::service::v1::{
-    CountScriptLogsResponse, CountScriptsResponse, CreateScriptRequest, DeleteScriptRequest,
-    GetScriptRequest, ListScriptLogsResponse, ListScriptsResponse, PurgeScriptLogsRequest,
-    PurgeScriptLogsResponse, Script, ScriptLog, TestRunScriptRequest, TestRunScriptResponse,
-    UpdateScriptRequest,
+    test_run_script_request, CountScriptLogsResponse, CountScriptsResponse, CreateScriptRequest,
+    DeleteScriptRequest, GetScriptRequest, ListScriptLogsResponse, ListScriptsResponse,
+    PurgeScriptLogsRequest, PurgeScriptLogsResponse, Script, ScriptLog, TestRunScriptRequest,
+    TestRunScriptResponse, UpdateScriptRequest,
 };
 use pbjson_types::Empty;
 
@@ -206,14 +206,86 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
         Ok(Empty {})
     }
 
+    /// Runs a saved script (`id`) or an unsaved draft. The engine never
+    /// fails the call itself — a script fault comes back as
+    /// `success=false` with the message, the same as the reference.
     async fn test_run(
         &self,
         _ctx: rushwind_http_binding::ctx::RequestContext,
-        _req: TestRunScriptRequest,
+        req: TestRunScriptRequest,
     ) -> Result<TestRunScriptResponse, StatusError> {
-        // The script engine (Lua/JS) lands with the script-runtime phase;
+        let (language, name, source) = match req.target {
+            Some(test_run_script_request::Target::Id(id)) => {
+                let row = crate::admin::data::sys_scripts::Entity::find_by_id(id)
+                    .one(&self.state.db)
+                    .await
+                    .map_err(db_err)?
+                    .ok_or_else(|| not_found("script"))?;
+                (
+                    row.language.unwrap_or_else(|| "LUA".into()),
+                    row.name,
+                    row.source.unwrap_or_default(),
+                )
+            }
+            Some(test_run_script_request::Target::Draft(draft)) => {
+                let name = draft.name.unwrap_or_default();
+                if name.trim().is_empty() {
+                    return Err(status_error("BAD_REQUEST", "script name is required"));
+                }
+                let source = draft.source.unwrap_or_default();
+                if source.trim().is_empty() {
+                    return Err(status_error("BAD_REQUEST", "script source is required"));
+                }
+                let language = match draft.language {
+                    Some(v) => language_to_str(v),
+                    None => "LUA".to_string(),
+                };
+                (language, name, source)
+            }
+            None => {
+                return Err(status_error(
+                    "BAD_REQUEST",
+                    "target is required (id or draft)",
+                ))
+            }
+        };
+        if !matches!(language.as_str(), "LUA" | "JAVASCRIPT") {
+            return Err(status_error(
+                "BAD_REQUEST",
+                format!("unsupported script language: {language}"),
+            ));
+        }
 
-        Err(status_error("UNIMPLEMENTED", "script runtime not wired"))
+        // The input map arrives as JSON text per value; anything that is not
+        // JSON rides through as a plain string (the reference's fallback).
+        let mut input = serde_json::Map::with_capacity(req.input.len());
+        for (k, raw) in req.input {
+            let value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::String(raw));
+            input.insert(k, value);
+        }
+
+        let started = std::time::Instant::now();
+        let outcome = match language.as_str() {
+            "JAVASCRIPT" => Err("javascript engine not wired yet".to_string()),
+            _ => super::script_runtime::vm::run(&name, &source, &input).await,
+        };
+
+        let mut resp = TestRunScriptResponse {
+            success: outcome.is_ok(),
+            duration_ms: started.elapsed().as_millis() as i64,
+            ..Default::default()
+        };
+        match outcome {
+            Ok(run) => {
+                resp.context = run.context_json().into_iter().collect();
+                if let Some(reason) = run.stop_reason {
+                    resp.success = false;
+                    resp.error = format!("execution stopped: {reason}");
+                }
+            }
+            Err(e) => resp.error = e,
+        }
+        Ok(resp)
     }
 
     async fn list_hook_points(
@@ -246,7 +318,8 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
                     script_count: 0,
                 })
                 .collect(),
-            languages: Vec::new(),
+            // Only Lua has a host behind it; JavaScript is still pending.
+            languages: vec!["LUA".to_string()],
         })
     }
 }
