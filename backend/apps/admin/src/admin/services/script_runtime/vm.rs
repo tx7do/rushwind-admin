@@ -156,8 +156,9 @@ pub async fn run(
     payload: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<RunOutcome, String> {
     match language {
+        LUA => run_lua(script_name, source, payload).await,
         JAVASCRIPT => run_js(script_name, source, payload).await,
-        _ => run_lua(script_name, source, payload).await,
+        other => Err(format!("unsupported script language: {other}")),
     }
 }
 
@@ -573,6 +574,15 @@ function execute() {
             .await
             .unwrap_err();
         assert!(err.contains("timed out"), "got: {err}");
+    }
+
+    /// An unknown language fails at the door instead of falling back to Lua.
+    #[tokio::test]
+    async fn unknown_language_is_rejected() {
+        let err = run("PYTHON", "py", "print(1)", &payload())
+            .await
+            .unwrap_err();
+        assert!(err.contains("unsupported script language"), "got: {err}");
     }
 
     #[test]

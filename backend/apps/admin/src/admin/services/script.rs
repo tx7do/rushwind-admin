@@ -236,9 +236,20 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
                 if source.trim().is_empty() {
                     return Err(status_error("BAD_REQUEST", "script source is required"));
                 }
+                // Validate on the proto value: an unknown enum number would
+                // otherwise fall back to LUA through `language_to_str` and a
+                // typo'd draft would silently run as Lua.
                 let language = match draft.language {
-                    Some(v) => language_to_str(v),
-                    None => "LUA".to_string(),
+                    Some(v) => match mapping::script_language_str(v) {
+                        Some(s) => s.to_string(),
+                        None => {
+                            return Err(status_error(
+                                "BAD_REQUEST",
+                                format!("unsupported script language: {v}"),
+                            ))
+                        }
+                    },
+                    None => super::script_runtime::vm::LUA.to_string(),
                 };
                 (language, name, source)
             }
@@ -543,5 +554,324 @@ mod tests {
             Some(1),
             "clearing source does not bump the version"
         );
+    }
+
+    // ---- test_run ----
+
+    fn draft(language: i32, name: &str, source: &str) -> TestRunScriptRequest {
+        TestRunScriptRequest {
+            target: Some(test_run_script_request::Target::Draft(Script {
+                name: Some(name.into()),
+                language: Some(language),
+                source: Some(source.into()),
+                ..Default::default()
+            })),
+            ..Default::default()
+        }
+    }
+
+    async fn plant_script(
+        db: &sea_orm::DatabaseConnection,
+        name: &str,
+        language: &str,
+        source: &str,
+    ) -> i64 {
+        crate::data::sys_scripts::ActiveModel {
+            name: Set(name.into()),
+            language: Set(Some(language.into())),
+            source: Set(Some(source.into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap()
+        .id
+    }
+
+    /// A saved script runs by id.
+    #[tokio::test]
+    async fn test_run_by_id_runs_the_saved_script() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let id = plant_script(
+            &state.db,
+            "by_id",
+            "LUA",
+            "function execute() return true end",
+        )
+        .await;
+
+        let resp = svc
+            .test_run(
+                ctx(0, 1),
+                TestRunScriptRequest {
+                    target: Some(test_run_script_request::Target::Id(id)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(resp.success);
+        assert!(resp.error.is_empty());
+    }
+
+    /// An unknown id is a 404, not an engine failure.
+    #[tokio::test]
+    async fn test_run_by_unknown_id_is_not_found() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let err = svc
+            .test_run(
+                ctx(0, 1),
+                TestRunScriptRequest {
+                    target: Some(test_run_script_request::Target::Id(4242)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(err.to_string().to_lowercase().contains("not found"));
+    }
+
+    /// A draft runs without being saved.
+    #[tokio::test]
+    async fn test_run_draft_runs_without_saving() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let resp = svc
+            .test_run(
+                ctx(0, 1),
+                draft(0, "draft", "function execute() return true end"),
+            )
+            .await
+            .unwrap();
+        assert!(resp.success);
+        assert_eq!(
+            crate::data::sys_scripts::Entity::find()
+                .count(&state.db)
+                .await
+                .unwrap(),
+            0,
+            "a test run does not persist the draft"
+        );
+    }
+
+    /// The engine never fails the call: a script fault is `success=false`
+    /// with the message, the same as the reference.
+    #[tokio::test]
+    async fn test_run_reports_a_script_fault_in_band() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let resp = svc
+            .test_run(
+                ctx(0, 1),
+                draft(0, "boom", "function execute() error('boom') end"),
+            )
+            .await
+            .unwrap();
+        assert!(!resp.success);
+        assert!(resp.error.contains("boom"));
+    }
+
+    /// A `false` return is a stop, reported with its reason.
+    #[tokio::test]
+    async fn test_run_false_return_is_a_stop() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let resp = svc
+            .test_run(
+                ctx(0, 1),
+                draft(0, "no", "function execute() return false end"),
+            )
+            .await
+            .unwrap();
+        assert!(!resp.success);
+        assert!(resp.error.contains("returned false"));
+    }
+
+    /// `stop` reports its reason and marks the run unsuccessful.
+    #[tokio::test]
+    async fn test_run_stop_reports_the_reason() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let resp = svc
+            .test_run(
+                ctx(0, 1),
+                draft(
+                    0,
+                    "stop",
+                    "function execute() __stop('enough') return true end",
+                ),
+            )
+            .await
+            .unwrap();
+        assert!(!resp.success);
+        assert!(resp.error.contains("enough"));
+    }
+
+    /// Input values arrive as JSON text; a non-JSON value falls back to a
+    /// plain string, and the script sees both.
+    #[tokio::test]
+    async fn test_run_decodes_input_and_returns_the_snapshot() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let mut req = draft(
+            0,
+            "echo",
+            r#"
+function execute()
+  local ctx = __get_ctx()
+  local n = ctx.get("n")
+  local raw = ctx.get("raw")
+  if type(n) ~= "number" or n ~= 7 then error("n not decoded") end
+  if raw ~= "plain" then error("raw not a string") end
+  ctx.set("sum", n + 1)
+  return true
+end
+"#,
+        );
+        req.input = [
+            ("n".to_string(), "7".to_string()),
+            ("raw".to_string(), "plain".to_string()),
+        ]
+        .into_iter()
+        .collect();
+
+        let resp = svc.test_run(ctx(0, 1), req).await.unwrap();
+        assert!(resp.success, "{}", resp.error);
+        assert_eq!(resp.context.get("sum").map(String::as_str), Some("8"));
+        assert_eq!(
+            resp.context.get("raw").map(String::as_str),
+            Some("\"plain\"")
+        );
+    }
+
+    /// JavaScript drafts run through the same face.
+    #[tokio::test]
+    async fn test_run_supports_javascript() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let mut req = draft(
+            1,
+            "js",
+            "function execute() { return __get_ctx().get('n') === 3; }",
+        );
+        req.input = [("n".to_string(), "3".to_string())].into_iter().collect();
+
+        let resp = svc.test_run(ctx(0, 1), req).await.unwrap();
+        assert!(resp.success, "{}", resp.error);
+    }
+
+    /// Missing target / name / source are request errors.
+    #[tokio::test]
+    async fn test_run_rejects_incomplete_requests() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+
+        let err = svc
+            .test_run(ctx(0, 1), TestRunScriptRequest::default())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("target is required"));
+
+        let err = svc
+            .test_run(ctx(0, 1), draft(0, "  ", "return true"))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("name is required"));
+
+        let err = svc
+            .test_run(ctx(0, 1), draft(0, "n", "  "))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("source is required"));
+    }
+
+    /// An unsupported language is rejected before any engine starts.
+    #[tokio::test]
+    async fn test_run_rejects_an_unsupported_language() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        // 9 is outside the generated enum's known values.
+        let err = svc
+            .test_run(ctx(0, 1), draft(9, "py", "print(1)"))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("unsupported script language"));
+    }
+
+    /// A runaway draft is bounded instead of hanging the request.
+    #[tokio::test]
+    async fn test_run_bounds_a_runaway_script() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let resp = svc
+            .test_run(ctx(0, 1), draft(0, "spin", "while true do end"))
+            .await
+            .unwrap();
+        assert!(!resp.success);
+        assert!(
+            resp.error.contains("timed out") || resp.error.contains("quota"),
+            "got: {}",
+            resp.error
+        );
+    }
+
+    /// The duration is always stamped, success or not.
+    #[tokio::test]
+    async fn test_run_stamps_a_duration() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let resp = svc
+            .test_run(
+                ctx(0, 1),
+                draft(0, "d", "function execute() return true end"),
+            )
+            .await
+            .unwrap();
+        assert!(resp.duration_ms >= 0);
+    }
+
+    /// The hook-point list advertises both engines and the render point.
+    #[tokio::test]
+    async fn list_hook_points_advertises_both_languages() {
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let resp = svc.list_hook_points(ctx(0, 1), Empty {}).await.unwrap();
+        assert_eq!(
+            resp.languages,
+            vec!["LUA".to_string(), "JAVASCRIPT".to_string()]
+        );
+        assert!(resp
+            .items
+            .iter()
+            .any(|p| p.name == super::super::script_runtime::PRINT_RENDER_HOOK_POINT));
+        assert!(resp.items.iter().any(|p| p.name == "user.before_create"));
     }
 }
