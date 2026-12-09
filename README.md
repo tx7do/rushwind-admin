@@ -111,7 +111,7 @@ backend/apps/admin/api/fork/     proto 契约·fork 模块树（fork 自有，�
 backend/apps/admin               build.rs 构建期生成（crate::proto 面）
         ├── ROUTES 路由表（309 条，含 additional_bindings）
         ├── 错误状态表（490 条 reason → HTTP 状态映射）
-        ├── 服务 trait（59 个服务面 · 286 个方法）+ mounts 挂载胶水
+        ├── 服务 trait + mounts 挂载胶水
         └── protojson 编解码（金样测试锁定）
         ▼
 backend/apps/admin/src/admin/     手写服务实现挂到生成的 trait 上（上行同步落点）
@@ -128,7 +128,7 @@ frontend/admin/fork/              fork TS 客户端 + OpenAPI 资产（gen-artif
       → 数据层租户规则（平台视图全见 / 租户视图强制 tenant_id / 系统视图旁路）→ PostgreSQL
 ```
 
-横切关注点不写进业务代码：认证在鉴权门、行级隔离在 Viewer 派生的查询谓词、字段级权限在服务端响应裁剪、六类审计在中间件层——业务代码“看不见”它们，但每条路径都在覆盖之下。
+这些横切逻辑都不在业务代码里：认证在鉴权门，行级隔离在 Viewer 派生的查询谓词，字段级权限在响应裁剪，六类审计在中间件层。业务代码里看不到它们，但每条请求都会经过。
 
 ### 一个生命周期，四个 transport
 
@@ -139,7 +139,7 @@ frontend/admin/fork/              fork TS 客户端 + OpenAPI 资产（gen-artif
 | 任务 worker | —（无监听端口） | 消费 Postgres 队列：消息广播扇出、审计归档、定时备份等异步任务 |
 | cron 生产者 | —（无监听端口） | 周期投递任务：租户到期扫描、审计归档、sys_tasks 表驱动的用户任务 |
 
-### 生成物与手写物
+### 生成物与手写代码
 
 | 位置 | 产生方式 | 能否手改 |
 |------|---------|---------|
@@ -185,11 +185,11 @@ frontend/admin/fork/              fork TS 客户端 + OpenAPI 资产（gen-artif
 - 审批流引擎：框架仓 [rushwind-flow](https://github.com/tx7do/rushwind) 承载令牌状态机、图遍历、网关与子流程语义（零第三方依赖），本仓写宿主侧 SPI 适配——流程定义（设计器画布 JSON，发布前经引擎全量校验）、申请提交、审批（通过 / 驳回 / 转办 / 加签）、撤回、我的待办 / 已办 / 我发起的、审批委托、请假单示例业务。引擎无锁、按实例串行化、状态机由持久化驱动；每小时超时扫描按 24h 催办 / 72h 升级
 - NL2SQL（智能问数）按显式边界声明 NOT_IMPLEMENTED：其四重只读护栏链（表白名单 / LIMIT 钳制 / 语句只读校验 / 租户后置 fail-closed）须整链落地后才放行生成 SQL 执行
 
-**进行中 / 规划**
+**进行中**
 
-- 出站投递：SMTP / WEBHOOK / SMS 三渠道真实 sender 与台账实投已上线（EXT 渠道待接）；告警周期扫描、事务性邮件按用户偏好语言渲染仍在路上
-- 站内信的实时 SSE 下发已接入（消息管理发送面，指定收件人与全员直发均随投随推）；通知规则 / 告警触发面与全员广播队列投递的 SSE 下发、审计日志归档导出仍在路上
-- 文件域入知识库（UploadDocFile）
+- 出站投递：EXT 渠道 sender 未接；告警周期扫描、事务性邮件按用户偏好语言渲染未做
+- SSE 下发：消息管理的发送面已接入；通知规则 / 告警触发面和全员广播队列投递的下发未做；审计日志归档导出未做
+- 文件上传入知识库（UploadDocFile）未做
 
 ---
 
@@ -363,23 +363,23 @@ rushwind-admin/
 │   ├── testbed/
 │   │   └── admin-diff/             # URL 驱动的差分台架（对拍 Go 参考实现；corpus/exemptions/compose 同址）
 │   └── apps/
-│       └── admin/                  # ★ 唯一的产品应用：一个 crate，一个二进制
+│       └── admin/                  # 唯一的产品应用：一个 crate，一个二进制
 │           ├── api/                # 应用的契约工作区（一个 buf.yaml + 一个 buf.lock）
-│           │   ├── protos/         #   admin 契约树（★ 上行同步落点，MANIFEST 校验门）
-│           │   ├── fork/protos/    #   fork 模块契约树（★ fork 自有，自由编辑）
+│           │   ├── protos/         #   admin 契约树（上行同步落点，MANIFEST 校验门）
+│           │   ├── fork/protos/    #   fork 模块契约树（fork 自有，自由编辑）
 │           │   └── sync-protos.sh  #   契约同步与校验脚本
 │           ├── src/
 │           │   ├── main.rs         #   装配：迁移链→种子→route packs→cron/sse/tasks（每模块四行）
 │           │   ├── proto/          #   契约面（生成：类型/池/gen 各 face）
-│           │   ├── admin/          #   ★ 上行同步机房：61 服务 + 数据层 + 路由边 + 审计（fork 只读）
-│           │   └── modules/        #   ★ fork 自有的一切（copy-rename template 起步）
+│           │   ├── admin/          #   上行同步落点：61 服务 + 数据层 + 路由边 + 审计（fork 只读）
+│           │   └── modules/        #   fork 自有代码（copy-rename template 起步）
 │           └── tests/              #   线契约守卫 + 模板守卫 + 等值守卫
 ├── frontend/                       # 三套前端同步快照（sync-frontend.sh + 双清单门 + RushWind 品牌覆写）
 ├── docs/                           # 项目文档（教程 tutorial / 索引 README / logging / binding-spec / development-plan / operator-matrix / screenshots）
 └── .github/workflows/              # CI（契约同步门 + 三道前端快照门 + fmt / clippy / test）
 ```
 
-所有权一句话：**上行同步只落 `src/admin/` 与 `api/protos/`；你的一切代码活在 `src/modules/`、`api/fork/protos/` 和 `main.rs` 的装配行里。**
+所有权规则：**上行同步只落 `src/admin/` 与 `api/protos/`；自己的代码写在 `src/modules/`、`api/fork/protos/` 和 `main.rs` 的装配行里。**
 
 ---
 
