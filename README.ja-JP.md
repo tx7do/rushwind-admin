@@ -11,6 +11,8 @@
 [![Vue](https://img.shields.io/badge/Vue-3.x-4FC08D?logo=vuedotjs)](https://vuejs.org/)
 [![React](https://img.shields.io/badge/React-19.x-61DAFB?logo=react)](https://react.dev/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker)](https://www.docker.com/)
+[![last commit](https://img.shields.io/github/last-commit/tx7do/rushwind-admin?label=last%20commit&color=8A8A2E)](https://github.com/tx7do/rushwind-admin/commits)
+[![PRs Welcome](https://img.shields.io/badge/PRs-Welcome-2EA043)](https://github.com/tx7do/rushwind-admin/pulls)
 
 [English](./README.en-US.md) | [中文](./README.md) | **日本語**
 
