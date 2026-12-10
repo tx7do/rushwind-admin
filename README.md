@@ -479,7 +479,7 @@ Bug 反馈、功能建议与使用问题请走 [Issue](../../issues)——公开
 ## 联系我们
 
 - 微信个人号：`yang_lin_bo`（备注：`rushwind-admin`）
-- 掘金专栏：[rushwind-admin](https://juejin.cn/column/7541283508041826367)
+- 官方网站：[RushWind Admin 介绍](https://www.gowind.cloud/rushwind/intro.html#_1-3-rushwind-admin-%E4%BC%81%E4%B8%9A%E7%BA%A7%E5%90%8E%E5%8F%B0)
 
 ## 致谢
 

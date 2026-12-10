@@ -479,7 +479,7 @@ Bug reports, feature requests and usage questions belong in [Issues](../../issue
 ## Contact
 
 - WeChat: `yang_lin_bo` (note: `rushwind-admin`)
-- Juejin column: <https://juejin.cn/column/7541283508041826367>
+- Official site: <https://www.gowind.cloud/rushwind/intro.html#_1-3-rushwind-admin-%E4%BC%81%E4%B8%9A%E7%BA%A7%E5%90%8E%E5%8F%B0>
 
 ## Acknowledgements
 

@@ -479,7 +479,7 @@ RushWind Admin への貢献を歓迎します。コード貢献、問題報告�
 ## お問い合わせ
 
 - WeChat（個人）：`yang_lin_bo`（備考：`rushwind-admin`）
-- 掘金コラム：<https://juejin.cn/column/7541283508041826367>
+- 公式サイト：<https://www.gowind.cloud/rushwind/intro.html#_1-3-rushwind-admin-%E4%BC%81%E4%B8%9A%E7%BA%A7%E5%90%8E%E5%8F%B0>
 
 ## 謝辞
 
