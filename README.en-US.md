@@ -20,6 +20,16 @@
 
 ---
 
+## Core Architecture in 30 Seconds
+
+<div align="center">
+  <img src="./docs/diagrams/core-architecture.en-US.svg" width="960" alt="Core architecture: the Protobuf contract generates the route table, service traits, error-status table and TypeScript clients at build time; a single Rust binary carries REST, SSE, a task worker and cron; a request passes the binding layer, the auth gate, the generated handler, Service and Repo; the data layer derives query predicates from the platform / tenant / system views to isolate tenants, on top of PostgreSQL, Redis and MinIO; the frontend is a pick-one choice between React, Vue Element Plus and Vue Vben" />
+</div>
+
+Four things to take away: the **contract** is the single source of truth, the **backend** is one Rust binary, **isolation** lives in the data layer, and the **frontend** is a pick-one choice. For a layer-by-layer walkthrough see [Architecture](#architecture) and [Tutorial chapter 1: architecture overview](./docs/tutorial/01-architecture-overview.md).
+
+---
+
 ## Highlights
 
 - **Three frontends, pick one — not a three-in-one bundle**: `Vue3 Vben` (Ant Design Vue), `Vue3 Element Plus` and `React19 Antd` are **three parallel implementations of the same backend**, so teams on different stacks each get the one that suits them — **each team takes one, each deployment runs one**. Every edition has its own package root and deploy scripts and depends on nothing else; once you pick one, the other two directories can be deleted
@@ -335,7 +345,7 @@ rushwind-admin/
 │   ├── README.md                   # frontend directory notes (zero-change contract and snapshot discipline)
 │   └── admin/                      # the pick-one frontends (react / vue-element / vue-vben, snapshots + dual manifests)
 │       └── brand/                  # brand overlay (logo / favicon / sign-in art and copy)
-├── docs/                           # project docs (tutorial / doc index / logging / binding-spec / development-plan / operator-matrix / brand / screenshots)
+├── docs/                           # project docs (tutorial / doc index / logging / binding-spec / development-plan / operator-matrix / brand / diagrams / screenshots)
 ├── .github/workflows/              # CI (contract sync gate + three frontend snapshot gates + fmt / clippy / test)
 ├── CONTRIBUTING.md                 # contributing guide (contract sync conventions, ownership rules, commit conventions)
 ├── SECURITY.md                     # security policy and vulnerability reporting

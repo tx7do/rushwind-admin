@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 546" width="960" height="546" role="img" aria-label="RushWind Admin 核心架构图">
+<title>RushWind Admin 核心架构图</title>
+<style>text{font-family:-apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", sans-serif;fill:#e6edf3}.b{font-weight:600}.m{fill:#9aa8bb}.f{fill:#71829b}.cf{fill:#c7d2fe}.fe{fill:#7dd3fc}.be{fill:#f6a65c}.is{fill:#5eead4}</style>
+<defs><linearGradient id='bg' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#111c31'/><stop offset='1' stop-color='#0a0f1e'/></linearGradient><linearGradient id='band' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='#818cf8' stop-opacity='.18'/><stop offset='1' stop-color='#818cf8' stop-opacity='.04'/></linearGradient><linearGradient id='strip' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='#f0883e' stop-opacity='.17'/><stop offset='1' stop-color='#f0883e' stop-opacity='.03'/></linearGradient><linearGradient id='gf' gradientUnits='userSpaceOnUse' x1='34' y1='0' x2='172' y2='0'><stop offset='0' stop-color='#38bdf8' stop-opacity='.95'/><stop offset='1' stop-color='#38bdf8' stop-opacity='0'/></linearGradient><linearGradient id='gb' gradientUnits='userSpaceOnUse' x1='312' y1='0' x2='450' y2='0'><stop offset='0' stop-color='#f0883e' stop-opacity='.95'/><stop offset='1' stop-color='#f0883e' stop-opacity='0'/></linearGradient><linearGradient id='gi' gradientUnits='userSpaceOnUse' x1='682' y1='0' x2='820' y2='0'><stop offset='0' stop-color='#2dd4bf' stop-opacity='.95'/><stop offset='1' stop-color='#2dd4bf' stop-opacity='0'/></linearGradient></defs>
+<rect x="0.5" y="0.5" width="959" height="545" rx="14" fill="url(#bg)" stroke="#31405c" stroke-width="1"/>
+<rect x="22" y="22" width="916" height="61" rx="10" fill="url(#band)" stroke="#818cf8" stroke-width="1" stroke-opacity="0.38"/>
+<rect x="40" y="42" width="55.44" height="21" rx="10.5" fill="#818cf8" fill-opacity="0.18" stroke="#818cf8" stroke-width="1" stroke-opacity="0.55"/>
+<text x="67.72" y="56.82" font-size="12" class="b cf" text-anchor="middle">契约层</text>
+<text x="107.44" y="59.7" font-size="20" class="b">Protobuf 唯一 API 契约</text>
+<line x1="337.73" y1="40.5" x2="337.73" y2="64.5" stroke="#3b4a63" stroke-width="1"/>
+<text x="351.73" y="57.54" font-size="14" class="m">构建期确定性生成 · 仓库里没有一条手写路由</text>
+<circle cx="122" cy="84" r="2.8" fill="#818cf8" fill-opacity="1" stroke="#818cf8" stroke-opacity="1"/>
+<line x1="122" y1="86" x2="122" y2="129" stroke="#818cf8" stroke-width="1.5" stroke-opacity="0.75"/>
+<polygon points="117,128.5 127,128.5 122,134.5" fill="#818cf8" fill-opacity="0.9"/>
+<text x="133" y="113.86" font-size="13.5" class="cf">TypeScript 客户端</text>
+<circle cx="458" cy="84" r="2.8" fill="#818cf8" fill-opacity="1" stroke="#818cf8" stroke-opacity="1"/>
+<line x1="458" y1="86" x2="458" y2="129" stroke="#818cf8" stroke-width="1.5" stroke-opacity="0.75"/>
+<polygon points="453,128.5 463,128.5 458,134.5" fill="#818cf8" fill-opacity="0.9"/>
+<text x="469" y="113.86" font-size="13.5" class="cf">路由表 · 服务 trait + 挂载胶水 · 错误状态表</text>
+<rect x="22" y="135" width="200" height="321" rx="10" fill="#ffffff" fill-opacity="0.04" stroke="#3b4a63" stroke-width="1"/>
+<rect x="34" y="134.25" width="138" height="2.5" rx="1.25" fill="url(#gf)"/>
+<text x="36" y="163" font-size="17" class="b fe">前端 · 三选一</text>
+<rect x="36" y="181" width="172" height="63" rx="8" fill="#ffffff" fill-opacity="0.04" stroke="#ffffff" stroke-width="1" stroke-opacity="0.1"/>
+<rect x="37" y="193" width="2.5" height="39" rx="1.25" fill="#38bdf8" fill-opacity="0.6"/>
+<text x="49" y="208" font-size="15.5" class="b">React 19</text>
+<text x="49" y="228" font-size="13" class="m">Ant Design V6</text>
+<rect x="36" y="252" width="172" height="63" rx="8" fill="#ffffff" fill-opacity="0.04" stroke="#ffffff" stroke-width="1" stroke-opacity="0.1"/>
+<rect x="37" y="264" width="2.5" height="39" rx="1.25" fill="#38bdf8" fill-opacity="0.6"/>
+<text x="49" y="279" font-size="15.5" class="b">Vue 3</text>
+<text x="49" y="299" font-size="13" class="m">Element Plus</text>
+<rect x="36" y="323" width="172" height="63" rx="8" fill="#ffffff" fill-opacity="0.04" stroke="#ffffff" stroke-width="1" stroke-opacity="0.1"/>
+<rect x="37" y="335" width="2.5" height="39" rx="1.25" fill="#38bdf8" fill-opacity="0.6"/>
+<text x="49" y="350" font-size="15.5" class="b">Vue 3 · Vben Admin</text>
+<text x="49" y="370" font-size="13" class="m">Ant Design Vue</text>
+<line x1="36" y1="396" x2="208" y2="396" stroke="#3b4a63" stroke-width="1" stroke-opacity="0.7"/>
+<text x="36" y="420" font-size="13" class="m">同一份契约，</text>
+<text x="36" y="438" font-size="13" class="m">每个团队只取一套</text>
+<rect x="300" y="135" width="316" height="321" rx="10" fill="#ffffff" fill-opacity="0.04" stroke="#3b4a63" stroke-width="1"/>
+<rect x="312" y="134.25" width="138" height="2.5" rx="1.25" fill="url(#gb)"/>
+<text x="314" y="163" font-size="17" class="b be">后端 · Rust 单二进制</text>
+<text x="314" y="186" font-size="13" class="m">RushWind 框架 · axum 0.8 · tokio</text>
+<circle cx="324" cy="217" r="10" fill="#f0883e" fill-opacity="0.18" stroke="#f0883e" stroke-opacity="0.7"/>
+<text x="324" y="221.5" font-size="12.5" class="b be" text-anchor="middle">1</text>
+<text x="346" y="222.22" font-size="14.5" class="b">绑定层</text>
+<text x="346" y="250" font-size="13" class="m">protojson 绑定，失败即 400，先于鉴权</text>
+<circle cx="324" cy="267" r="10" fill="#f0883e" fill-opacity="0.18" stroke="#f0883e" stroke-opacity="0.7"/>
+<text x="324" y="271.5" font-size="12.5" class="b be" text-anchor="middle">2</text>
+<text x="346" y="272.22" font-size="14.5" class="b">鉴权门</text>
+<text x="346" y="300" font-size="13" class="m">JWT RS256 + Redis 会话</text>
+<text x="346" y="318" font-size="13" class="m">→ 租户检查 → RBAC 授权</text>
+<circle cx="324" cy="335" r="10" fill="#f0883e" fill-opacity="0.18" stroke="#f0883e" stroke-opacity="0.7"/>
+<text x="324" y="339.5" font-size="12.5" class="b be" text-anchor="middle">3</text>
+<text x="346" y="340.22" font-size="14.5" class="b">生成 handler → Service → Repo</text>
+<text x="346" y="368" font-size="13" class="m">业务代码里没有横切逻辑</text>
+<line x1="324" y1="231" x2="324" y2="253" stroke="#f0883e" stroke-width="1.2" stroke-opacity="0.35"/>
+<line x1="324" y1="281" x2="324" y2="321" stroke="#f0883e" stroke-width="1.2" stroke-opacity="0.35"/>
+<rect x="314" y="382" width="288" height="60" rx="8" fill="#f0883e" fill-opacity="0.07" stroke="#f0883e" stroke-width="1" stroke-opacity="0.5" stroke-dasharray="4 3"/>
+<text x="326" y="407" font-size="12.5" class="b be">横切</text>
+<text x="364" y="407" font-size="13" class="m">六类审计 · 字段级权限裁剪</text>
+<text x="326" y="425" font-size="13" class="m">动态 RBAC 热更</text>
+<rect x="670" y="135" width="268" height="321" rx="10" fill="#ffffff" fill-opacity="0.04" stroke="#3b4a63" stroke-width="1"/>
+<rect x="682" y="134.25" width="138" height="2.5" rx="1.25" fill="url(#gi)"/>
+<text x="684" y="163" font-size="17" class="b is">多租户隔离</text>
+<text x="684" y="186" font-size="13" class="m">数据层 · Viewer 派生查询谓词</text>
+<rect x="684" y="203" width="240" height="87" rx="8" fill="#ffffff" fill-opacity="0.04" stroke="#ffffff" stroke-width="1" stroke-opacity="0.1"/>
+<circle cx="697" cy="224.5" r="2.8" fill="#2dd4bf" fill-opacity="0.95" stroke="#2dd4bf" stroke-opacity="1"/>
+<text x="708" y="229.54" font-size="14">平台视图</text>
+<text x="912" y="229.36" font-size="13.5" class="m" text-anchor="end">全见</text>
+<circle cx="697" cy="247.5" r="2.8" fill="#2dd4bf" fill-opacity="0.95" stroke="#2dd4bf" stroke-opacity="1"/>
+<text x="708" y="252.54" font-size="14">租户视图</text>
+<text x="912" y="252.36" font-size="13.5" class="m" text-anchor="end">强制 tenant_id</text>
+<circle cx="697" cy="270.5" r="2.8" fill="#2dd4bf" fill-opacity="0.95" stroke="#2dd4bf" stroke-opacity="1"/>
+<text x="708" y="275.54" font-size="14">系统视图</text>
+<text x="912" y="275.36" font-size="13.5" class="m" text-anchor="end">旁路</text>
+<polyline points="685.5,306.5 688.8,309.9 694,303.6" fill="none" stroke="#2dd4bf" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="701" y="313.68" font-size="13" class="m">写入防伪造租户</text>
+<polyline points="685.5,327.5 688.8,330.9 694,324.6" fill="none" stroke="#2dd4bf" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="701" y="334.68" font-size="13" class="m">更新 / 删除强制租户谓词</text>
+<text x="684" y="365" font-size="12" class="f">存储</text>
+<rect x="684" y="376.5" width="11" height="11" rx="3" fill="#ffffff" fill-opacity="0.1" stroke="#ffffff" stroke-width="1" stroke-opacity="0.22"/>
+<text x="704" y="386.86" font-size="13.5" class="b">PostgreSQL</text>
+<text x="785.27" y="386.68" font-size="13" class="f">·</text>
+<text x="796.2" y="386.68" font-size="13" class="m">SeaORM</text>
+<rect x="684" y="400.5" width="11" height="11" rx="3" fill="#ffffff" fill-opacity="0.1" stroke="#ffffff" stroke-width="1" stroke-opacity="0.22"/>
+<text x="704" y="410.86" font-size="13.5" class="b">Redis</text>
+<text x="746.01" y="410.68" font-size="13" class="f">·</text>
+<text x="756.94" y="410.68" font-size="13" class="m">会话 / 验证码</text>
+<rect x="684" y="424.5" width="11" height="11" rx="3" fill="#ffffff" fill-opacity="0.1" stroke="#ffffff" stroke-width="1" stroke-opacity="0.22"/>
+<text x="704" y="434.86" font-size="13.5" class="b">MinIO</text>
+<text x="751.54" y="434.68" font-size="13" class="f">·</text>
+<text x="762.47" y="434.68" font-size="13" class="m">对象存储</text>
+<line x1="238" y1="231" x2="287" y2="231" stroke="#93a4bc" stroke-width="1.5"/>
+<polygon points="286,226.5 286,235.5 291.5,231" fill="#93a4bc"/>
+<text x="265" y="222" font-size="12.5" class="m" text-anchor="middle">REST :7788</text>
+<text x="265" y="251" font-size="12.5" class="m" text-anchor="middle">SSE :7789</text>
+<line x1="628" y1="231" x2="657" y2="231" stroke="#93a4bc" stroke-width="1.5"/>
+<polygon points="656,226.5 656,235.5 661.5,231" fill="#93a4bc"/>
+<rect x="22" y="472" width="916" height="52" rx="10" fill="url(#strip)" stroke="#f0883e" stroke-width="1" stroke-opacity="0.35"/>
+<text x="40" y="503.04" font-size="14" class="b be">一个进程，四个 transport</text>
+<line x1="225.48" y1="486" x2="225.48" y2="510" stroke="#3b4a63" stroke-width="1"/>
+<rect x="243.48" y="484" width="91.48" height="28" rx="14" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-width="1" stroke-opacity="0.14"/>
+<text x="289.22" y="502.86" font-size="13.5" text-anchor="middle">REST :7788</text>
+<rect x="342.96" y="484" width="83.18" height="28" rx="14" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-width="1" stroke-opacity="0.14"/>
+<text x="384.55" y="502.86" font-size="13.5" text-anchor="middle">SSE :7789</text>
+<rect x="434.14" y="484" width="98.38" height="28" rx="14" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-width="1" stroke-opacity="0.14"/>
+<text x="483.34" y="502.86" font-size="13.5" text-anchor="middle">任务 worker</text>
+<rect x="540.53" y="484" width="51.54" height="28" rx="14" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-width="1" stroke-opacity="0.14"/>
+<text x="566.3" y="502.86" font-size="13.5" text-anchor="middle">cron</text>
+</svg>

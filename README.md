@@ -20,6 +20,16 @@
 
 ---
 
+## 30 秒看懂核心架构
+
+<div align="center">
+  <img src="./docs/diagrams/core-architecture.zh-CN.svg" width="960" alt="核心架构图：Protobuf 契约在构建期生成路由表、服务 trait、错误状态表和 TypeScript 客户端；Rust 单二进制承载 REST、SSE、任务 worker 与 cron；请求依次经过绑定层、鉴权门、生成 handler、Service、Repo；数据层按平台 / 租户 / 系统三态视图派生查询谓词做多租户隔离，落到 PostgreSQL、Redis、MinIO；前端为 React、Vue Element Plus、Vue Vben 三选一" />
+</div>
+
+四个要点：**契约**是唯一事实源，**后端**是一个 Rust 二进制，**隔离**落在数据层，**前端**三选一。逐层拆解见[架构](#架构)与[教程第一章：架构全景](./docs/tutorial/01-architecture-overview.md)。
+
+---
+
 ## 项目亮点
 
 - **前端三选一，不是三合一**：`Vue3 Vben`（Ant Design Vue）、`Vue3 Element Plus`、`React19 Antd` 是同一套后端的**三个并列实现**，为的是让用不同技术栈的团队都能拿到自己顺手的那一套——**每个团队只取一套，一次部署只跑一套**。三端各自独立包根、独立部署脚本、互不依赖，选定后另外两个目录可以直接删
@@ -335,7 +345,7 @@ rushwind-admin/
 │   ├── README.md                   # 前端目录说明（零改动兼容契约与快照纪律）
 │   └── admin/                      # 三选一前端（react / vue-element / vue-vben，快照 + 双清单门）
 │       └── brand/                  # 品牌覆写层（logo / favicon / 登录页插画与文案）
-├── docs/                           # 项目文档（教程 tutorial / 索引 README / logging / binding-spec / development-plan / operator-matrix / brand / screenshots）
+├── docs/                           # 项目文档（教程 tutorial / 索引 README / logging / binding-spec / development-plan / operator-matrix / brand / diagrams / screenshots）
 ├── .github/workflows/              # CI（契约同步门 + 三道前端快照门 + fmt / clippy / test）
 ├── CONTRIBUTING.md                 # 贡献指南（契约同步约定、所有权规则、提交规范）
 ├── SECURITY.md                     # 安全策略与漏洞上报

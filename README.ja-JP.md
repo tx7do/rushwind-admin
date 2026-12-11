@@ -20,6 +20,16 @@
 
 ---
 
+## 30 秒でわかるコアアーキテクチャ
+
+<div align="center">
+  <img src="./docs/diagrams/core-architecture.ja-JP.svg" width="960" alt="コアアーキテクチャ図：Protobuf 契約からルートテーブル・サービス trait・エラーステータステーブル・TypeScript クライアントをビルド時に生成。Rust 単一バイナリが REST・SSE・タスク worker・cron を担う。リクエストはバインディング層 → 認証ゲート → 生成 handler → Service → Repo を通る。データ層はプラットフォーム / テナント / システムの 3 つのビューからクエリ述語を派生させてマルチテナント分離を行い、PostgreSQL・Redis・MinIO の上に載る。フロントエンドは React / Vue Element Plus / Vue Vben の三択" />
+</div>
+
+押さえておくのは 4 つ：**契約**が唯一の事実源、**バックエンド**は Rust の 1 バイナリ、**分離**はデータ層で行う、**フロントエンド**は三択。層ごとの解説は[アーキテクチャ](#アーキテクチャ)と[チュートリアル第 1 章：アーキテクチャ概観](./docs/tutorial/01-architecture-overview.md)を参照。
+
+---
+
 ## プロジェクトのハイライト
 
 - **3 種類のフロントエンド、三択であり三合一ではない**：`Vue3 Vben`（Ant Design Vue）、`Vue3 Element Plus`、`React19 Antd` は**同一バックエンドに対する 3 つの並列実装**であり、スタックの異なるチームがそれぞれに合うものを選べる —— **各チームが 1 つ、各デプロイが 1 つ**。各エディションは独立したパッケージルートとデプロイスクリプトを持ち、他に依存しない。1 つに決めたら残り 2 つのディレクトリは削除してよい
@@ -335,7 +345,7 @@ rushwind-admin/
 │   ├── README.md                   # フロントエンドディレクトリの説明（無改変契約とスナップショット規律）
 │   └── admin/                      # 三択フロントエンド（react / vue-element / vue-vben、スナップショット + 双マニフェスト）
 │       └── brand/                  # ブランドオーバーレイ（ロゴ / favicon / ログイン画面素材とコピー）
-├── docs/                           # プロジェクトドキュメント（tutorial / 索引 README / logging / binding-spec / development-plan / operator-matrix / brand / screenshots）
+├── docs/                           # プロジェクトドキュメント（tutorial / 索引 README / logging / binding-spec / development-plan / operator-matrix / brand / diagrams / screenshots）
 ├── .github/workflows/              # CI（契約同期ゲート + 3 フロントエンドスナップショットゲート + fmt / clippy / test）
 ├── CONTRIBUTING.md                 # コントリビューションガイド（契約同期の規約、所有権ルール、コミット規約）
 ├── SECURITY.md                     # セキュリティポリシーと脆弱性報告
