@@ -508,3 +508,9 @@ JetBrains に無料のオープンソースライセンスを提供いただき�
    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=tx7do%2Frushwind-admin&type=date&legend=top-left" />
  </picture>
 </a>
+
+<div align="center">
+
+**其疾如風。**——『孫子兵法』軍争篇
+
+</div>

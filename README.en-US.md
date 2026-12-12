@@ -508,3 +508,9 @@ Thanks to JetBrains for providing free open-source licenses.
    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=tx7do%2Frushwind-admin&type=date&legend=top-left" />
  </picture>
 </a>
+
+<div align="center">
+
+**"Swift as the wind."** — Sun Tzu, *The Art of War* (「其疾如風」)
+
+</div>
