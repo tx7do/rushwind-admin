@@ -35,6 +35,18 @@ overlay 与替换表路径随之上移；旧 monorepo 路径（packages/@core、
 | 品牌文案（偏好默认值 companyName/companySiteLink / 版权组件默认值 / 构建产物 license 横幅 / `VITE_APP_TITLE` / `VITE_APP_NAMESPACE`） | `apply-brand.sh` vue-vben 分支内逐条显式 sed 替换；目标文件分别为 `framework/core/preferences/config.ts`、`framework/effects/layouts/basic/copyright/copyright.vue`、`build-config/vite-config/src/plugins/license.ts`、根 `.env`。monorepo 时代随偏好默认值一起替换的 vitest 测试快照（config.test.ts.snap）在上游单包重构中已不存在，替换表不再携带 |
 | `src/locales/langs/{zh-CN,en-US}/authentication.json`（登录页标题与副标题） | `overlay/vue-vben/` 整文件覆盖。上游单包化时删掉了该词条文件，但 `src/layouts/auth.vue` 仍在取 `authentication.pageTitle` / `authentication.pageDesc`，两个 key 双双悬空（`pageDesc` 从未有过词条）；overlay 在这里同时补齐两端语言 |
 
+## tools/ 生成脚本
+
+- `make-favicon.py` —— 几何**单一源**：徽章与白笔画的程序化栅格化引擎
+  （4× 超采样、圆盘并集描边、预乘 alpha 降采样、四角 alpha=0 断言），
+  含全量标（FULL）与 favicon 变体（FAVICON）两套构图参数。
+- `make-logo.py` / `make-pwa-icons.py` —— 消费单一源，产出侧边栏 logo
+  （200px）与 vben PWA 图标（192/512）。
+- `export-rushwind-logo.py` —— 家族铺开出口：把母版 SVG 与 PNG 全套
+  （icon-512/192、favicon-{48,32,16}、apple-touch-180、icon-512-cropped）
+  一键导出到 rushwind 框架仓 `assets/logo/`，并生成 light/mono/mono-inverse
+  与两份 lockup 的 SVG 变体（框架仓 README 有登记）。
+
 ## 刻意**不替换**的
 
 - `GOWIND_CRYPTO_KEY` 环境变量名（各前端生成客户端）——功能性标识符，
