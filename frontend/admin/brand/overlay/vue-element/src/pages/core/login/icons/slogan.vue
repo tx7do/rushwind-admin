@@ -1,9 +1,8 @@
 <template>
-  <!-- 品牌标识「锐风 RushWind」v2 登录页插画（RushWind 框架仓 assets/logo，R 字单标）：
-       R 字主标 + 能量流光沿笔画巡航（自左下向右上，与品牌渐变同向）+ 呼吸辉光 +
-       双层对旋虚线环流 + 双彗星弧光反向绕行 + 四向漂移风痕 + 尾羽周期性呼出阵风。
-       色板同源 RushWind 品牌：Wind Teal #2DD4BF → Wind Sky #38BDF8 → Wind Indigo #818CF8，
-       渐变方向固定左下 → 右上（与「风掠过」方向一致）。
+  <!-- 品牌标识「锐风 RushWind」v3 登录页插画（几何同源 docs/brand/rushwind-icon.svg 主标）：
+       R 字主标（外层斜切主干 + 内层螺旋回旋 + 双道风线）+ 能量流光沿笔画巡航 +
+       呼吸辉光 + 双层对旋虚线环流 + 双彗星弧光反向绕行 + 四向漂移风痕 + 尾羽周期性呼出阵风。
+       色板同源品牌蓝：#1978F3 → #0450C2，渐变方向与徽章一致（左上 → 右下）。
        全部动效走 CSS keyframes，prefers-reduced-motion 下整体静止；
        浮动动效由父级样式提供（login 页 .slogan-icon 的 slogan-float）。 -->
   <svg
@@ -17,19 +16,22 @@
       <linearGradient
         id="rw-slogan-grad"
         gradientUnits="userSpaceOnUse"
-        x1="96"
-        y1="410"
-        x2="470"
-        y2="110"
+        x1="0"
+        y1="0"
+        x2="512"
+        y2="512"
       >
-        <stop offset="0" stop-color="#2DD4BF" />
-        <stop offset="0.5" stop-color="#38BDF8" />
-        <stop offset="1" stop-color="#818CF8" />
+        <stop offset="0" stop-color="#1978F3" />
+        <stop offset="1" stop-color="#0450C2" />
       </linearGradient>
       <radialGradient id="rw-slogan-glow" cx="0.5" cy="0.5" r="0.5">
-        <stop offset="0" stop-color="#38BDF8" stop-opacity="0.14" />
-        <stop offset="1" stop-color="#38BDF8" stop-opacity="0" />
+        <stop offset="0" stop-color="#1978F3" stop-opacity="0.14" />
+        <stop offset="1" stop-color="#1978F3" stop-opacity="0" />
       </radialGradient>
+      <!-- 斜切间隙：外层主干右下弧端裁出与内层螺旋臂的干净分界（同 rushwind-icon.svg） -->
+      <clipPath id="rw-slogan-rclip">
+        <path d="M 0 0 H 512 V 325 L 285 325 L 250 265 L 512 265 V 512 H 0 Z" />
+      </clipPath>
     </defs>
 
     <!-- 呼吸辉光 -->
@@ -42,7 +44,7 @@
       cy="250"
       r="246"
       fill="none"
-      stroke="#38BDF8"
+      stroke="#4D94F5"
       stroke-opacity="0.07"
       stroke-width="1.5"
       stroke-dasharray="2 16"
@@ -54,21 +56,21 @@
       cy="250"
       r="212"
       fill="none"
-      stroke="#2DD4BF"
+      stroke="#1978F3"
       stroke-opacity="0.14"
       stroke-width="1.5"
       stroke-dasharray="3 13"
       stroke-linecap="round"
     />
 
-    <!-- 双彗星弧光：外圈青色正向、内圈靛色反向，绕环巡航 -->
+    <!-- 双彗星弧光：外圈亮蓝正向、内圈深蓝反向，绕环巡航 -->
     <circle
       class="rw-comet1"
       cx="280"
       cy="250"
       r="246"
       fill="none"
-      stroke="#2DD4BF"
+      stroke="#1978F3"
       stroke-opacity="0.8"
       stroke-width="5"
       stroke-linecap="round"
@@ -80,7 +82,7 @@
       cy="250"
       r="212"
       fill="none"
-      stroke="#818CF8"
+      stroke="#0450C2"
       stroke-opacity="0.65"
       stroke-width="4"
       stroke-linecap="round"
@@ -89,18 +91,18 @@
 
     <!-- 轨道光点 -->
     <g class="rw-orbit">
-      <circle cx="280" cy="95" r="4.5" fill="#2DD4BF" opacity="0.55" />
-      <circle cx="280" cy="405" r="3" fill="#818CF8" opacity="0.45" />
+      <circle cx="280" cy="95" r="4.5" fill="#1978F3" opacity="0.55" />
+      <circle cx="280" cy="405" r="3" fill="#0450C2" opacity="0.45" />
     </g>
     <g class="rw-orbit2">
-      <circle cx="435" cy="250" r="3.5" fill="#38BDF8" opacity="0.4" />
+      <circle cx="435" cy="250" r="3.5" fill="#4D94F5" opacity="0.4" />
     </g>
 
     <!-- 四向漂移风痕 -->
     <g
       class="rw-streak"
       fill="none"
-      stroke="#2DD4BF"
+      stroke="#1978F3"
       stroke-opacity="0.12"
       stroke-width="10"
       stroke-linecap="round"
@@ -110,7 +112,7 @@
     <g
       class="rw-streak rw-s2"
       fill="none"
-      stroke="#38BDF8"
+      stroke="#4D94F5"
       stroke-opacity="0.1"
       stroke-width="10"
       stroke-linecap="round"
@@ -120,7 +122,7 @@
     <g
       class="rw-streak rw-s3"
       fill="none"
-      stroke="#2DD4BF"
+      stroke="#1978F3"
       stroke-opacity="0.12"
       stroke-width="10"
       stroke-linecap="round"
@@ -130,7 +132,7 @@
     <g
       class="rw-streak rw-s4"
       fill="none"
-      stroke="#38BDF8"
+      stroke="#4D94F5"
       stroke-opacity="0.09"
       stroke-width="10"
       stroke-linecap="round"
@@ -138,64 +140,76 @@
       <path d="M84 465 H161 A18 18 0 0 0 143 435" />
     </g>
 
-    <!-- R 字主标（几何取自 rushwind-icon） -->
-    <g transform="translate(280,250) scale(0.95) translate(-256,-257)">
+    <!-- R 字主标（几何取自 rushwind-icon：外层斜切主干 + 内层螺旋回旋 + 双道风线） -->
+    <g transform="translate(280,250) scale(0.95) translate(-240,-257)">
       <g fill="none" stroke="url(#rw-slogan-grad)" stroke-linecap="round">
-        <path d="M 100 212 H 136" stroke-width="14" />
-        <path d="M 92 260 H 128" stroke-width="14" />
-        <path d="M 176 172 V 356" stroke-width="48" />
-        <path d="M 176 172 H 256 A 56 56 0 0 1 256 284 H 176" stroke-width="48" />
         <path
-          d="M 190 265 C 300 346 368 360 446 322 C 402 360 296 378 162 303 Z"
+          clip-path="url(#rw-slogan-rclip)"
+          d="M 130 366 L 168 242 C 192 168 254 148 306 148 C 358 148 384 182 380 222 C 376 262 338 288 286 300"
+          stroke-width="50"
+        />
+        <path
+          d="M 294 218 C 256 218 232 242 232 272 C 232 316 288 366 368 366 C 392 366 410 362 422 358"
+          stroke-width="48"
+        />
+        <path
+          d="M 118 202 C 124 200 130 204 132 210 C 134 216 130 222 124 224 L 62 241 C 58 242 57 238 61 236 Z"
           fill="url(#rw-slogan-grad)"
           stroke="none"
         />
-        <path d="M 456 330 L 476 324" stroke-width="8" />
+        <path
+          d="M 100 256 C 107 254 114 258 116 265 C 118 272 114 279 107 281 L 38 300 C 34 301 33 296 37 294 Z"
+          fill="url(#rw-slogan-grad)"
+          stroke="none"
+        />
       </g>
 
-      <!-- 能量流光：亮脉冲沿笔画巡航（竖笔→字 bowl 一条、斜腿风痕一条，交错出发）。
-          每条双层描边（宽淡 + 窄亮）伪发光；纯 CSS stroke-dashoffset，可随 reduced-motion 静止。 -->
+      <!-- 能量流光：亮脉冲沿笔画巡航（外层主干一条、内层螺旋一条，交错出发）。
+          每条双层描边（宽淡 + 窄亮）伪发光；纯 CSS stroke-dashoffset，可随 reduced-motion 静止。
+          外层脉冲与主干同受斜切裁剪——脉冲穿过间隙处自然消失。 -->
       <g fill="none" stroke-linecap="round">
         <path
           class="rw-flow"
-          d="M 176 356 V 172 H 256 A 56 56 0 0 1 256 284 H 176"
-          stroke="#7DD3FC"
+          clip-path="url(#rw-slogan-rclip)"
+          d="M 130 366 L 168 242 C 192 168 254 148 306 148 C 358 148 384 182 380 222 C 376 262 338 288 286 300"
+          stroke="#6FA9F7"
           stroke-opacity="0.28"
           stroke-width="18"
-          stroke-dasharray="120 520"
+          stroke-dasharray="120 580"
         />
         <path
           class="rw-flow"
-          d="M 176 356 V 172 H 256 A 56 56 0 0 1 256 284 H 176"
-          stroke="#BAE6FD"
+          clip-path="url(#rw-slogan-rclip)"
+          d="M 130 366 L 168 242 C 192 168 254 148 306 148 C 358 148 384 182 380 222 C 376 262 338 288 286 300"
+          stroke="#D6E6FC"
           stroke-opacity="0.95"
           stroke-width="7"
-          stroke-dasharray="120 520"
+          stroke-dasharray="120 580"
         />
         <path
           class="rw-flow-leg"
-          d="M 190 268 C 300 348 368 360 446 322"
-          stroke="#7DD3FC"
+          d="M 294 218 C 256 218 232 242 232 272 C 232 316 288 366 368 366 C 392 366 410 362 422 358"
+          stroke="#6FA9F7"
           stroke-opacity="0.28"
           stroke-width="14"
-          stroke-dasharray="80 270"
+          stroke-dasharray="80 340"
         />
         <path
           class="rw-flow-leg"
-          d="M 190 268 C 300 348 368 360 446 322"
-          stroke="#BAE6FD"
+          d="M 294 218 C 256 218 232 242 232 272 C 232 316 288 366 368 366 C 392 366 410 362 422 358"
+          stroke="#D6E6FC"
           stroke-opacity="0.95"
           stroke-width="6"
-          stroke-dasharray="80 270"
+          stroke-dasharray="80 340"
         />
       </g>
     </g>
 
-    <!-- 尾羽阵风：R 的风痕尾端周期性呼出一组速度线 -->
-    <g class="rw-gust" opacity="0" transform="translate(452,296)">
-      <path d="M0 0 H54" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="5" stroke-linecap="round" fill="none" />
-      <path d="M-12 18 H34" stroke="#2DD4BF" stroke-opacity="0.55" stroke-width="4" stroke-linecap="round" fill="none" />
-      <path d="M8 -16 H46" stroke="#818CF8" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round" fill="none" />
+    <!-- 尾羽阵风：内层螺旋尾端周期性呼出一组速度线 -->
+    <g class="rw-gust" opacity="0" transform="translate(430,356)">
+      <path d="M0 0 H54" stroke="#4D94F5" stroke-opacity="0.75" stroke-width="5" stroke-linecap="round" fill="none" />
+      <path d="M-12 18 H34" stroke="#1978F3" stroke-opacity="0.55" stroke-width="4" stroke-linecap="round" fill="none" />
+      <path d="M8 -16 H46" stroke="#0450C2" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round" fill="none" />
     </g>
   </svg>
 </template>
@@ -285,7 +299,7 @@
 }
 @keyframes rw-flow {
   from {
-    stroke-dashoffset: 640;
+    stroke-dashoffset: 700;
   }
   to {
     stroke-dashoffset: 0;
@@ -293,7 +307,7 @@
 }
 @keyframes rw-flow-leg {
   from {
-    stroke-dashoffset: 350;
+    stroke-dashoffset: 420;
   }
   to {
     stroke-dashoffset: 0;

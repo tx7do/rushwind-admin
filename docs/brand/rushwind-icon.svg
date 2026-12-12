@@ -1,30 +1,55 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="RushWind">
   <defs>
-    <linearGradient id="rw-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#16233F"/>
-      <stop offset="1" stop-color="#0A0F1E"/>
+    <linearGradient id="rushwind-blue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1978F3"/>
+      <stop offset="100%" stop-color="#0450C2"/>
     </linearGradient>
-    <linearGradient id="rw-wind" gradientUnits="userSpaceOnUse" x1="96" y1="410" x2="470" y2="110">
-      <stop offset="0" stop-color="#2DD4BF"/>
-      <stop offset="0.5" stop-color="#38BDF8"/>
-      <stop offset="1" stop-color="#818CF8"/>
-    </linearGradient>
+    <!-- Clip the outer R's lower-right arc end so it meets the inner spiral arm through a clean diagonal gap -->
+    <clipPath id="r-outer-clip">
+      <path d="M 0 0 H 512 V 325 L 285 325 L 250 265 L 512 265 V 512 H 0 Z"/>
+    </clipPath>
   </defs>
 
-  <rect width="512" height="512" rx="112" fill="url(#rw-bg)"/>
-  <rect x="7" y="7" width="498" height="498" rx="105" fill="none" stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="14"/>
+  <!-- Brand blue rounded badge -->
+  <rect width="512" height="512" rx="116" fill="url(#rushwind-blue)"/>
 
-  <g transform="translate(-24,-6)" stroke="url(#rw-wind)" fill="none" stroke-linecap="round">
-    <!-- intake streaks -->
-    <path d="M 100 212 H 136" stroke-width="14"/>
-    <path d="M 92 260 H 128" stroke-width="14"/>
-    <!-- stem -->
-    <path d="M 176 172 V 356" stroke-width="48"/>
-    <!-- bowl -->
-    <path d="M 176 172 H 256 A 56 56 0 0 1 256 284 H 176" stroke-width="48"/>
-    <!-- leg: descends, then flicks into wind -->
-    <path d="M 190 265 C 300 346 368 360 446 322 C 402 360 296 378 162 303 Z" fill="url(#rw-wind)" stroke="none"/>
-    <!-- trail -->
-    <path d="M 456 330 L 476 324" stroke-width="8"/>
+  <!-- 1. Two fading wind streaks on the left (round heads to the right, tapered tails to the left, parallel with staggered lengths) -->
+  <g fill="#FFFFFF">
+    <!-- Upper short streak -->
+    <path d="M 118 202
+             C 124 200, 130 204, 132 210
+             C 134 216, 130 222, 124 224
+             L 62 241
+             C 58 242, 57 238, 61 236
+             Z"/>
+    <!-- Lower long streak -->
+    <path d="M 100 256
+             C 107 254, 114 258, 116 265
+             C 118 272, 114 279, 107 281
+             L 38 300
+             C 34 301, 33 296, 37 294
+             Z"/>
   </g>
+
+  <!-- 2. Outer slanted streamline R stem with the big top arc -->
+  <path d="M 130 366
+           L 168 242
+           C 192 168, 254 148, 306 148
+           C 358 148, 384 182, 380 222
+           C 376 262, 338 288, 286 300"
+        fill="none"
+        stroke="#FFFFFF"
+        stroke-width="50"
+        stroke-linecap="round"
+        clip-path="url(#r-outer-clip)"/>
+
+  <!-- 3. Inner spiral turn and the lower-right gust tail -->
+  <path d="M 294 218
+           C 256 218, 232 242, 232 272
+           C 232 316, 288 366, 368 366
+           C 392 366, 410 362, 422 358"
+        fill="none"
+        stroke="#FFFFFF"
+        stroke-width="48"
+        stroke-linecap="round"/>
 </svg>

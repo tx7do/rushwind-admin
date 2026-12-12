@@ -10,9 +10,9 @@
 
 | 内容 | 覆写方式 |
 |------|---------|
-| `public/logo.png`（200×200，RushWind R 字徽标） | `overlay/react/` 整文件覆盖；**程序化生成**：`tools/make-logo.py`（复用 `make-favicon.py` 同一几何源，PIL+numpy 按 rushwind-icon.svg 复绘）。设计要点：不用 icon-512 的徽章底（暗色侧边栏 dark-on-dark 糊团）、无圆角容器（四角全透明）、简化加粗形（进风口/尾迹短线在 32px 展示尺寸下是游离噪点）、裁到内容包围盒留 4% 边距（侧边栏定框展示，整视箱留白会让字形只占四成高）。几何改动只改 `make-favicon.py`，重跑 `python tools/make-logo.py` 重生成（顺带输出 `tools/logo-preview.png` 深浅底预览） |
-| `public/favicon.ico`（16/32/48 三档） | `overlay/react/` 整文件覆盖；**程序化生成**：`tools/make-favicon.py`（PIL+numpy 按 rushwind-icon.svg 几何复绘）。设计要点：不用徽章底（深色标签栏 dark-on-dark 糊团）、无圆角容器（四角全透明）、48/32/16 全用简化加粗形（进风口/尾迹短线在 favicon 尺寸下是游离噪点）、亮渐变直接示人。改几何后 `python tools/make-favicon.py` 重生成（顺带输出 `tools/favicon-preview.png` 深浅底预览） |
-| `src/layouts/UserLayout/components/SloganIcon.tsx`（登录页品牌插画） | `overlay/react/` 整文件覆盖（R 字主标 + 能量流光 + 环流 + 风痕动效，青→天→靛渐变）。上游 2026-12 把该文件自 `src/components/bussiness/AuthLayout/icons/` 迁到 `src/layouts/UserLayout/components/`（AuthLayout 目录随之拆除），overlay 路径已跟随 |
+| `public/logo.png`（200×200，品牌蓝徽章版 R 标） | `overlay/react/` 整文件覆盖；**程序化生成**：`tools/make-logo.py`（复用 `make-favicon.py` 同一几何源，PIL+numpy 按 docs/brand/rushwind-icon.svg 复绘）。设计要点：完整徽章构图（#1978F3→#0450C2 对角渐变圆角底 + 白色螺旋 R + 双道风线），徽章即画框不做裁切；预乘 alpha 降采样（透明边不吃底色杂边）；每档输出断言四角 alpha=0 且透明像素 RGB=0（圆角四角在深浅底上都干净）。几何改动只改 `make-favicon.py`，重跑 `python tools/make-logo.py` 重生成（顺带输出 `tools/logo-preview.png` 深浅底预览） |
+| `public/favicon.ico`（16/32/48 三档） | `overlay/react/` 整文件覆盖；**程序化生成**：`tools/make-favicon.py`（几何源 docs/brand/rushwind-icon-favicon.svg：徽章版、无风线、笔画加粗、圆角半径加大、整体左移光学居中）。设计要点：与旧版"去徽章"路线相反，新标以徽章直接示人；圆角四角全透明且无 RGB 杂边（断言钉死，脚本注释里有历史杂边成因）；描边用圆盘并集绘制（PIL 逐段矩形拼宽线会在曲线处掉 1px 碎屑，已弃用）。改几何后 `python tools/make-favicon.py` 重生成（顺带输出 `tools/favicon-preview.png` 深浅底预览） |
+| `src/layouts/UserLayout/components/SloganIcon.tsx`（登录页品牌插画） | `overlay/react/` 整文件覆盖（v3：新标几何——外层斜切主干（clip 斜切间隙）+ 内层螺旋回旋 + 双道风线，品牌蓝 #1978F3→#0450C2 渐变；能量流光沿两笔巡航、外层脉冲同受斜切裁剪；环流/彗星/轨道点/漂移风痕/尾羽阵风动效骨架沿用，配色随品牌蓝换血）。上游 2026-12 把该文件自 `src/components/bussiness/AuthLayout/icons/` 迁到 `src/layouts/UserLayout/components/`（AuthLayout 目录随之拆除），overlay 路径已跟随 |
 | 品牌文案（系统名 / 版权 / meta / `VITE_APP_TITLE` 等） | `apply-brand.sh` react 分支内逐条显式 sed 替换 |
 
 ## Vue Element 版（overlay/vue-element/）
@@ -20,7 +20,7 @@
 | 内容 | 覆写方式 |
 |------|---------|
 | `public/logo.png` / `public/favicon.ico` | `overlay/vue-element/` 整文件覆盖；与 React 版**共用同一套程序化生成资产**（`tools/make-*.py` 产物复制一份入本 overlay，几何改动仍只改 tools 后重生成、两处同步复制） |
-| `src/pages/core/login/icons/slogan.vue`（登录页品牌插画） | `overlay/vue-element/` 整文件覆盖；React 版 SloganIcon 的 Vue SFC 移植（同一套 R 字几何与动效，样式走 SFC scoped，`rw-` 前缀防碰撞），浮动动效仍由 login 页父级 `.slogan-icon` 提供 |
+| `src/pages/core/login/icons/slogan.vue`（登录页品牌插画） | `overlay/vue-element/` 整文件覆盖；React 版 SloganIcon 的 Vue SFC 移植（同一套新标几何与动效，样式走 SFC scoped，`rw-` 前缀防碰撞），浮动动效仍由 login 页父级 `.slogan-icon` 提供 |
 | 品牌文案（偏好配置系统名 / 登录页 headerTitle 与 brandTitle / 版权 / `VITE_APP_TITLE` / `VITE_APP_NAMESPACE` / `APP_PREFIX` / 样式注入 id / CSP meta name） | `apply-brand.sh` vue-element 分支内逐条显式 sed 替换 |
 
 ## Vue Vben 版（overlay/vue-vben/，vben5 单包结构）

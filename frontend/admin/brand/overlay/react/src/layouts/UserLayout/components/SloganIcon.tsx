@@ -1,11 +1,10 @@
 import type React from 'react';
 
 /**
- * 品牌标识「锐风 RushWind」v2 登录页插画（RushWind 框架仓 assets/logo，R 字单标）：
- * R 字主标 + 能量流光沿笔画巡航（自左下向右上，与品牌渐变同向）+ 呼吸辉光 +
- * 双层对旋虚线环流 + 双彗星弧光反向绕行 + 四向漂移风痕 + 尾羽周期性呼出阵风。
- * 色板同源 RushWind 品牌：Wind Teal #2DD4BF → Wind Sky #38BDF8 → Wind Indigo #818CF8，
- * 渐变方向固定左下 → 右上（与「风掠过」方向一致）。
+ * 品牌标识「锐风 RushWind」v3 登录页插画（几何同源 docs/brand/rushwind-icon.svg 主标）：
+ * R 字主标（外层斜切主干 + 内层螺旋回旋 + 双道风线）+ 能量流光沿笔画巡航 +
+ * 呼吸辉光 + 双层对旋虚线环流 + 双彗星弧光反向绕行 + 四向漂移风痕 + 尾羽周期性呼出阵风。
+ * 色板同源品牌蓝：#1978F3 → #0450C2，渐变方向与徽章一致（左上 → 右下）。
  * 全部动效走 CSS keyframes，prefers-reduced-motion 下整体静止；
  * 浮动动效由父级样式提供。
  * 注：SVG 内嵌 <style> 为文档级作用域，keyframes/类名均带 rw- 前缀防碰撞。
@@ -29,8 +28,8 @@ const ANIMATION_CSS = `
 @keyframes rw-spin{to{transform:rotate(360deg)}}
 @keyframes rw-drift{from{transform:translateX(-16px)}to{transform:translateX(16px)}}
 @keyframes rw-breathe{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.06);opacity:1}}
-@keyframes rw-flow{from{stroke-dashoffset:640}to{stroke-dashoffset:0}}
-@keyframes rw-flow-leg{from{stroke-dashoffset:350}to{stroke-dashoffset:0}}
+@keyframes rw-flow{from{stroke-dashoffset:700}to{stroke-dashoffset:0}}
+@keyframes rw-flow-leg{from{stroke-dashoffset:420}to{stroke-dashoffset:0}}
 @keyframes rw-gust{0%{transform:translateX(0);opacity:0}12%{opacity:.9}45%{transform:translateX(52px);opacity:0}100%{transform:translateX(52px);opacity:0}}
 @media (prefers-reduced-motion:reduce){
 .rw-ring1,.rw-ring2,.rw-orbit,.rw-orbit2,.rw-comet1,.rw-comet2,.rw-streak,.rw-glow,.rw-flow,.rw-flow-leg,.rw-gust{animation:none}
@@ -53,19 +52,22 @@ const SloganIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
       <linearGradient
         id="rw-slogan-grad"
         gradientUnits="userSpaceOnUse"
-        x1="96"
-        y1="410"
-        x2="470"
-        y2="110"
+        x1="0"
+        y1="0"
+        x2="512"
+        y2="512"
       >
-        <stop offset="0" stopColor="#2DD4BF" />
-        <stop offset="0.5" stopColor="#38BDF8" />
-        <stop offset="1" stopColor="#818CF8" />
+        <stop offset="0" stopColor="#1978F3" />
+        <stop offset="1" stopColor="#0450C2" />
       </linearGradient>
       <radialGradient id="rw-slogan-glow" cx="0.5" cy="0.5" r="0.5">
-        <stop offset="0" stopColor="#38BDF8" stopOpacity="0.14" />
-        <stop offset="1" stopColor="#38BDF8" stopOpacity="0" />
+        <stop offset="0" stopColor="#1978F3" stopOpacity="0.14" />
+        <stop offset="1" stopColor="#1978F3" stopOpacity="0" />
       </radialGradient>
+      {/* 斜切间隙：外层主干右下弧端裁出与内层螺旋臂的干净分界（同 rushwind-icon.svg） */}
+      <clipPath id="rw-slogan-rclip">
+        <path d="M 0 0 H 512 V 325 L 285 325 L 250 265 L 512 265 V 512 H 0 Z" />
+      </clipPath>
     </defs>
 
     {/* 呼吸辉光 */}
@@ -78,7 +80,7 @@ const SloganIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
       cy="250"
       r="246"
       fill="none"
-      stroke="#38BDF8"
+      stroke="#4D94F5"
       strokeOpacity="0.07"
       strokeWidth="1.5"
       strokeDasharray="2 16"
@@ -90,21 +92,21 @@ const SloganIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
       cy="250"
       r="212"
       fill="none"
-      stroke="#2DD4BF"
+      stroke="#1978F3"
       strokeOpacity="0.14"
       strokeWidth="1.5"
       strokeDasharray="3 13"
       strokeLinecap="round"
     />
 
-    {/* 双彗星弧光：外圈青色正向、内圈靛色反向，绕环巡航 */}
+    {/* 双彗星弧光：外圈亮蓝正向、内圈深蓝反向，绕环巡航 */}
     <circle
       className="rw-comet1"
       cx="280"
       cy="250"
       r="246"
       fill="none"
-      stroke="#2DD4BF"
+      stroke="#1978F3"
       strokeOpacity="0.8"
       strokeWidth="5"
       strokeLinecap="round"
@@ -116,7 +118,7 @@ const SloganIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
       cy="250"
       r="212"
       fill="none"
-      stroke="#818CF8"
+      stroke="#0450C2"
       strokeOpacity="0.65"
       strokeWidth="4"
       strokeLinecap="round"
@@ -125,18 +127,18 @@ const SloganIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
 
     {/* 轨道光点 */}
     <g className="rw-orbit">
-      <circle cx="280" cy="95" r="4.5" fill="#2DD4BF" opacity="0.55" />
-      <circle cx="280" cy="405" r="3" fill="#818CF8" opacity="0.45" />
+      <circle cx="280" cy="95" r="4.5" fill="#1978F3" opacity="0.55" />
+      <circle cx="280" cy="405" r="3" fill="#0450C2" opacity="0.45" />
     </g>
     <g className="rw-orbit2">
-      <circle cx="435" cy="250" r="3.5" fill="#38BDF8" opacity="0.4" />
+      <circle cx="435" cy="250" r="3.5" fill="#4D94F5" opacity="0.4" />
     </g>
 
     {/* 四向漂移风痕 */}
     <g
       className="rw-streak"
       fill="none"
-      stroke="#2DD4BF"
+      stroke="#1978F3"
       strokeOpacity="0.12"
       strokeWidth="10"
       strokeLinecap="round"
@@ -146,7 +148,7 @@ const SloganIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
     <g
       className="rw-streak rw-s2"
       fill="none"
-      stroke="#38BDF8"
+      stroke="#4D94F5"
       strokeOpacity="0.1"
       strokeWidth="10"
       strokeLinecap="round"
@@ -156,7 +158,7 @@ const SloganIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
     <g
       className="rw-streak rw-s3"
       fill="none"
-      stroke="#2DD4BF"
+      stroke="#1978F3"
       strokeOpacity="0.12"
       strokeWidth="10"
       strokeLinecap="round"
@@ -166,7 +168,7 @@ const SloganIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
     <g
       className="rw-streak rw-s4"
       fill="none"
-      stroke="#38BDF8"
+      stroke="#4D94F5"
       strokeOpacity="0.09"
       strokeWidth="10"
       strokeLinecap="round"
@@ -174,64 +176,76 @@ const SloganIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
       <path d="M84 465 H161 A18 18 0 0 0 143 435" />
     </g>
 
-    {/* R 字主标（几何取自 rushwind-icon） */}
-    <g transform="translate(280,250) scale(0.95) translate(-256,-257)">
+    {/* R 字主标（几何取自 rushwind-icon：外层斜切主干 + 内层螺旋回旋 + 双道风线） */}
+    <g transform="translate(280,250) scale(0.95) translate(-240,-257)">
       <g fill="none" stroke="url(#rw-slogan-grad)" strokeLinecap="round">
-        <path d="M 100 212 H 136" strokeWidth="14" />
-        <path d="M 92 260 H 128" strokeWidth="14" />
-        <path d="M 176 172 V 356" strokeWidth="48" />
-        <path d="M 176 172 H 256 A 56 56 0 0 1 256 284 H 176" strokeWidth="48" />
         <path
-          d="M 190 265 C 300 346 368 360 446 322 C 402 360 296 378 162 303 Z"
+          clipPath="url(#rw-slogan-rclip)"
+          d="M 130 366 L 168 242 C 192 168 254 148 306 148 C 358 148 384 182 380 222 C 376 262 338 288 286 300"
+          strokeWidth="50"
+        />
+        <path
+          d="M 294 218 C 256 218 232 242 232 272 C 232 316 288 366 368 366 C 392 366 410 362 422 358"
+          strokeWidth="48"
+        />
+        <path
+          d="M 118 202 C 124 200 130 204 132 210 C 134 216 130 222 124 224 L 62 241 C 58 242 57 238 61 236 Z"
           fill="url(#rw-slogan-grad)"
           stroke="none"
         />
-        <path d="M 456 330 L 476 324" strokeWidth="8" />
+        <path
+          d="M 100 256 C 107 254 114 258 116 265 C 118 272 114 279 107 281 L 38 300 C 34 301 33 296 37 294 Z"
+          fill="url(#rw-slogan-grad)"
+          stroke="none"
+        />
       </g>
 
-      {/* 能量流光：亮脉冲沿笔画巡航（竖笔→字 bowl 一条、斜腿风痕一条，交错出发）。
-          每条双层描边（宽淡 + 窄亮）伪发光；纯 CSS stroke-dashoffset，可随 reduced-motion 静止。 */}
+      {/* 能量流光：亮脉冲沿笔画巡航（外层主干一条、内层螺旋一条，交错出发）。
+          每条双层描边（宽淡 + 窄亮）伪发光；纯 CSS stroke-dashoffset，可随 reduced-motion 静止。
+          外层脉冲与主干同受斜切裁剪——脉冲穿过间隙处自然消失。 */}
       <g fill="none" strokeLinecap="round">
         <path
           className="rw-flow"
-          d="M 176 356 V 172 H 256 A 56 56 0 0 1 256 284 H 176"
-          stroke="#7DD3FC"
+          clipPath="url(#rw-slogan-rclip)"
+          d="M 130 366 L 168 242 C 192 168 254 148 306 148 C 358 148 384 182 380 222 C 376 262 338 288 286 300"
+          stroke="#6FA9F7"
           strokeOpacity="0.28"
           strokeWidth="18"
-          strokeDasharray="120 520"
+          strokeDasharray="120 580"
         />
         <path
           className="rw-flow"
-          d="M 176 356 V 172 H 256 A 56 56 0 0 1 256 284 H 176"
-          stroke="#BAE6FD"
+          clipPath="url(#rw-slogan-rclip)"
+          d="M 130 366 L 168 242 C 192 168 254 148 306 148 C 358 148 384 182 380 222 C 376 262 338 288 286 300"
+          stroke="#D6E6FC"
           strokeOpacity="0.95"
           strokeWidth="7"
-          strokeDasharray="120 520"
+          strokeDasharray="120 580"
         />
         <path
           className="rw-flow-leg"
-          d="M 190 268 C 300 348 368 360 446 322"
-          stroke="#7DD3FC"
+          d="M 294 218 C 256 218 232 242 232 272 C 232 316 288 366 368 366 C 392 366 410 362 422 358"
+          stroke="#6FA9F7"
           strokeOpacity="0.28"
           strokeWidth="14"
-          strokeDasharray="80 270"
+          strokeDasharray="80 340"
         />
         <path
           className="rw-flow-leg"
-          d="M 190 268 C 300 348 368 360 446 322"
-          stroke="#BAE6FD"
+          d="M 294 218 C 256 218 232 242 232 272 C 232 316 288 366 368 366 C 392 366 410 362 422 358"
+          stroke="#D6E6FC"
           strokeOpacity="0.95"
           strokeWidth="6"
-          strokeDasharray="80 270"
+          strokeDasharray="80 340"
         />
       </g>
     </g>
 
-    {/* 尾羽阵风：R 的风痕尾端周期性呼出一组速度线 */}
-    <g className="rw-gust" opacity="0" transform="translate(452,296)">
-      <path d="M0 0 H54" stroke="#38BDF8" strokeOpacity="0.75" strokeWidth="5" strokeLinecap="round" fill="none" />
-      <path d="M-12 18 H34" stroke="#2DD4BF" strokeOpacity="0.55" strokeWidth="4" strokeLinecap="round" fill="none" />
-      <path d="M8 -16 H46" stroke="#818CF8" strokeOpacity="0.45" strokeWidth="4" strokeLinecap="round" fill="none" />
+    {/* 尾羽阵风：内层螺旋尾端周期性呼出一组速度线 */}
+    <g className="rw-gust" opacity="0" transform="translate(430,356)">
+      <path d="M0 0 H54" stroke="#4D94F5" strokeOpacity="0.75" strokeWidth="5" strokeLinecap="round" fill="none" />
+      <path d="M-12 18 H34" stroke="#1978F3" strokeOpacity="0.55" strokeWidth="4" strokeLinecap="round" fill="none" />
+      <path d="M8 -16 H46" stroke="#0450C2" strokeOpacity="0.45" strokeWidth="4" strokeLinecap="round" fill="none" />
     </g>
   </svg>
 );
