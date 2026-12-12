@@ -57,7 +57,7 @@
 | 目录 | 内容 |
 |---|---|
 | [brand/](./brand/) | 品牌资产（rushwind-icon.svg 全量标 + rushwind-icon-favicon.svg favicon 变体） |
-| [diagrams/](./diagrams/) | 核心架构图（三语各一张 SVG，根 README 顶部引用：`core-architecture.{zh-CN,en-US,ja-JP}.svg`） |
+| [diagrams/](./diagrams/) | 核心架构图（三语各一张 SVG，根 README 顶部引用：`core-architecture.{zh-CN,en-US,ja-JP}.svg`；生成物勿手改，改 `scripts/gen-readme-architecture.mjs` 后重跑） |
 | [screenshots/](./screenshots/) | 界面预览图（根 README 引用，可再生） |
 
 ### 规划中的参考层专题

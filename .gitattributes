@@ -21,3 +21,7 @@ frontend/admin/vue-vben.UPSTREAM.sha256 -text
 # 不在三棵上游快照的 manifest 门内，但仍禁止 EOL 转换。
 frontend/admin/fork/** -text
 backend/apps/admin/assets/fork/** -text
+
+# 生成的架构图 SVG（scripts/gen-readme-architecture.mjs --check 逐字节比较），
+# 禁止 EOL 转换。
+docs/diagrams/*.svg -text
