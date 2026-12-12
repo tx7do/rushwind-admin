@@ -39,3 +39,6 @@ __pycache__/
 # plans, journals) and never committable; the ** prefix makes the rule cover
 # .zcode/ at any depth (e.g. frontend/admin/.zcode/)
 **/.zcode/*
+
+# scratch dirs (brand tooling debug/output)
+.tmp-*/
