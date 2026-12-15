@@ -769,3 +769,22 @@ P4 收尾/验收                                    █████  (2-3M)
 >   发布门禁、生命周期、回调、委托、超时巡检、持久化约定），教程 01 章地图
 >   补行、04/05/06/09 章补深读链接，索引与三份 README 同步；根文档过期计数
 >   （路由/错误映射/接口数/服务数/测试基线）一并实测重钉。
+
+> - **会话十九（2026-12-14，issue #24/#25：menu_code 首段语义）**：两枚同源
+>   缺陷出在 `menu_code`（Go 侧 `ConvertCode`）对首段的无条件丢弃。
+>   ① **#24（BUG）**：单段路径 `/users` 没有可丢的首段，丢弃后资源段随之消失，
+>   只剩没有主体的 `:view`；上游 Go 有 `len(paths) > 1` 守卫、Rust 是无条件
+>   `skip(1)`，Rust 侧独立成立。
+>   ② **#25（优化建议）**：一律丢首段还让模块命名空间不可见，`/erp/products` 与
+>   `/crm/products` 同落 `product:view` 跨模块撞码。
+>   ③ **解法**：两个缺陷合成一个语义——首段是模块命名空间，全部段保留
+>   （`/sys/users` → `sys:user:view`），参数段照旧过滤、其余段照旧单数化，
+>   与模块自有权限码既有的 `module:rest` 形状一致；同时给单数化加 `sys` 守卫
+>   （尾 `s` 剥离会咬成 `sy`，而种子/文档/角色模板一律写 `sys:`）。
+>   ④ **两侧同步**：Rust `menu_code` 与 Go `ConvertCode` 同改，各补 #24 单段回归
+>   与 #25 跨模块不撞码测试；`sync_merges_groups_and_distributes_permissions`
+>   的 code 断言（父链直拼下嵌套码带冗余段）与上游
+>   `permission_service_test` 的 `childpg:view` → `bizgrp:childpg:view` 一并重钉。
+>   ⑤ **影响**：code 是自然键，形态变更 = 全量重码，存量角色的授权需经一次
+>   `SyncPermissions` 重对齐；`is_module_owned_permission` 的 `sys:` 排除域不受
+>   影响（派生码不进删除段），同码去重守卫保留（两菜单同路径仍可能同码）。

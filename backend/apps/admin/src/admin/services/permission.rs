@@ -107,7 +107,15 @@ async fn permission_proto(state: &AppState, r: crate::data::sys_permissions::Mod
 
 /// The naive English singularizer the converter relies on
 /// (users→user, categories→category).
+///
+/// `sys` is pinned as an already-singular namespace (issue #25): the trailing
+/// `s`-strip would bite it into `sy`, so the module prefix of the system face
+/// would read `sy:user:view` instead of the `sys:user:view` everything else
+/// (seeds, docs, role templates) spells.
 fn singularize(word: &str) -> String {
+    if word == "sys" {
+        return word.to_string();
+    }
     if let Some(stem) = word.strip_suffix("ies") {
         return format!("{stem}y");
     }
@@ -148,16 +156,27 @@ fn button_action(title: &str) -> &'static str {
     "act"
 }
 
-/// Menu path → permission code (ConvertCode): drop the first segment,
-/// skip `:param` segments, join the rest with `:`, append the type's
-/// action suffix.
+/// Menu path → permission code (ConvertCode): keep every path segment as the
+/// code body (the leading segment is the module namespace), skip `:param`
+/// segments, singularize the rest, join with `:`, append the type's action
+/// suffix.
+///
+/// Two defects of the old unconditional first-segment drop are fixed here:
+///   * issue #24 — a one-segment path such as `/users` has no leading segment
+///     to shed, so dropping it left the resource behind and derived the
+///     body-less `:view`;
+///   * issue #25 — dropping the first segment everywhere made the module
+///     namespace invisible and let same-named resources of different modules
+///     collide (`/erp/products` and `/crm/products` both → `product:view`).
+///     The namespace stays, so the codes read `sys:user:view` / `erp:product:view`
+///     and no longer cross-collide. It also matches the `module:rest` shape
+///     module-owned codes already carry (see `is_module_owned_permission`).
 fn menu_code(path: &str, title: &str, menu_type: &str) -> String {
-    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    let rest: Vec<String> = segments
-        .iter()
-        .skip(1)
+    let rest: Vec<String> = path
+        .split('/')
+        .filter(|s| !s.is_empty())
         .filter(|s| !s.starts_with(':'))
-        .map(|s| singularize(s))
+        .map(singularize)
         .collect();
     let mut code = rest.join(":");
     if !code.is_empty() {
@@ -357,8 +376,8 @@ impl PermissionService {
     ///     face is `sys:`, already excluded from the merge domain; or
     ///   * it holds a menu binding whose full path sits under a path that
     ///     yields exactly its code (the tutorial 09 shape: the code mirrors
-    ///     the module's own menu, but `menu_code`'s first-segment drop mangles
-    ///     it — `/notice/notices` derives `notice:view`).
+    ///     the module's own menu — since issues #24/#25 `menu_code` keeps the
+    ///     module prefix, so `/notice/notices` derives `notice:notice:view`).
     ///
     /// Owned rows still MERGE in place when the derivation does hit their
     /// code; they just survive the delete segment.
@@ -714,10 +733,12 @@ impl PermissionService {
         }
 
         // Same-code dedupe of the derived set (first sight wins, menus before
-        // apis): the menu_code doctrine dropping the first segment lands
-        // several top-level CATALOGs on the "dir" code — without the dedupe
-        // the same code would insert two permission rows (the historical
-        // defect; the "dir" duplicates in user databases came from here).
+        // apis): before issues #24/#25 the first-segment drop landed several
+        // top-level CATALOGs on one bare "dir" code — the dedupe (and the
+        // historical "dir" duplicates in user databases) come from there.
+        // With the module prefix kept the codes are distinct, but the guard
+        // stays: two menus can still share a path, and a single code must
+        // never insert two permission rows.
         {
             let mut seen_codes: std::collections::HashSet<String> =
                 std::collections::HashSet::with_capacity(derived.len());
@@ -1073,28 +1094,74 @@ mod tests {
 
     #[test]
     fn menu_code_derivation_covers_all_menu_types() {
-        // Path segments: skip the first (the locale prefix) and parameter segments (:id); singularize the resource; the connector is :
-        assert_eq!(menu_code("/sys/users", "用户", "MENU"), "user:view");
-        assert_eq!(menu_code("/sys/users/:id", "用户", "MENU"), "user:view");
-        // Naive de-pluralization bites "sys" into "sy" (a no-exception trailing-s strip) — the real behavior pinned
-        assert_eq!(menu_code("/app/sys/users", "用户", "MENU"), "sy:user:view");
+        // Path segments: the leading segment is the module namespace and stays, parameter segments (:id) drop, the rest singularizes; the connector is :
+        assert_eq!(menu_code("/sys/users", "用户", "MENU"), "sys:user:view");
+        assert_eq!(menu_code("/sys/users/:id", "用户", "MENU"), "sys:user:view");
+        // "sys" is pinned as an already-singular namespace — the trailing-s strip would bite it into "sy"
+        assert_eq!(
+            menu_code("/app/sys/users", "用户", "MENU"),
+            "app:sys:user:view"
+        );
         // CATALOG → dir; LINK → jump; EMBEDDED → view
-        assert_eq!(menu_code("/app/system", "系统", "CATALOG"), "system:dir");
+        assert_eq!(
+            menu_code("/app/system", "系统", "CATALOG"),
+            "app:system:dir"
+        );
         assert_eq!(
             menu_code("/app/system/links", "外链", "LINK"),
-            "system:link:jump"
+            "app:system:link:jump"
         );
         assert_eq!(
             menu_code("/app/system/embeds", "嵌入", "EMBEDDED"),
-            "system:embed:view"
+            "app:system:embed:view"
         );
         // Plural rules: ies → y (categories → category), strip a trailing s
         assert_eq!(
             menu_code("/app/system/categories", "分类", "MENU"),
-            "system:category:view"
+            "app:system:category:view"
         );
         // Unknown types fall back to view
-        assert_eq!(menu_code("/app/system/x", "x", "GARBAGE"), "system:x:view");
+        assert_eq!(
+            menu_code("/app/system/x", "x", "GARBAGE"),
+            "app:system:x:view"
+        );
+    }
+
+    #[test]
+    fn menu_code_keeps_the_only_segment_of_single_segment_paths() {
+        // Issue #24: a lone segment has nothing to shed — the old unconditional
+        // skip(1) left the resource behind and derived the body-less `:view`.
+        assert_eq!(menu_code("/users", "用户", "MENU"), "user:view");
+        assert_eq!(menu_code("users", "用户", "MENU"), "user:view");
+        assert_eq!(menu_code("/categories", "分类", "MENU"), "category:view");
+        assert_eq!(menu_code("/system", "系统", "CATALOG"), "system:dir");
+        assert_eq!(menu_code("/users", "新增用户", "BUTTON"), "user:create");
+        // A lone parameter segment is still filtered, leaving the bare suffix
+        assert_eq!(menu_code("/:id", "用户", "MENU"), "view");
+    }
+
+    #[test]
+    fn menu_code_carries_the_module_prefix_so_modules_do_not_collide() {
+        // Issue #25: the first segment is the module namespace and survives, so
+        // the same resource name under two modules yields two distinct codes
+        // instead of one shared `product:view`.
+        assert_eq!(
+            menu_code("/erp/products", "商品", "MENU"),
+            "erp:product:view"
+        );
+        assert_eq!(
+            menu_code("/crm/products", "商品", "MENU"),
+            "crm:product:view"
+        );
+        assert_ne!(
+            menu_code("/erp/products", "商品", "MENU"),
+            menu_code("/crm/products", "商品", "MENU")
+        );
+        // The module namespace rides BUTTON menus too
+        assert_eq!(
+            menu_code("/erp/products", "新增商品", "BUTTON"),
+            "erp:product:create"
+        );
     }
 
     #[test]
@@ -1102,28 +1169,28 @@ mod tests {
         // BUTTON menus take the action from title keywords (both Chinese and English paths)
         assert_eq!(
             menu_code("/app/system/users", "新增用户", "BUTTON"),
-            "system:user:create"
+            "app:system:user:create"
         );
         assert_eq!(
             menu_code("/app/system/users", "编辑用户", "BUTTON"),
-            "system:user:edit"
+            "app:system:user:edit"
         );
         assert_eq!(
             menu_code("/app/system/users", "删除用户", "BUTTON"),
-            "system:user:delete"
+            "app:system:user:delete"
         );
         assert_eq!(
             menu_code("/app/system/users", "Add User", "BUTTON"),
-            "system:user:create"
+            "app:system:user:create"
         );
         assert_eq!(
             menu_code("/app/system/users", "导出", "BUTTON"),
-            "system:user:export"
+            "app:system:user:export"
         );
         // No keyword hit → act (the fallback; the reference fallback word is act)
         assert_eq!(
             menu_code("/app/system/users", "奇怪的按钮", "BUTTON"),
-            "system:user:act"
+            "app:system:user:act"
         );
     }
 
@@ -1327,20 +1394,30 @@ mod sync_tests {
 
         // Classification: menu permissions hang off the ancestor CATALOG
         // group; a CATALOG hangs off its own group. Permission codes follow
-        // menu_code's existing derivation doctrine (parent-chain direct join +
-        // dropping the first segment — the seed's absolute sub-paths carry
-        // redundant segments: /system/user → "system:user:view"; this test
-        // pins that truth). Two top-level CATALOGs both land the "dir" code;
-        // the derived-set same-code dedupe keeps the first sight (system
-        // seeds first with the smaller id, so the group lands the admin group)
-        // group). API permissions join by code-family hit, misses go to the
-        assert_eq!(perm_group(db, "dir").await.as_deref(), Some("系统管理"));
+        // menu_code's derivation doctrine (parent-chain direct join + every
+        // segment kept as the module namespace, issues #24/#25: /system/user →
+        // "system:user:view", /system → "system:dir" — the two top-level
+        // CATALOGs no longer collide on a bare "dir" code). The seed's absolute
+        // sub-paths double-join against the parent chain (/dashboard +
+        // /dashboard/console), so nested codes carry the redundant segment;
+        // this test pins that truth. API permissions join by code-family hit,
+        // misses go to the ungrouped bucket.
         assert_eq!(
-            perm_group(db, "dashboard:console:view").await.as_deref(),
+            perm_group(db, "system:dir").await.as_deref(),
+            Some("系统管理")
+        );
+        assert_eq!(
+            perm_group(db, "dashboard:dir").await.as_deref(),
             Some("仪表盘")
         );
         assert_eq!(
-            perm_group(db, "system:user:view").await.as_deref(),
+            perm_group(db, "dashboard:dashboard:console:view")
+                .await
+                .as_deref(),
+            Some("仪表盘")
+        );
+        assert_eq!(
+            perm_group(db, "system:system:user:view").await.as_deref(),
             Some("系统管理")
         );
         assert_eq!(
