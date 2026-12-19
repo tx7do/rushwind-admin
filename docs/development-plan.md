@@ -788,3 +788,38 @@ P4 收尾/验收                                    █████  (2-3M)
 >   ⑤ **影响**：code 是自然键，形态变更 = 全量重码，存量角色的授权需经一次
 >   `SyncPermissions` 重对齐；`is_module_owned_permission` 的 `sys:` 排除域不受
 >   影响（派生码不进删除段），同码去重守卫保留（两菜单同路径仍可能同码）。
+
+> - **会话二十（2026-12-19，issue #26：API 码面教义统一 + Go 侧孪生，89cb732
+>   已推）**：外部审查的四枚同源缺陷收敛为一次语义迁移——码面推导与
+>   `join_menu_full_path` 的单一教义对齐，模块命名空间在菜单与 API 两侧一律
+>   保留。
+>   ① **全路径直拼**：sync 里 `path_by_id` 直拼图喂权限码、`norm_path_by_id`
+>   规范图喂组码，种子绝对子路径双拼出冗余段
+>   （`dashboard:dashboard:console:view`）、相对子路径丢分隔符（`/fots` +
+>   `alarms` → `/fotsalarms`）；两图合一走规范教义（相对补分隔符追加、绝对
+>   重根），`menu_full_paths`（CRUD 绑定写）同换折叠。
+>   ② **首段被单数化**：`singularize` 铺满全部段只对字面量 `sys` 守卫，
+>   `fots` 被咬成 `fot` 与模块 seed 的 `fots:*` 码族错位；多段路径首段豁免
+>   单数化（命名空间是专有名词），单段路径首段即资源照旧单数化，`sys` 守卫
+>   留给 `/app/sys/users` 的中间段。
+>   ③ **api_code 丢业务域（即 issue #26）**：`skip(2)` 钉死"第二段是版本号"，
+>   模块路由 `/template/v1/notices` 的 `template` 被当版本吃掉得无命名空间的
+>   `notice:view`——菜单面撞码的 API 面孪生（`/fots/v1/devices` 与
+>   `/crm/v1/devices` 都落 `device:view`）。现双面分治：`/admin/v…` 网关面钉
+>   旧形状（`admin` 是网关前缀不是模块，URL 无模块段，扁平空间无撞码面，
+>   存量自然键不重码），其余路径只跳 `v<数字>` 版本段、首段保留为命名空间
+>   （`/template/v1/notices` → `template:notice:create`）。
+>   ④ **模块码幸存而非识别**：`is_module_owned_permission` 语义未动（幸存仍是
+>   推导看不见时的兜底），教义统一后教程 09 镜像码 `notice:notice:view` 被
+>   推导精确命中转 MERGE（id/角色授权/绑定全保），直拼时代的
+>   `notice:notice:notice:view` 冗余行不再产生。
+>   ⑤ **Go 侧孪生**：go-utils/converter v0.2.0（`ConvertCodeByPath` 双面同构，
+>   网关面含 `/api` 前缀特判——Rust 侧无此特判，是记录在案的双侧分歧）+
+>   go-wind-admin 13ac3dbc（`ConvertCode` 首段豁免单数化、过滤/单数化换序、
+>   全参数路径返回裸动作、`ComposeMenuPaths` 绝对子路径重根）。
+>   ⑥ **测试与影响**：sync 断言重钉（`dashboard:console:view` /
+>   `system:user:view`）+ 镜像码反断言 + fots 回归 + api 模块面九例；admin 包
+>   419 单测 + 48 集成全绿。码是自然键，教义变更 = 全量重码（嵌套菜单码消
+>   冗余段、模块 API 码三段化；网关面码不变），存量环境上线后跑一次
+>   `SyncPermissions` 重对齐角色授权。#26 已附裁定说明关闭（网关面若也要
+>   三段化需接受全表面重码，欢迎重开讨论）。
