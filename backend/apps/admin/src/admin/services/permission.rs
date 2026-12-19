@@ -158,10 +158,9 @@ fn button_action(title: &str) -> &'static str {
 
 /// Menu path → permission code (ConvertCode): keep every path segment as the
 /// code body (the leading segment is the module namespace), skip `:param`
-/// segments, singularize the rest, join with `:`, append the type's action
-/// suffix.
+/// segments, join with `:`, append the type's action suffix.
 ///
-/// Two defects of the old unconditional first-segment drop are fixed here:
+/// Three defects of the old derivation are fixed here:
 ///   * issue #24 — a one-segment path such as `/users` has no leading segment
 ///     to shed, so dropping it left the resource behind and derived the
 ///     body-less `:view`;
@@ -171,12 +170,25 @@ fn button_action(title: &str) -> &'static str {
 ///     The namespace stays, so the codes read `sys:user:view` / `erp:product:view`
 ///     and no longer cross-collide. It also matches the `module:rest` shape
 ///     module-owned codes already carry (see `is_module_owned_permission`).
+///   * the namespace is a proper noun — on multi-segment paths the leading
+///     segment skips singularization, so `/fots/alarms` derives
+///     `fots:alarm:view` and not `fot:alarm:view` (the trailing-s strip would
+///     bite the module namespace, drifting it off the `fots:*` codes the
+///     module seed declares). A single segment IS the resource (`/users` →
+///     `user:view`) and still singularizes.
 fn menu_code(path: &str, title: &str, menu_type: &str) -> String {
-    let rest: Vec<String> = path
+    let segments: Vec<&str> = path
         .split('/')
         .filter(|s| !s.is_empty())
         .filter(|s| !s.starts_with(':'))
-        .map(singularize)
+        .collect();
+    let rest: Vec<String> = segments
+        .iter()
+        .enumerate()
+        .map(|(i, s)| match i {
+            0 if segments.len() >= 2 => (*s).to_string(),
+            _ => singularize(s),
+        })
         .collect();
     let mut code = rest.join(":");
     if !code.is_empty() {
@@ -192,17 +204,48 @@ fn menu_code(path: &str, title: &str, menu_type: &str) -> String {
     format!("{code}{suffix}")
 }
 
-/// Api path+method → permission code (ConvertCodeByPath): strip the
-/// version prefix, drop param segments, singularize the resource; the
-/// action derives from the method.
+/// A `v<digits>` route-version segment (`v1`, `v2`) — the only thing
+/// `api_code` is allowed to skip blindly. A word like `view` or `vouchers`
+/// starts with `v` but is not a version.
+fn is_version_segment(s: &str) -> bool {
+    s.len() >= 2 && s.starts_with('v') && s[1..].chars().all(|c| c.is_ascii_digit())
+}
+
+/// Api path+method → permission code (ConvertCodeByPath): drop param
+/// segments, singularize the resource; the action derives from the method.
+///
+/// Two faces:
+///   * the admin gateway (`/admin/v…`) keeps its legacy shape — gateway +
+///     version drop, the resource is the first remaining segment
+///     (`/admin/v1/users` → `user:view`, as everything existing pins);
+///   * any other route treats only version segments as skippable and the
+///     first non-version segment is the module namespace, so the generated
+///     module routes derive the namespace they live under
+///     (`/template/v1/notices` → `template:notice:view`, not the
+///     namespace-less `notice:view`). The old unconditional `skip(2)` ate
+///     the module namespace as if it were a version — the API-face twin of
+///     menu issue #25 (`/fots/v1/devices` and `/crm/v1/devices` both fell to
+///     `device:view`, cross-colliding). The namespace is a proper noun and
+///     skips singularization, matching `menu_code`.
 fn api_code(method: &str, path: &str) -> String {
-    let segments: Vec<&str> = path
+    let all: Vec<&str> = path
         .split('/')
         .filter(|s| !s.is_empty())
-        .skip(2) // /admin/v1
         .filter(|s| !s.starts_with('{') && !s.starts_with(':'))
         .collect();
-    let resource = segments.first().map(|s| singularize(s)).unwrap_or_default();
+    let (namespace, resource): (Option<&str>, Option<&str>) = if path.starts_with("/admin/v") {
+        (None, all.get(2).copied())
+    } else {
+        // Version segments are not code material wherever they sit: the
+        // module routes read /{module}/v{N}/{resource}, so the version sits
+        // between the namespace and the resource.
+        let kept: Vec<&str> = all.into_iter().filter(|s| !is_version_segment(s)).collect();
+        match kept.as_slice() {
+            [] => (None, None),
+            [only] => (None, Some(only)),
+            [ns, res, ..] => (Some(ns), Some(res)),
+        }
+    };
     let action = if path.ends_with("/list") && method == "GET" {
         "view"
     } else {
@@ -214,10 +257,14 @@ fn api_code(method: &str, path: &str) -> String {
             _ => "view",
         }
     };
+    let resource = resource.map(singularize).unwrap_or_default();
     if resource.is_empty() {
         return action.to_string();
     }
-    format!("{resource}:{action}")
+    match namespace {
+        Some(ns) => format!("{ns}:{resource}:{action}"),
+        None => format!("{resource}:{action}"),
+    }
 }
 
 /// Whole-binding replacement (the sync MERGE, in-transaction): each
@@ -315,7 +362,10 @@ async fn bind_api_rows(
 }
 
 /// Full paths for a batch of menu ids, computed in memory over the parent
-/// chain at once (the CRUD binding writes: the old code walked
+/// chain at once (the CRUD binding writes; the old code walked the chain per
+/// id with a query per step). The join is the one shared doctrine
+/// (`join_menu_full_path`): a relative child appends with a separator, an
+/// absolute child re-roots — snapshots read the same paths the sync derives.
 async fn menu_full_paths(
     db: &sea_orm::DatabaseConnection,
     ids: &[i64],
@@ -354,7 +404,14 @@ async fn menu_full_paths(
         }
         if !out.contains_key(id) {
             parts.reverse();
-            let full = parts.concat();
+            // Fold root → leaf with the one shared join doctrine (relative
+            // appends with a separator, an absolute segment re-roots) — the
+            // raw `concat` here used to mirror the sync's old direct join and
+            // double-joined the seed's absolute sub-paths.
+            let mut full = String::new();
+            for part in &parts {
+                full = crate::admin::services::menu::join_menu_full_path(&full, part);
+            }
             out.insert(*id, (!full.is_empty()).then_some(full));
         }
     }
@@ -375,12 +432,19 @@ impl PermissionService {
     ///   * its code carries a module namespace (`module:rest…`) — the system
     ///     face is `sys:`, already excluded from the merge domain; or
     ///   * it holds a menu binding whose full path sits under a path that
-    ///     yields exactly its code (the tutorial 09 shape: the code mirrors
-    ///     the module's own menu — since issues #24/#25 `menu_code` keeps the
-    ///     module prefix, so `/notice/notices` derives `notice:notice:view`).
+    ///     yields exactly its code (the tutorial 09 shape: a code mirroring
+    ///     the module's own menu, e.g. `notice:notice:view`).
     ///
     /// Owned rows still MERGE in place when the derivation does hit their
-    /// code; they just survive the delete segment.
+    /// code; they just survive the delete segment. With the normalized
+    /// full-path doctrine the tutorial 09 mirror is a hit, not a parallel
+    /// row: the sync derives `/notice/notices` → `notice:notice:view`,
+    /// exactly the module's own code, so the seeded row MERGES (id, role
+    /// grants and bindings kept) instead of lingering beside a
+    /// redundant-segment twin. Under the old direct join the derived code
+    /// read `notice:notice:notice:view` and the mirror survived as an
+    /// orphan — surviving is still the fallback for codes the derivation
+    /// cannot see.
     fn is_module_owned_permission(r: &crate::data::sys_permissions::Model) -> bool {
         let Some((module, _)) = r.code.split_once(':') else {
             return false;
@@ -447,23 +511,17 @@ impl PermissionService {
             .await
             .map_err(db_err)?;
 
-        // parent chain → full path (the same doctrine as the authorization
-        // binding snapshots: parent_path + path joined directly — the
-        // EXISTING derivation doctrine; the seed's absolute sub-paths would
-        // double-join, so permission codes carry redundant segments. Codes
-        // are natural keys: moving the doctrine = a full re-code = role-grant
+        // parent chain → full path, the NORMALIZED doctrine (the same join
+        // `join_menu_full_path` uses for the menu sync identity): a relative
+        // child appends with a separator, an absolute child re-roots — the
+        // seed's absolute sub-paths derive the natural path
+        // (/notification/channels), not a parent-chain double-join. Before
+        // this the two maps coexisted (the direct join fed permission codes,
+        // this one fed group codes) and every nested code carried a redundant
+        // segment (dashboard:dashboard:console:view). Codes are natural keys:
+        // that move = a full re-code = role-grant realignment via one
+        // SyncPermissions run on existing environments.
         let mut path_by_id: BTreeMap<i64, String> = BTreeMap::new();
-        for menu in &menus {
-            let parent_path = menu
-                .parent_id
-                .and_then(|pid| path_by_id.get(&(pid)).cloned())
-                .unwrap_or_default();
-            let full = format!("{}{}", parent_path, menu.path.clone().unwrap_or_default());
-            path_by_id.insert(menu.id, full);
-        }
-        // Normalized full paths (absolute overrides / relative joins) — group
-        // codes carry no legacy baggage and use the clean doctrine; nested
-        let mut norm_path_by_id: BTreeMap<i64, String> = BTreeMap::new();
         for menu in &menus {
             let Some(path) = menu
                 .path
@@ -475,7 +533,7 @@ impl PermissionService {
             };
             let parent_norm = menu
                 .parent_id
-                .and_then(|pid| norm_path_by_id.get(&(pid)).cloned());
+                .and_then(|pid| path_by_id.get(&(pid)).cloned());
             let full = match (&parent_norm, path.starts_with('/')) {
                 (None, _) | (_, true) => format!("/{}", path.trim_matches('/')),
                 (Some(pp), false) => format!(
@@ -484,7 +542,7 @@ impl PermissionService {
                     path.trim_start_matches('/')
                 ),
             };
-            norm_path_by_id.insert(menu.id, full);
+            path_by_id.insert(menu.id, full);
         }
         // The menu path's last segment (singularized) index: the anchor matching API resource segment → menu → group.
         let segment_menu_by_resource: BTreeMap<String, i64> = menus
@@ -543,14 +601,10 @@ impl PermissionService {
             if type_by_id.get(&(menu.id)).copied() != Some("CATALOG") {
                 continue;
             }
-            let full_path = path_by_id.get(&(menu.id)).cloned().unwrap_or_default();
-            if full_path.is_empty() {
+            let norm_full = path_by_id.get(&(menu.id)).cloned().unwrap_or_default();
+            if norm_full.is_empty() {
                 continue;
             }
-            let norm_full = norm_path_by_id
-                .get(&(menu.id))
-                .cloned()
-                .unwrap_or_else(|| full_path.clone());
             let code = norm_full.trim_start_matches('/').to_string();
             let parent_code =
                 nearest_catalog(menu.id).and_then(|mid| catalog_code_by_menu.get(&mid).cloned());
@@ -704,9 +758,11 @@ impl PermissionService {
                     };
                     owner.and_then(|o| catalog_code_by_menu.get(&o).cloned())
                 })
-                // The fallback when the code family misses (with absolute-path
-                // data, a 2-segment API code structurally cannot match a ≥3
-                // segment menu code family): the API resource segment
+                // The fallback when the code family misses (namespace shapes
+                // differ across the two faces — the gateway `user:view`
+                // against the menu `system:user:view`, or a module
+                // `template:notice:create` against the menu's own
+                // `notice:notice:view`): the API resource segment
                 // (singularized) matches the menu path's last segment
                 .or_else(|| {
                     let resource = code.rsplit(':').nth(1).unwrap_or("");
@@ -1162,6 +1218,16 @@ mod tests {
             menu_code("/erp/products", "新增商品", "BUTTON"),
             "erp:product:create"
         );
+        // The namespace skips singularization (a proper noun): a trailing-s
+        // module name keeps its s instead of drifting off the `module:*`
+        // codes the module seed declares (`fots` must not become `fot`).
+        assert_eq!(menu_code("/fots/alarms", "告警", "MENU"), "fots:alarm:view");
+        assert_eq!(
+            menu_code("/fots/alarms/:id", "告警", "MENU"),
+            "fots:alarm:view"
+        );
+        // A lone segment is a resource, not a namespace — still singularized
+        assert_eq!(menu_code("/fots", "告警", "MENU"), "fot:view");
     }
 
     #[test]
@@ -1207,6 +1273,40 @@ mod tests {
         assert_eq!(api_code("GET", "/admin/v1/categories"), "category:view");
         // Empty resource → the bare action
         assert_eq!(api_code("GET", "/admin/v1/"), "view");
+    }
+
+    #[test]
+    fn api_code_carries_the_module_namespace_outside_the_gateway_face() {
+        // Outside /admin/v… only version segments skip — the first
+        // non-version segment is the module namespace (the API-face twin of
+        // menu issue #25: the old unconditional skip(2) ate `template` as if
+        // it were a version and derived the namespace-less notice:view).
+        assert_eq!(
+            api_code("POST", "/template/v1/notices"),
+            "template:notice:create"
+        );
+        assert_eq!(
+            api_code("GET", "/template/v1/notices"),
+            "template:notice:view"
+        );
+        assert_eq!(
+            api_code("PUT", "/template/v1/notices/{id}"),
+            "template:notice:edit"
+        );
+        assert_eq!(
+            api_code("GET", "/template/v1/notices/list"),
+            "template:notice:view"
+        );
+        // The namespace is a proper noun — no singularization
+        assert_eq!(api_code("DELETE", "/fots/v1/devices"), "fots:device:delete");
+        // A v-word that is not a version never skips
+        assert_eq!(api_code("GET", "/fots/viewpoints"), "fots:viewpoint:view");
+        // Version-less module routes still carry the namespace
+        assert_eq!(api_code("GET", "/fots/alarms"), "fots:alarm:view");
+        // A lone non-version segment is a bare resource (no namespace)
+        assert_eq!(api_code("GET", "/devices"), "device:view");
+        // Version-only → the bare action
+        assert_eq!(api_code("GET", "/v1/"), "view");
     }
 }
 
@@ -1394,14 +1494,15 @@ mod sync_tests {
 
         // Classification: menu permissions hang off the ancestor CATALOG
         // group; a CATALOG hangs off its own group. Permission codes follow
-        // menu_code's derivation doctrine (parent-chain direct join + every
-        // segment kept as the module namespace, issues #24/#25: /system/user →
-        // "system:user:view", /system → "system:dir" — the two top-level
-        // CATALOGs no longer collide on a bare "dir" code). The seed's absolute
-        // sub-paths double-join against the parent chain (/dashboard +
-        // /dashboard/console), so nested codes carry the redundant segment;
-        // this test pins that truth. API permissions join by code-family hit,
-        // misses go to the ungrouped bucket.
+        // the unified doctrine — normalized full paths (a relative child
+        // appends with a separator, an absolute child re-roots) + every
+        // segment kept as the module namespace (issues #24/#25): /system/user
+        // → "system:user:view", /system → "system:dir" — the two top-level
+        // CATALOGs no longer collide on a bare "dir" code, and the seed's
+        // absolute sub-paths no longer double-join (/dashboard +
+        // /dashboard/console → "dashboard:console:view", no redundant
+        // segment). API permissions join by code-family hit, misses go to
+        // the ungrouped bucket.
         assert_eq!(
             perm_group(db, "system:dir").await.as_deref(),
             Some("系统管理")
@@ -1411,13 +1512,11 @@ mod sync_tests {
             Some("仪表盘")
         );
         assert_eq!(
-            perm_group(db, "dashboard:dashboard:console:view")
-                .await
-                .as_deref(),
+            perm_group(db, "dashboard:console:view").await.as_deref(),
             Some("仪表盘")
         );
         assert_eq!(
-            perm_group(db, "system:system:user:view").await.as_deref(),
+            perm_group(db, "system:user:view").await.as_deref(),
             Some("系统管理")
         );
         assert_eq!(
@@ -1559,6 +1658,14 @@ mod sync_tests {
         assert!(
             codes.contains(&"notice:notice:view".to_string()),
             "镜像菜单的模块码幸存: {codes:?}"
+        );
+        // The normalized full-path doctrine derives the mirror code itself,
+        // so the derivation hits the seeded row instead of planting a
+        // redundant-segment twin beside it (the old direct join produced
+        // notice:notice:notice:view for the same menu).
+        assert!(
+            !codes.contains(&"notice:notice:notice:view".to_string()),
+            "直拼冗余段码不再派生: {codes:?}"
         );
         assert!(
             !codes.contains(&"stray".to_string()),

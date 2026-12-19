@@ -337,7 +337,11 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
 }
 
 /// The menu full-path identity key: a child's relative path appends to the
-fn join_menu_full_path(parent_full_path: &str, path: &str) -> String {
+/// parent chain with a separator, an absolute child re-roots, an empty path
+/// inherits the parent's path. The single doctrine every full-path consumer
+/// shares (menu sync identity, permission full-path snapshots, permission
+/// code derivation).
+pub(crate) fn join_menu_full_path(parent_full_path: &str, path: &str) -> String {
     let path = path.trim();
     if path.is_empty() {
         return parent_full_path.to_string();
