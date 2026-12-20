@@ -87,6 +87,15 @@ fn tag_to_module(tag: &str) -> &'static str {
     }
 }
 
+/// Whether a `sys_apis` row sits on the admin face — the surface this
+/// sync derives from and therefore owns for removal. The vendored
+/// OpenAPI's paths all ride the `/admin` prefix; business-module
+/// registrations (`/template/v1/…`, downstream faces) live beside it in
+/// the same table under their own seeds' lifecycle.
+fn is_admin_face_api(path: &str) -> bool {
+    path == "/admin" || path.starts_with("/admin/")
+}
+
 fn api_proto(r: crate::admin::data::sys_apis::Model) -> Api {
     Api {
         id: Some(r.id),
@@ -198,14 +207,21 @@ impl ApiService {
             }
         }
 
-        // The removal segment: stored but not derived (including NULL/empty identity rows — they are not any endpoint).
+        // The removal segment owns the admin face only: stored admin-face rows
+        // the derived set no longer carries (a retired contract endpoint).
+        // Business-module registrations (the fork seeds' /module/v1/... rows)
+        // and identity-less legacy rows are NOT this sync's property — they
+        // would never be in the admin derived set, and deleting them here
+        // wipes the runtime gate's route registry and cascade-clears the
+        // authorization bindings on every boot; their owning module's
+        // seed/migration cleans them up.
         let gone: Vec<&crate::admin::data::sys_apis::Model> = existing
             .iter()
             .filter(|row| {
                 let (Some(path), Some(method)) = (row.path.clone(), row.method.clone()) else {
-                    return true;
+                    return false;
                 };
-                !spec_keys.contains(&(path, method.to_uppercase()))
+                is_admin_face_api(&path) && !spec_keys.contains(&(path, method.to_uppercase()))
             })
             .collect();
         if !gone.is_empty() {
@@ -689,6 +705,160 @@ mod description_tests {
         assert_eq!(
             repaired.description.as_deref(),
             Some("分页查询访问凭证列表")
+        );
+    }
+}
+
+#[cfg(test)]
+mod removal_scope_tests {
+    use super::*;
+    use crate::admin::data::sys_apis as apis;
+    use crate::admin::data::sys_permission_apis as perm_apis;
+    use crate::testsupport::test_state;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, TransactionTrait as _};
+
+    async fn plant_api(
+        db: &sea_orm::DatabaseConnection,
+        path: &str,
+        method: &str,
+        business_module: Option<&str>,
+    ) -> apis::Model {
+        apis::ActiveModel {
+            path: Set(Some(path.into())),
+            method: Set(Some(method.into())),
+            business_module: Set(business_module.map(str::to_string)),
+            scope: Set(Some("ADMIN".into())),
+            status: Set(Some("ON".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap()
+    }
+
+    async fn plant_binding(
+        db: &sea_orm::DatabaseConnection,
+        api_id: i64,
+        path: &str,
+        method: &str,
+    ) -> perm_apis::Model {
+        perm_apis::ActiveModel {
+            api_id: Set(Some(api_id)),
+            endpoint_path: Set(Some(path.into())),
+            endpoint_method: Set(Some(method.into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap()
+    }
+
+    async fn count_apis(db: &sea_orm::DatabaseConnection, path: &str) -> usize {
+        apis::Entity::find()
+            .filter(apis::Column::Path.eq(path))
+            .all(db)
+            .await
+            .unwrap()
+            .len()
+    }
+
+    async fn count_bindings(db: &sea_orm::DatabaseConnection, path: &str) -> usize {
+        perm_apis::Entity::find()
+            .filter(perm_apis::Column::EndpointPath.eq(path))
+            .all(db)
+            .await
+            .unwrap()
+            .len()
+    }
+
+    async fn run_sync(state: &std::sync::Arc<crate::admin::state::AppState>) {
+        let svc = ApiService {
+            state: std::sync::Arc::clone(state),
+        };
+        let rows = derived_api_rows().expect("openapi parse");
+        let txn = state.db.begin().await.unwrap();
+        svc.sync_merge_in_txn(&txn, rows, 0).await.unwrap();
+        txn.commit().await.unwrap();
+    }
+
+    /// A business module's route registration and its authorization
+    /// binding survive the admin sync (issue #28): the module face is
+    /// not this sync's derived set, and the seed that owns it re-runs
+    /// beside this sync at every boot.
+    #[tokio::test]
+    async fn business_module_rows_and_bindings_survive_the_sync() {
+        let state = test_state().await;
+        let db = &state.db;
+        let row = plant_api(db, "/fots/v1/pipelines", "GET", Some("FOTS")).await;
+        plant_binding(db, row.id, "/fots/v1/pipelines", "GET").await;
+
+        run_sync(&state).await;
+
+        assert_eq!(
+            count_apis(db, "/fots/v1/pipelines").await,
+            1,
+            "the business row survives the admin sync"
+        );
+        assert_eq!(
+            count_bindings(db, "/fots/v1/pipelines").await,
+            1,
+            "the business binding survives the admin sync"
+        );
+    }
+
+    /// Identity-less legacy rows are nobody's business here: the sync
+    /// cannot classify them, and their owning module's seed purges them
+    /// (the template seed's purge step).
+    #[tokio::test]
+    async fn identityless_rows_survive_the_admin_sync() {
+        let state = test_state().await;
+        let db = &state.db;
+        apis::ActiveModel {
+            business_module: Set(Some("TEMPLATE".into())),
+            operation: Set(Some("/notice.service.v1.NoticeService/List".into())),
+            status: Set(Some("ON".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+
+        run_sync(&state).await;
+
+        let orphaned = apis::Entity::find()
+            .filter(apis::Column::Path.is_null())
+            .filter(apis::Column::BusinessModule.eq("TEMPLATE"))
+            .all(db)
+            .await
+            .unwrap();
+        assert_eq!(
+            orphaned.len(),
+            1,
+            "the identity-less row is left for its owning module's cleanup"
+        );
+    }
+
+    /// The removal segment still works on its own face: an admin-path
+    /// row the derived set no longer carries is deleted together with
+    /// its authorization binding.
+    #[tokio::test]
+    async fn retired_admin_face_rows_and_bindings_are_still_removed() {
+        let state = test_state().await;
+        let db = &state.db;
+        let row = plant_api(db, "/admin/v1/legacy-endpoint", "GET", None).await;
+        plant_binding(db, row.id, "/admin/v1/legacy-endpoint", "GET").await;
+
+        run_sync(&state).await;
+
+        assert_eq!(
+            count_apis(db, "/admin/v1/legacy-endpoint").await,
+            0,
+            "the retired admin row is removed"
+        );
+        assert_eq!(
+            count_bindings(db, "/admin/v1/legacy-endpoint").await,
+            0,
+            "its binding is cascade-cleared"
         );
     }
 }
