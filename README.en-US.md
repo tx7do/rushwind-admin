@@ -473,7 +473,7 @@ Contributions to RushWind Admin are welcome. These documents cover how to contri
 - [Contributing Guide](./CONTRIBUTING.md) — dev environment, contract sync conventions, ownership rules, commit conventions and the PR process
 - [Security Policy](./SECURITY.md) — vulnerability reporting process and scope
 - [Documentation Index](./docs/README.md) — entry point to the tutorial and reference layers
-- Release notes: [v0.3.0](./RELEASE-NOTES-v0.3.0.md) · [v0.2.0](./RELEASE-NOTES-v0.2.0.md) · [v0.1.0](./RELEASE-NOTES-v0.1.0.md)
+- Release notes: [v0.3.0](./docs/release-notes/RELEASE-NOTES-v0.3.0.md) · [v0.2.0](./docs/release-notes/RELEASE-NOTES-v0.2.0.md) · [v0.1.0](./docs/release-notes/RELEASE-NOTES-v0.1.0.md)
 
 ## Commercial Support
 

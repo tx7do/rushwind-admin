@@ -49,6 +49,7 @@
 | [architecture-decisions.md](./architecture-decisions.md) | **架构决策与演进路线**：单应用形态的定稿依据与已否决替代、契约双区制与 BFF 投影层（i_* 规则）、业务域按需打包的分级路线（部署级 feature 门 / 分发级三 crate）与触发条件 | 动仓库布局前、评估"业务域要不要拆独立 lib"前、全量上游同步前 |
 | [services-evolution.md](./services-evolution.md) | **服务演进路线**：从单体模块到多服务的五级阶梯（触发信号与反信号）、rushwind-cms 参考形态解剖（core 纯域 + BFF 生成代理 + 契约双面）、单体产物到服务的迁移映射 | 某个域长出单体边界（独立伸缩/部署/团队）时；规划多服务拓扑时 |
 | [development-plan.md](./development-plan.md) | 开发评估与分阶段计划：硬约束、能力映射、差距决策、里程碑与风险登记册、各会话回填 | 了解项目路线与既有决策前 |
+| [release-notes/](./release-notes/) | **版本更新日志**：一版一份（v0.1.0 起），契约面指标、新增能力、破坏性变化与迁移指引 | 发版前撰写新篇、升级部署前核对破坏性变化 |
 | [backend/testbed/README.md](../backend/testbed/README.md) | 差分回归台架：组件、语料与判定契约、运行步骤、探针方法学陷阱 | 跑台架、登记豁免、动契约面前 |
 | [frontend/README.md](../frontend/README.md) | 前端目录说明（React 版随仓，Vue 两版上游维护） | 动前端前 |
 

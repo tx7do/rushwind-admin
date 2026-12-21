@@ -473,7 +473,7 @@ RushWind Admin への貢献を歓迎します。コード貢献、問題報告�
 - [コントリビューションガイド](./CONTRIBUTING.md) —— 開発環境、契約同期の規約、所有権ルール、コミット規約と PR フロー
 - [セキュリティポリシー](./SECURITY.md) —— 脆弱性の報告フローと対象範囲
 - [ドキュメント索引](./docs/README.md) —— チュートリアル層とリファレンス層の入口
-- リリースノート：[v0.3.0](./RELEASE-NOTES-v0.3.0.md) · [v0.2.0](./RELEASE-NOTES-v0.2.0.md) · [v0.1.0](./RELEASE-NOTES-v0.1.0.md)
+- リリースノート：[v0.3.0](./docs/release-notes/RELEASE-NOTES-v0.3.0.md) · [v0.2.0](./docs/release-notes/RELEASE-NOTES-v0.2.0.md) · [v0.1.0](./docs/release-notes/RELEASE-NOTES-v0.1.0.md)
 
 ## 商用サポート
 
