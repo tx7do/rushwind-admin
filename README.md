@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/brand/rushwind-icon.svg" width="120" alt="RushWind Admin｜疾风" />
+<img src="docs/brand/rushwind-icon.svg" width="120" alt="RushWind Admin · 疾风" />
 
-# RushWind Admin｜疾风
+# RushWind Admin · 疾风
 
 **开箱即用的企业级管理脚手架：Rust 后端 + 三选一前端（Vue3 Vben / Vue3 Element Plus / React19 Antd）**
 
