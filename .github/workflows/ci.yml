@@ -70,6 +70,16 @@ jobs:
           bash ../frontend/admin/sync-frontend.sh vue-element --check
           bash ../frontend/admin/sync-frontend.sh vue-vben --check
 
+      # The admin menu manifest must match the menu-visible static routes of
+      # all three frontends (hidden auxiliary routes excluded).
+      - name: Menu manifest drift gate
+        run: |
+          if command -v python3 >/dev/null 2>&1; then
+            python3 ../scripts/check-menu-manifest.py
+          else
+            python ../scripts/check-menu-manifest.py
+          fi
+
       # Report, not a gate: the vendored Kratos-style contract violates buf
       # STANDARD naming lints wholesale (snapshots are byte-frozen; findings
       # belong upstream). Surfaced to catch NEW violation classes on re-sync.

@@ -171,6 +171,7 @@ if state.cfg.database_migrate {
 …
 admin::seed::run(&state).await?;
 template::seed::run(&state).await?;               // ③ 种子：admin 种子先跑（模块种子要解析它的角色）
+admin::seed::sync_surface(&state).await?;         // ④ 代码面收敛：API + 菜单清单 + 权限派生 + 默认角色绑定（模块种子之后）
 
 let mut assembler = Bootstrap::from_yaml_str(SERVER_YAML)?
     .route_pack("admin-surface", rest::pack(Arc::clone(&state)))

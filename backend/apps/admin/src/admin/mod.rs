@@ -16,6 +16,7 @@ pub(crate) mod fieldmask;
 pub(crate) mod macros;
 pub mod mailtext;
 pub(crate) mod mapping;
+pub mod menu_manifest;
 pub mod migration;
 pub mod paging;
 pub mod policy;

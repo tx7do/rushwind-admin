@@ -124,6 +124,10 @@ pub mod sys_permissions {
         pub code: String,
         pub group_id: Option<i64>,
         pub description: Option<String>,
+        #[sea_orm(
+            comment = "Ownership marker: SYSTEM (seeded sys:*), DERIVED (permission sync), MODULE:<name>, MANUAL."
+        )]
+        pub origin: Option<String>,
         #[sea_orm(comment = "enum(OFF,ON) default ON.")]
         pub status: Option<String>,
         pub created_by: Option<i64>,
@@ -255,6 +259,8 @@ pub mod sys_menus {
         pub remark: Option<String>,
         #[sea_orm(comment = "enum(OFF,ON) default ON.")]
         pub status: Option<String>,
+        #[sea_orm(comment = "Ownership marker: ADMIN (menu manifest), MODULE:<name>, MANUAL.")]
+        pub origin: Option<String>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,
         pub deleted_by: Option<i64>,

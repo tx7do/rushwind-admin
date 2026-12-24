@@ -311,6 +311,7 @@ mod tests {
             module: None,
             remark: None,
             status: None,
+            origin: None,
             created_by: None,
             updated_by: None,
             deleted_by: None,

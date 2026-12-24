@@ -34,56 +34,92 @@ pub async fn run(state: &Arc<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-/// One catalog + one page menu; the page's component matches the
-/// frontend module convention (`notice/notices/index` — the fork's
-/// frontend work registers the view there).
+/// One catalog + one page menu, keyed by their absolute paths and owned by
+/// the module (`origin = MODULE:<module>`) so the admin manifest convergence
+/// never deletes or overwrites them. The page's component matches the
+/// frontend module convention (`notice/notices/index`).
 async fn seed_menu(state: &Arc<AppState>) -> Result<(), String> {
     use crate::admin::data::sys_menus as menus;
-    let seeded = menus::Entity::find()
-        .filter(menus::Column::Module.eq(BUSINESS_MODULE))
-        .count(&state.db)
-        .await
-        .map_err(|e| e.to_string())?;
-    if seeded > 0 {
-        return Ok(());
-    }
     let meta = |title: &str, order: i32| {
         serde_json::json!({
             "title": title, "icon": "lucide:megaphone", "order": order,
         })
     };
-    let catalog = menus::ActiveModel {
-        parent_id: Set(None),
-        type_column: Set(Some("CATALOG".into())),
-        path: Set(Some("/notice".into())),
-        name: Set("Notice".into()),
-        component: Set(Some("".into())),
-        module: Set(Some(BUSINESS_MODULE.into())),
-        meta: Set(Some(meta("公告", 200))),
-        status: Set(Some("ON".into())),
-        created_at: Set(Some(crate::admin::data::now())),
-        updated_at: Set(Some(crate::admin::data::now())),
-        ..Default::default()
+    let origin = format!("MODULE:{BUSINESS_MODULE}");
+    let catalog = match menus::Entity::find()
+        .filter(menus::Column::Module.eq(BUSINESS_MODULE))
+        .filter(menus::Column::Path.eq("/notice"))
+        .one(&state.db)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        Some(row) => {
+            let mut a: menus::ActiveModel = row.into();
+            a.parent_id = Set(None);
+            a.type_column = Set(Some("CATALOG".into()));
+            a.name = Set("Notice".into());
+            a.component = Set(Some("".into()));
+            a.meta = Set(Some(meta("公告", 200)));
+            a.origin = Set(Some(origin.clone()));
+            a.updated_at = Set(Some(crate::admin::data::now()));
+            a.update(&state.db).await.map_err(|e| e.to_string())?
+        }
+        None => menus::ActiveModel {
+            parent_id: Set(None),
+            type_column: Set(Some("CATALOG".into())),
+            path: Set(Some("/notice".into())),
+            name: Set("Notice".into()),
+            component: Set(Some("".into())),
+            module: Set(Some(BUSINESS_MODULE.into())),
+            meta: Set(Some(meta("公告", 200))),
+            status: Set(Some("ON".into())),
+            origin: Set(Some(origin.clone())),
+            created_at: Set(Some(crate::admin::data::now())),
+            updated_at: Set(Some(crate::admin::data::now())),
+            ..Default::default()
+        }
+        .insert(&state.db)
+        .await
+        .map_err(|e| e.to_string())?,
+    };
+    match menus::Entity::find()
+        .filter(menus::Column::Module.eq(BUSINESS_MODULE))
+        .filter(menus::Column::Path.eq("/notice/notices"))
+        .one(&state.db)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        Some(row) => {
+            let mut a: menus::ActiveModel = row.into();
+            a.parent_id = Set(Some(catalog.id));
+            a.type_column = Set(Some("EMBEDDED".into()));
+            a.name = Set("NoticeList".into());
+            a.component = Set(Some("notice/notices/index".into()));
+            a.meta = Set(Some(meta("公告管理", 1)));
+            a.origin = Set(Some(origin));
+            a.updated_at = Set(Some(crate::admin::data::now()));
+            a.update(&state.db).await.map_err(|e| e.to_string())?;
+        }
+        None => {
+            menus::ActiveModel {
+                parent_id: Set(Some(catalog.id)),
+                type_column: Set(Some("EMBEDDED".into())),
+                path: Set(Some("/notice/notices".into())),
+                name: Set("NoticeList".into()),
+                component: Set(Some("notice/notices/index".into())),
+                module: Set(Some(BUSINESS_MODULE.into())),
+                meta: Set(Some(meta("公告管理", 1))),
+                status: Set(Some("ON".into())),
+                origin: Set(Some(origin)),
+                created_at: Set(Some(crate::admin::data::now())),
+                updated_at: Set(Some(crate::admin::data::now())),
+                ..Default::default()
+            }
+            .insert(&state.db)
+            .await
+            .map_err(|e| e.to_string())?;
+        }
     }
-    .insert(&state.db)
-    .await
-    .map_err(|e| e.to_string())?;
-    menus::ActiveModel {
-        parent_id: Set(Some(catalog.id)),
-        type_column: Set(Some("EMBEDDED".into())),
-        path: Set(Some("/notice/notices".into())),
-        name: Set("NoticeList".into()),
-        component: Set(Some("notice/notices/index".into())),
-        module: Set(Some(BUSINESS_MODULE.into())),
-        meta: Set(Some(meta("公告管理", 1))),
-        status: Set(Some("ON".into())),
-        created_at: Set(Some(crate::admin::data::now())),
-        updated_at: Set(Some(crate::admin::data::now())),
-        ..Default::default()
-    }
-    .insert(&state.db)
-    .await
-    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -101,13 +137,21 @@ async fn seed_permission(state: &Arc<AppState>) -> Result<(), String> {
         .one(&state.db)
         .await
         .map_err(|e| e.to_string())?;
+    let origin = format!("MODULE:{BUSINESS_MODULE}");
     let permission_id = match existing {
-        Some(p) => p.id,
+        Some(p) => {
+            let mut a: perms::ActiveModel = p.clone().into();
+            a.origin = Set(Some(origin.clone()));
+            a.updated_at = Set(Some(crate::admin::data::now()));
+            a.update(&state.db).await.map_err(|e| e.to_string())?;
+            p.id
+        }
         None => {
             perms::ActiveModel {
                 name: Set("公告管理".into()),
                 code: Set(CODE.into()),
                 group_id: Set(None),
+                origin: Set(Some(origin)),
                 status: Set(Some("ON".into())),
                 created_at: Set(Some(crate::admin::data::now())),
                 updated_at: Set(Some(crate::admin::data::now())),
@@ -119,6 +163,44 @@ async fn seed_permission(state: &Arc<AppState>) -> Result<(), String> {
             .id
         }
     };
+
+    // Bind the module page menu to the module permission so role navigation
+    // and permission views resolve the same ownership chain as admin menus.
+    if let Some(menu) = crate::admin::data::sys_menus::Entity::find()
+        .filter(crate::admin::data::sys_menus::Column::Module.eq(BUSINESS_MODULE))
+        .filter(crate::admin::data::sys_menus::Column::Path.eq("/notice/notices"))
+        .one(&state.db)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        let bound = crate::admin::data::sys_permission_menus::Entity::find()
+            .filter(
+                sea_orm::Condition::all()
+                    .add(
+                        crate::admin::data::sys_permission_menus::Column::PermissionId
+                            .eq(Some(permission_id)),
+                    )
+                    .add(
+                        crate::admin::data::sys_permission_menus::Column::MenuId.eq(Some(menu.id)),
+                    ),
+            )
+            .count(&state.db)
+            .await
+            .map_err(|e| e.to_string())?;
+        if bound == 0 {
+            crate::admin::data::sys_permission_menus::ActiveModel {
+                permission_id: Set(Some(permission_id)),
+                menu_id: Set(Some(menu.id)),
+                full_path: Set(Some("/notice/notices".into())),
+                created_at: Set(Some(crate::admin::data::now())),
+                updated_at: Set(Some(crate::admin::data::now())),
+                ..Default::default()
+            }
+            .insert(&state.db)
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+    }
 
     for role_code in ["platform:admin", "template:tenant:manager"] {
         let Some(role) = roles::Entity::find()
@@ -266,6 +348,50 @@ mod tests {
             .filter(|spec| !spec.shadowed)
             .map(|spec| (spec.path.to_string(), spec.method.to_string()))
             .collect()
+    }
+
+    /// Module ownership: the two menu rows carry `MODULE:TEMPLATE` and the
+    /// module permission is module-owned and bound to the page menu; repeated
+    /// boots do not duplicate any of them.
+    #[tokio::test]
+    async fn seed_owns_its_menu_permission_and_menu_binding() {
+        use crate::admin::data::{
+            sys_menus as menus, sys_permission_menus as perm_menus, sys_permissions as perms,
+        };
+        use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+        let state = test_state().await;
+        run(&state).await.unwrap();
+        run(&state).await.unwrap();
+
+        let rows = menus::Entity::find()
+            .filter(menus::Column::Module.eq(BUSINESS_MODULE))
+            .all(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2, "catalog + page only");
+        assert!(rows
+            .iter()
+            .all(|m| m.origin.as_deref() == Some("MODULE:TEMPLATE")));
+        let page = rows
+            .iter()
+            .find(|m| m.path.as_deref() == Some("/notice/notices"))
+            .expect("page menu");
+        let perms = perms::Entity::find()
+            .filter(perms::Column::Code.eq("template:manage_notice"))
+            .all(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(perms.len(), 1, "permission not duplicated across boots");
+        let perm = &perms[0];
+        assert_eq!(perm.origin.as_deref(), Some("MODULE:TEMPLATE"));
+        let bindings = perm_menus::Entity::find()
+            .filter(perm_menus::Column::PermissionId.eq(Some(perm.id)))
+            .filter(perm_menus::Column::MenuId.eq(Some(page.id)))
+            .all(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(bindings.len(), 1, "page menu bound exactly once");
+        assert_eq!(bindings[0].full_path.as_deref(), Some("/notice/notices"));
     }
 
     /// The seed is idempotent and registers the real routes: two boots

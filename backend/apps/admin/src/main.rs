@@ -99,9 +99,13 @@ async fn run(
         })
         .await;
     // The seeds run after ALL migrations; the module seeds depend on
-    // the admin seeds' roles existing, so admin seeds go first.
+    // the admin seeds' roles existing, so admin seeds go first. The
+    // code-surface convergence (API + menu manifest + derived permissions +
+    // default role bindings) runs after every module seed so it sees the
+    // complete menu/API surface.
     admin::seed::run(&state).await?;
     template::seed::run(&state).await?;
+    admin::seed::sync_surface(&state).await?;
     // The authz engines' first policy snapshot — the reference resets
     // at server-construction end, best-effort (a failed load logs and
     // continues; the engines then judge the empty snapshot, which

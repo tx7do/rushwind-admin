@@ -7,3 +7,7 @@
 
 /// The protoc-gen-openapi output for the full admin contract.
 pub const OPENAPI_DATA: &str = include_str!("../../assets/openapi.yaml");
+
+/// The canonical admin menu catalog (single source for the persisted menu
+/// tree, permission-group taxonomy and default role bindings).
+pub const MENU_MANIFEST_DATA: &str = include_str!("../../assets/menu_manifest.yaml");

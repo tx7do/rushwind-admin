@@ -176,7 +176,7 @@ fn button_action(title: &str) -> &'static str {
 ///     bite the module namespace, drifting it off the `fots:*` codes the
 ///     module seed declares). A single segment IS the resource (`/users` →
 ///     `user:view`) and still singularizes.
-fn menu_code(path: &str, title: &str, menu_type: &str) -> String {
+pub(crate) fn menu_code(path: &str, title: &str, menu_type: &str) -> String {
     let segments: Vec<&str> = path
         .split('/')
         .filter(|s| !s.is_empty())
@@ -452,10 +452,20 @@ impl PermissionService {
         !(module.is_empty() || module == "sys")
     }
 
+    /// A menu owned by a business module (`origin = MODULE:<name>`): its
+    /// permission codes are declared and bound by that module's seed, so the
+    /// admin derivation must neither derive twins from it nor treat its codes
+    /// as admin alive codes.
+    fn is_module_owned_menu(menu: &crate::data::sys_menus::Model) -> bool {
+        menu.origin
+            .as_deref()
+            .is_some_and(|origin| origin.starts_with("MODULE:"))
+    }
+
     /// SyncPermissions: truncate biz permissions + groups, rebuild from
     /// ON menus (codes per menu type; CATALOG → group) and from enabled
     /// apis (code by path, grouped under UncategorizedPermissionGroup
-    async fn sync_from_sources(&self, operator_id: i64) -> Result<(), StatusError> {
+    pub(crate) async fn sync_from_sources(&self, operator_id: i64) -> Result<(), StatusError> {
         use sea_orm::TransactionTrait as _;
         let txn = self.state.db.begin().await.map_err(db_err)?;
         let result = self.sync_from_sources_in_txn(&txn, operator_id).await;
@@ -503,13 +513,31 @@ impl PermissionService {
         txn: &sea_orm::DatabaseTransaction,
         operator_id: i64,
     ) -> Result<(), StatusError> {
-        // —— The menu derivation base: ON menus in id order (seed/sync both put parents before children) ——
-        let menus = crate::data::sys_menus::Entity::find()
-            .filter(crate::data::sys_menus::Column::Status.eq("ON"))
+        // —— The menu derivation base: ON non-module-owned menus in id order
+        // (the manifest sync inserts parents before children); module-owned
+        // menus carry their own seed-declared permissions and stay outside the
+        // admin derivation entirely ——
+        let all_menus = crate::data::sys_menus::Entity::find()
             .order_by_asc(crate::data::sys_menus::Column::Id)
             .all(txn)
             .await
             .map_err(db_err)?;
+        let menus: Vec<crate::data::sys_menus::Model> = all_menus
+            .iter()
+            .filter(|m| {
+                m.status.as_deref() == Some("ON") && !PermissionService::is_module_owned_menu(m)
+            })
+            .cloned()
+            .collect();
+        let manifest_meta = crate::admin::menu_manifest::parse().ok();
+        let manifest_catalog_groups = manifest_meta
+            .as_ref()
+            .map(|m| m.catalog_groups.clone())
+            .unwrap_or_default();
+        let manifest_group_parents = manifest_meta
+            .as_ref()
+            .map(|m| m.catalog_group_parents.clone())
+            .unwrap_or_default();
 
         // parent chain → full path, the NORMALIZED doctrine (the same join
         // `join_menu_full_path` uses for the menu sync identity): a relative
@@ -587,7 +615,10 @@ impl PermissionService {
             None
         };
 
-        // —— The group derivation set: CATALOG menus become groups (code = the menu full-path segment); "ungrouped" stays resident ——
+        // —— The group derivation set: CATALOG menus become groups (code = the
+        // menu full-path segment by default; manifest-managed CATALOG rows use
+        // their explicit stable group_code so the seeded system groups merge
+        // instead of duplicating); "ungrouped" stays resident ——
         struct DerivedGroup {
             code: String,
             name: String,
@@ -605,19 +636,36 @@ impl PermissionService {
             if norm_full.is_empty() {
                 continue;
             }
-            let code = norm_full.trim_start_matches('/').to_string();
-            let parent_code =
-                nearest_catalog(menu.id).and_then(|mid| catalog_code_by_menu.get(&mid).cloned());
+            let manifest_managed = menu.origin.as_deref() == Some("ADMIN");
+            let code = if manifest_managed {
+                manifest_catalog_groups
+                    .get(&norm_full)
+                    .cloned()
+                    .unwrap_or_else(|| norm_full.trim_start_matches('/').to_string())
+            } else {
+                norm_full.trim_start_matches('/').to_string()
+            };
+            let parent_code = if manifest_managed {
+                if let Some(parent) = manifest_group_parents.get(&norm_full) {
+                    Some(parent.clone())
+                } else if manifest_catalog_groups.contains_key(&norm_full) {
+                    None
+                } else {
+                    nearest_catalog(menu.id).and_then(|mid| catalog_code_by_menu.get(&mid).cloned())
+                }
+            } else {
+                nearest_catalog(menu.id).and_then(|mid| catalog_code_by_menu.get(&mid).cloned())
+            };
             derived_groups.push(DerivedGroup {
                 module: norm_full
                     .split('/')
                     .find(|s| !s.is_empty())
                     .map(str::to_string),
                 name: title_of(menu),
-                code,
+                code: code.clone(),
                 parent_code,
             });
-            catalog_code_by_menu.insert(menu.id, norm_full.trim_start_matches('/').to_string());
+            catalog_code_by_menu.insert(menu.id, code);
         }
         derived_groups.push(DerivedGroup {
             code: "ungrouped".into(),
@@ -625,6 +673,44 @@ impl PermissionService {
             module: None,
             parent_code: None,
         });
+
+        // Topological order: a mapped root group (e.g. /system → sys) may be
+        // referenced by a CATALOG that appears earlier in id order.
+        let mut ordered_groups: Vec<DerivedGroup> = Vec::with_capacity(derived_groups.len());
+        let mut pending: Vec<DerivedGroup> = derived_groups;
+        loop {
+            let mut progressed = false;
+            let known: std::collections::HashSet<String> =
+                ordered_groups.iter().map(|g| g.code.clone()).collect();
+            let mut next_pending = Vec::new();
+            for g in pending {
+                let ready = g
+                    .parent_code
+                    .as_ref()
+                    .map(|p| known.contains(p))
+                    .unwrap_or(true)
+                    || g.parent_code.is_none();
+                if ready {
+                    ordered_groups.push(g);
+                    progressed = true;
+                } else {
+                    next_pending.push(g);
+                }
+            }
+            pending = next_pending;
+            if pending.is_empty() {
+                break;
+            }
+            if !progressed {
+                // A dangling parent reference: keep the remainder as roots
+                // rather than dropping groups.
+                for mut g in pending {
+                    g.parent_code = None;
+                    ordered_groups.push(g);
+                }
+                break;
+            }
+        }
 
         // —— Group MERGE (natural key code; hit = in-place update keeping the id, miss = insert) ——
         let groups = crate::data::sys_permission_groups::Entity::find()
@@ -638,7 +724,7 @@ impl PermissionService {
         let mut group_id_by_code: BTreeMap<String, i64> = BTreeMap::new();
         let mut group_path_by_code: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
-        for g in &derived_groups {
+        for g in &ordered_groups {
             let parent_id = g
                 .parent_code
                 .as_ref()
@@ -848,6 +934,10 @@ impl PermissionService {
             let mut a: crate::data::sys_permissions::ActiveModel = exist.clone().into();
             a.name = Set(name.clone());
             a.group_id = Set(gid);
+            a.origin = Set(Some(match exist.origin.as_deref() {
+                Some(o) if o != "DERIVED" && !o.is_empty() => o.to_string(),
+                _ => "DERIVED".to_string(),
+            }));
             a.updated_at = Set(Some(crate::data::now()));
             a.update(txn).await.map_err(db_err)?;
             replace_menu_binding(txn, exist.id, menu_id.clone()).await?;
@@ -867,6 +957,7 @@ impl PermissionService {
                 name: Set(name.clone()),
                 code: Set(code.clone()),
                 group_id: Set(gid),
+                origin: Set(Some("DERIVED".into())),
                 status: Set(Some("ON".into())),
                 created_at: Set(Some(crate::data::now())),
                 updated_at: Set(Some(crate::data::now())),
@@ -879,11 +970,42 @@ impl PermissionService {
             replace_api_binding(txn, perm.id as i64, api_binding).await?;
         }
 
-        // The permission delete segment: stored but not derived → delete the
-        // row and cascade its role grants / endpoint / menu bindings (the
+        // The permission delete segment: stored but neither derived nor alive
+        // on any entry (disabled menus count as alive so toggling a menu never
+        // wipes its permission/role grants) → delete the row and cascade its
+        // role grants / endpoint / menu bindings. Ownership rules:
+        //   * DERIVED / legacy NULL rows converge away unless still derivable
+        //     (legacy NULL rows that are not legacy-derived module codes keep
+        //     the historical module-owned protection);
+        //   * SYSTEM / MODULE:<name> / MANUAL rows are never touched.
+        let alive_codes: std::collections::HashSet<String> =
+            crate::admin::seed::sync::menu_full_paths(&all_menus)
+                .into_iter()
+                .filter_map(|(id, full_path)| {
+                    let menu = all_menus.iter().find(|m| m.id == id)?;
+                    if PermissionService::is_module_owned_menu(menu) {
+                        return None;
+                    }
+                    let menu_type = menu.type_column.as_deref().unwrap_or("MENU");
+                    Some(menu_code(&full_path, &menu.name, menu_type))
+                })
+                .collect();
+        let legacy_codes = crate::admin::seed::sync::legacy_derived_codes();
         let mut gone_ids: Vec<i64> = existing_by_code
             .iter()
-            .filter(|(code, r)| !merge_hit.contains(*code) && !Self::is_module_owned_permission(r))
+            .filter(|(code, r)| {
+                if merge_hit.contains(*code) || alive_codes.contains(*code) {
+                    return false;
+                }
+                match r.origin.as_deref() {
+                    Some("DERIVED") => true,
+                    Some(o) if o.starts_with("MODULE:") || matches!(o, "MANUAL" | "SYSTEM") => {
+                        false
+                    }
+                    Some(_) => false,
+                    None => legacy_codes.contains(*code) || !Self::is_module_owned_permission(r),
+                }
+            })
             .map(|(_, r)| r.id)
             .collect();
         gone_ids.extend(duplicate_ids);
@@ -917,10 +1039,10 @@ impl PermissionService {
         }
 
         // —— The group cleanup segment (legacy convergence, runs once): g-coded
-        // (the migration backfill marker) + zero-referenced + non-derived =
-        // the old derived groups (the English-key era) and empty manual
-        // groups; seeded groups survive on their sys:* references; NULL/empty-
-        // code manual groups and derived groups never enter the candidates.
+        // (the migration backfill marker) or old path-slug derived groups +
+        // zero-referenced + non-derived converge away; seeded system groups
+        // survive on their sys:* references; NULL/empty-code manual groups
+        // and derived groups never enter the candidates.
         let derived_ids: std::collections::HashSet<i64> =
             group_id_by_code.values().copied().collect();
         let referenced: std::collections::HashSet<i64> =
@@ -931,15 +1053,31 @@ impl PermissionService {
                 .into_iter()
                 .filter_map(|p| p.group_id)
                 .collect();
+        let legacy_group_codes: std::collections::HashSet<&str> = [
+            "dashboard",
+            "system",
+            "dict",
+            "tenant",
+            "log",
+            "message",
+            "notification",
+            "permission",
+            "opm",
+            "internal-message",
+            "ai",
+            "bi",
+            "workflow",
+        ]
+        .into_iter()
+        .collect();
         let stale_groups: Vec<i64> = groups
             .iter()
             .filter(|g| {
-                g.code
+                let legacy = g
+                    .code
                     .as_deref()
-                    .map(|c| c.starts_with('g'))
-                    .unwrap_or(false)
-                    && !derived_ids.contains(&g.id)
-                    && !referenced.contains(&g.id)
+                    .is_some_and(|c| c.starts_with('g') || legacy_group_codes.contains(c));
+                legacy && !derived_ids.contains(&g.id) && !referenced.contains(&g.id)
             })
             .map(|g| g.id)
             .collect();
@@ -1000,6 +1138,7 @@ impl crate::proto::gen::services::PermissionServiceHandlers for PermissionServic
             code: Set(data.code.clone().unwrap_or_default()),
             description: Set(data.description.clone()),
             group_id: Set(data.group_id),
+            origin: Set(Some("MANUAL".into())),
             status: Set(Some("ON".into())),
             created_by: Set(Some(payload.user_id)),
             created_at: Set(Some(crate::data::now())),
@@ -1696,6 +1835,51 @@ mod sync_tests {
             .map(|p| p.code)
             .collect();
         assert!(again.contains(&"template:manage_notice".to_string()));
+    }
+
+    /// Disabling a menu must not delete its derived permission (and the
+    /// permission's role grants): the delete baseline counts every menu's
+    /// derivable code, not only the enabled ones.
+    #[tokio::test]
+    async fn disabled_menu_keeps_its_derived_permission_alive() {
+        let state = test_state().await;
+        let svc = PermissionService {
+            state: state.clone(),
+        };
+        let db = &state.db;
+        let me = ctx(0, 1);
+
+        let menu = menus::ActiveModel {
+            name: Set("user".into()),
+            path: Set(Some("/system/user".into())),
+            type_column: Set(Some("MENU".into())),
+            status: Set(Some("ON".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        svc.sync_permissions(me.clone(), Empty {}).await.unwrap();
+        let perm = perms::Entity::find()
+            .filter(perms::Column::Code.eq("system:user:view"))
+            .one(db)
+            .await
+            .unwrap()
+            .expect("derived permission created");
+
+        let mut a: menus::ActiveModel = menu.into();
+        a.status = Set(Some("OFF".into()));
+        a.update(db).await.unwrap();
+        svc.sync_permissions(me, Empty {}).await.unwrap();
+
+        assert!(
+            perms::Entity::find_by_id(perm.id)
+                .one(db)
+                .await
+                .unwrap()
+                .is_some(),
+            "disabled menu keeps its permission alive"
+        );
     }
 
     /// The permission_protos batch face (issue #9d): bindings and group names

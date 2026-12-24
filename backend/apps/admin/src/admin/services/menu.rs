@@ -205,6 +205,7 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
             created_by: Set(Some(payload.user_id)),
             created_at: Set(Some(crate::admin::data::now())),
             updated_at: Set(Some(crate::admin::data::now())),
+            origin: Set(Some("MANUAL".into())),
             ..Default::default()
         };
         Self::apply_fields(&mut a, &data, &crate::fieldmask::FieldMask::unmasked());
@@ -399,7 +400,7 @@ where
 /// Pre-MERGE convergence: duplicate rows left by the historical id-upsert
 /// (same full path, same chain) converge onto the smallest id — children
 /// re-point to the keeper, permission bindings pointing at duplicates are
-async fn collapse_duplicate_menu_paths<C>(db: &C) -> Result<(), StatusError>
+pub(crate) async fn collapse_duplicate_menu_paths<C>(db: &C) -> Result<(), StatusError>
 where
     C: sea_orm::ConnectionTrait,
 {
@@ -482,6 +483,7 @@ where
             module: Set(module_for_component(
                 data.component.as_deref().unwrap_or(""),
             )),
+            origin: Set(Some("ADMIN".into())),
             created_by: Set(Some(operator_id)),
             created_at: Set(Some(crate::admin::data::now())),
             updated_at: Set(Some(crate::admin::data::now())),
@@ -547,6 +549,7 @@ where
                     module: Set(module_for_component(
                         data.component.as_deref().unwrap_or(""),
                     )),
+                    origin: Set(Some("ADMIN".into())),
                     created_by: Set(Some(operator_id)),
                     created_at: Set(Some(crate::admin::data::now())),
                     updated_at: Set(Some(crate::admin::data::now())),

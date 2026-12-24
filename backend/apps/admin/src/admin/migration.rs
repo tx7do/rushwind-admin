@@ -216,6 +216,7 @@ impl MigratorTrait for Migrator {
             Box::new(NotificationRuleMergeColumns),
             Box::new(TimestamptzColumns),
             Box::new(ColumnComments),
+            Box::new(SeedOwnershipColumns),
         ]
     }
 }
@@ -1564,6 +1565,41 @@ impl MigrationTrait for ColumnComments {
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
         // Comments are metadata only; a down-path adds no value.
+        Ok(())
+    }
+}
+
+/// Ownership columns for boot convergence (2026-12-25): `sys_menus.origin`
+/// separates manifest-owned rows (`ADMIN`), module-owned rows (`MODULE:<name>`)
+/// and operator rows (`MANUAL`) so the boot sync can converge its own rows
+/// without touching manual/module data; `sys_permissions.origin` does the same
+/// for seeded `SYSTEM`, sync-derived `DERIVED`, module and manual rows.
+/// Existing rows stay NULL (legacy) and are adopted by the boot convergence.
+struct SeedOwnershipColumns;
+
+impl MigrationName for SeedOwnershipColumns {
+    fn name(&self) -> &str {
+        "m20261225_000001_seed_ownership_columns"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for SeedOwnershipColumns {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        let conn = manager.get_connection();
+        conn.execute_unprepared(
+            "ALTER TABLE sys_menus \
+             ADD COLUMN IF NOT EXISTS origin varchar; \
+             ALTER TABLE sys_permissions \
+             ADD COLUMN IF NOT EXISTS origin varchar; \
+             UPDATE sys_permissions SET origin = 'SYSTEM' \
+              WHERE origin IS NULL AND code LIKE 'sys:%'",
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
         Ok(())
     }
 }

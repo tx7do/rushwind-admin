@@ -1,0 +1,705 @@
+# Canonical admin menu catalog.
+#
+# This file is the single source of truth for the admin menu tree synced into
+# `sys_menus` at boot (admin::seed::sync_surface). It mirrors the menu-visible
+# (non-hidden) static routes of the three frontends; the frontend route trees
+# only drive runtime navigation, while this manifest owns the persisted menu
+# rows, permission-group taxonomy and role bindings.
+#
+# Rules:
+#   * Full paths are canonical absolute paths; parents precede children.
+#   * Hidden auxiliary routes (profile / inbox / detail pages) are deliberately
+#     not listed here: they carry no menu identity and must not create
+#     permission rows. Frontends resolve them from their own static routes.
+#   * CATALOG nodes declare a stable `group_code` (and optional `group_parent`)
+#     so permission groups merge by code against the seeded system groups
+#     (sys, sys.permission, sys.tenant, sys.audit) instead of duplicating them.
+#   * `title_key` keeps a trace back to the frontend i18n key; `title` is the
+#     stored display title (zh-CN default).
+#   * `module` values follow the identity.service.v1.Module enum; nodes without
+#     a dedicated module value omit it.
+version: 1
+menus:
+  - name: Dashboard
+    path: /dashboard
+    type: CATALOG
+    component: BasicLayout
+    module: DASHBOARD
+    group_code: dashboard
+    title: 概览
+    title_key: page.dashboard.title
+    icon: lucide:layout-dashboard
+    order: 1
+    authority:
+      - sys:platform_admin
+      - sys:tenant_manager
+    children:
+      - name: Analytics
+        path: /dashboard/analytics
+        type: MENU
+        component: app/dashboard/analytics/index.vue
+        module: DASHBOARD
+        title: 分析页
+        title_key: page.dashboard.analytics
+        icon: lucide:area-chart
+        order: 1
+        affix_tab: true
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+      - name: Workspace
+        path: /dashboard/workspace
+        type: MENU
+        component: app/dashboard/workspace/index.vue
+        module: DASHBOARD
+        title: 工作台
+        title_key: page.dashboard.workspace
+        icon: lucide:armchair
+        order: 2
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+
+  - name: BI
+    path: /bi
+    type: CATALOG
+    component: BasicLayout
+    group_code: bi
+    title: BI 分析
+    title_key: page.bi.title
+    icon: lucide:bar-chart-3
+    order: 2
+    authority:
+      - sys:platform_admin
+      - sys:tenant_manager
+    children:
+      - name: BiDashboard
+        path: /bi/dashboard
+        type: MENU
+        component: app/bi/dashboard/index.vue
+        title: 仪表盘
+        title_key: page.bi.dashboard
+        icon: lucide:bar-chart-big
+        order: 1
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+      - name: BiDesigner
+        path: /bi/designer
+        type: MENU
+        component: app/bi/designer/index.vue
+        title: 设计器
+        title_key: page.bi.designer
+        icon: lucide:pencil-ruler
+        order: 2
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+      - name: BiManage
+        path: /bi/manage
+        type: MENU
+        component: app/bi/manage/index.vue
+        title: 仪表盘管理
+        title_key: page.bi.manage
+        icon: lucide:layout-dashboard
+        order: 3
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+
+  - name: Workflow
+    path: /workflow
+    type: CATALOG
+    component: BasicLayout
+    module: WORKFLOW
+    group_code: workflow
+    title: 工作流
+    title_key: page.workflow.title
+    icon: lucide:git-branch
+    order: 3
+    authority:
+      - sys:platform_admin
+      - sys:tenant_manager
+    children:
+      - name: WorkflowApprovalCenter
+        path: /workflow/approval-center
+        type: MENU
+        component: app/workflow/approval-center.vue
+        module: WORKFLOW
+        title: 审批中心
+        title_key: page.workflow.approvalCenter
+        icon: lucide:check-check
+        order: 1
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+      - name: WorkflowLeaveDemo
+        path: /workflow/leave-demo
+        type: MENU
+        component: app/workflow/leave-demo.vue
+        module: WORKFLOW
+        title: 请假 Demo
+        title_key: page.workflow.leaveDemo
+        icon: lucide:plane
+        order: 2
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+
+  - name: System
+    path: /system
+    type: CATALOG
+    component: BasicLayout
+    module: SYSTEM
+    group_code: sys
+    title: 系统管理
+    title_key: menu.system.moduleName
+    icon: lucide:settings
+    order: 2005
+    authority:
+      - sys:platform_admin
+      - sys:tenant_manager
+    children:
+      - name: DictManagement
+        path: /system/dict
+        type: MENU
+        component: app/system/dict/index.vue
+        module: SYSTEM
+        title: 字典管理
+        title_key: menu.system.dict
+        icon: lucide:library-big
+        order: 1
+        authority:
+          - sys:platform_admin
+      - name: FileManagement
+        path: /system/files
+        type: MENU
+        component: app/system/file/index.vue
+        module: SYSTEM
+        title: 文件管理
+        title_key: menu.system.file
+        icon: lucide:file-search
+        order: 2
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+      - name: TaskManagement
+        path: /system/tasks
+        type: MENU
+        component: app/system/task/index.vue
+        module: SYSTEM
+        title: 任务管理
+        title_key: menu.system.task
+        icon: lucide:list-todo
+        order: 3
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+      - name: LoginPolicyManagement
+        path: /system/login-policies
+        type: MENU
+        component: app/system/login_policy/index.vue
+        module: SYSTEM
+        title: 登录策略
+        title_key: menu.system.loginPolicy
+        icon: lucide:shield-x
+        order: 4
+        authority:
+          - sys:platform_admin
+      - name: LanguageManagement
+        path: /system/languages
+        type: MENU
+        component: app/system/language/index.vue
+        module: SYSTEM
+        title: 语言管理
+        title_key: menu.system.language
+        icon: lucide:globe
+        order: 5
+        authority:
+          - sys:platform_admin
+      - name: OnlineSessionManagement
+        path: /system/online-sessions
+        type: MENU
+        component: app/system/online_session/index.vue
+        module: SYSTEM
+        title: 在线用户
+        title_key: menu.system.onlineSessions
+        icon: lucide:monitor
+        order: 6
+        authority:
+          - sys:platform_admin
+      - name: ServerMonitor
+        path: /system/server-monitor
+        type: MENU
+        component: app/system/server_monitor/index.vue
+        module: SYSTEM
+        title: 服务监控
+        title_key: menu.system.serverMonitor
+        icon: lucide:activity
+        order: 7
+        authority:
+          - sys:platform_admin
+      - name: MonitorAlertRule
+        path: /system/monitor-alerts
+        type: MENU
+        component: app/system/monitor_alert/index.vue
+        module: SYSTEM
+        title: 监控告警
+        title_key: menu.system.monitorAlerts
+        icon: lucide:bell-plus
+        order: 8
+        authority:
+          - sys:platform_admin
+      - name: ScriptManagement
+        path: /system/scripts
+        type: MENU
+        component: app/system/script/index.vue
+        module: SYSTEM
+        title: 脚本管理
+        title_key: menu.system.scripts
+        icon: lucide:file-code-2
+        order: 9
+        authority:
+          - sys:platform_admin
+      - name: ConfigManagement
+        path: /system/configs
+        type: MENU
+        component: app/system/config/index.vue
+        module: SYSTEM
+        title: 参数管理
+        title_key: menu.system.config
+        icon: lucide:sliders-horizontal
+        order: 10
+        authority:
+          - sys:platform_admin
+      - name: AccessKeyManagement
+        path: /system/access-keys
+        type: MENU
+        component: app/system/access_key/index.vue
+        module: SYSTEM
+        title: OpenAPI 凭证
+        title_key: menu.system.accessKeys
+        icon: lucide:key-round
+        order: 11
+        authority:
+          - sys:platform_admin
+      - name: PrintTemplateManagement
+        path: /system/print-templates
+        type: MENU
+        component: app/system/print_template/index.vue
+        module: PRINT
+        title: 打印模板
+        title_key: menu.system.printTemplates
+        icon: lucide:printer
+        order: 12
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+
+  - name: TenantManagement
+    path: /tenant
+    type: CATALOG
+    component: BasicLayout
+    module: TENANT
+    group_code: sys.tenant
+    group_parent: sys
+    title: 租户管理
+    title_key: menu.tenant.moduleName
+    icon: lucide:building-2
+    order: 2000
+    authority:
+      - sys:platform_admin
+    children:
+      - name: TenantMemberManagement
+        path: /tenant/members
+        type: MENU
+        component: app/tenant/tenant/index.vue
+        module: TENANT
+        title: 租户列表
+        title_key: menu.tenant.member
+        icon: lucide:users
+        order: 1
+        authority:
+          - sys:platform_admin
+      - name: PlanManagement
+        path: /tenant/plans
+        type: MENU
+        component: app/tenant/plan/index.vue
+        module: TENANT
+        title: 套餐管理
+        title_key: menu.tenant.plan
+        icon: lucide:package
+        order: 2
+        authority:
+          - sys:platform_admin
+
+  - name: OrganizationalPersonnelManagement
+    path: /opm
+    type: CATALOG
+    component: BasicLayout
+    module: OPM
+    group_code: opm
+    title: 组织人员
+    title_key: menu.opm.moduleName
+    icon: lucide:users
+    order: 2001
+    authority:
+      - sys:platform_admin
+      - sys:tenant_manager
+    children:
+      - name: OrgUnitManagement
+        path: /opm/org-units
+        type: MENU
+        component: app/opm/org_unit/index.vue
+        module: OPM
+        title: 组织架构
+        title_key: menu.opm.orgUnit
+        icon: lucide:layers
+        order: 1
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+      - name: PositionManagement
+        path: /opm/positions
+        type: MENU
+        component: app/opm/position/index.vue
+        module: OPM
+        title: 职位管理
+        title_key: menu.opm.position
+        icon: lucide:briefcase
+        order: 2
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+      - name: UserManagement
+        path: /opm/users
+        type: MENU
+        component: app/opm/user/list/index.vue
+        module: OPM
+        title: 用户管理
+        title_key: menu.opm.user
+        icon: lucide:user
+        order: 3
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+
+  - name: PermissionManagement
+    path: /permission
+    type: CATALOG
+    component: BasicLayout
+    module: PERMISSION
+    group_code: sys.permission
+    group_parent: sys
+    title: 权限管理
+    title_key: menu.permission.moduleName
+    icon: lucide:shield-check
+    order: 2002
+    authority:
+      - sys:platform_admin
+      - sys:tenant_manager
+    children:
+      - name: PermissionPointManagement
+        path: /permission/codes
+        type: MENU
+        component: app/permission/permission/index.vue
+        module: PERMISSION
+        title: 权限点管理
+        title_key: menu.permission.permission
+        icon: lucide:shield-ellipsis
+        order: 1
+        authority:
+          - sys:platform_admin
+      - name: MenuManagement
+        path: /permission/menus
+        type: MENU
+        component: app/permission/menu/index.vue
+        module: PERMISSION
+        title: 菜单管理
+        title_key: menu.permission.menu
+        icon: lucide:square-menu
+        order: 2
+        authority:
+          - sys:platform_admin
+      - name: APIManagement
+        path: /permission/apis
+        type: MENU
+        component: app/permission/api/index.vue
+        module: PERMISSION
+        title: API管理
+        title_key: menu.permission.api
+        icon: lucide:route
+        order: 3
+        authority:
+          - sys:platform_admin
+      - name: RoleManagement
+        path: /permission/roles
+        type: MENU
+        component: app/permission/role/index.vue
+        module: PERMISSION
+        title: 角色管理
+        title_key: menu.permission.role
+        icon: lucide:shield-user
+        order: 4
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+
+  - name: InternalMessageManagement
+    path: /internal-message
+    type: CATALOG
+    component: BasicLayout
+    module: INTERNAL_MESSAGE
+    group_code: internal-message
+    title: 站内消息
+    title_key: menu.internalMessage.moduleName
+    icon: lucide:mail
+    order: 2003
+    authority:
+      - sys:platform_admin
+      - sys:tenant_manager
+    children:
+      - name: InternalMessageList
+        path: /internal-message/messages
+        type: MENU
+        component: app/internal_message/message/index.vue
+        module: INTERNAL_MESSAGE
+        title: 消息管理
+        title_key: menu.internalMessage.internalMessage
+        icon: lucide:message-circle-more
+        order: 1
+        authority:
+          - sys:platform_admin
+          - sys:tenant_manager
+      - name: InternalMessageCategoryManagement
+        path: /internal-message/categories
+        type: MENU
+        component: app/internal_message/category/index.vue
+        module: INTERNAL_MESSAGE
+        title: 消息分类
+        title_key: menu.internalMessage.internalMessageCategory
+        icon: lucide:calendar-check
+        order: 2
+        authority:
+          - sys:platform_admin
+
+  - name: LogAuditManagement
+    path: /log
+    type: CATALOG
+    component: BasicLayout
+    module: LOG
+    group_code: sys.audit
+    group_parent: sys
+    title: 日志审计
+    title_key: menu.log.moduleName
+    icon: lucide:logs
+    order: 2004
+    authority:
+      - sys:platform_admin
+    children:
+      - name: LoginAuditLog
+        path: /log/login-audit-logs
+        type: MENU
+        component: app/log/login_audit_log/index.vue
+        module: LOG
+        title: 登录日志
+        title_key: menu.log.loginAuditLog
+        icon: lucide:user-lock
+        order: 1
+        authority:
+          - sys:platform_admin
+      - name: ApiAuditLog
+        path: /log/api-audit-logs
+        type: MENU
+        component: app/log/api_audit_log/index.vue
+        module: LOG
+        title: API日志
+        title_key: menu.log.apiAuditLog
+        icon: lucide:file-clock
+        order: 2
+        authority:
+          - sys:platform_admin
+      - name: OperationAuditLog
+        path: /log/operation-audit-logs
+        type: MENU
+        component: app/log/operation_audit_log/index.vue
+        module: LOG
+        title: 操作日志
+        title_key: menu.log.operationAuditLog
+        icon: lucide:shield-ellipsis
+        order: 3
+        authority:
+          - sys:platform_admin
+      - name: DataAccessAuditLog
+        path: /log/data-access-audit-logs
+        type: MENU
+        component: app/log/data_access_audit_log/index.vue
+        module: LOG
+        title: 数据日志
+        title_key: menu.log.dataAccessAuditLog
+        icon: lucide:shield-check
+        order: 4
+        authority:
+          - sys:platform_admin
+      - name: PermissionAuditLog
+        path: /log/permission-audit-logs
+        type: MENU
+        component: app/log/permission_audit_log/index.vue
+        module: LOG
+        title: 权限日志
+        title_key: menu.log.permissionAuditLog
+        icon: lucide:shield-alert
+        order: 5
+        authority:
+          - sys:platform_admin
+      - name: PolicyEvaluationLog
+        path: /log/policy-evaluation-logs
+        type: MENU
+        component: app/log/policy_evaluation_log/index.vue
+        module: LOG
+        title: 策略评估日志
+        title_key: menu.log.policyEvaluationLog
+        icon: lucide:gavel
+        order: 6
+        authority:
+          - sys:platform_admin
+      - name: RedisCacheMonitor
+        path: /log/redis-cache-monitor
+        type: MENU
+        component: app/log/redis_cache_monitor/index.vue
+        module: LOG
+        title: Redis缓存监控
+        title_key: menu.log.redisCacheMonitor
+        icon: lucide:database
+        order: 7
+        authority:
+          - sys:platform_admin
+
+  - name: NotificationManagement
+    path: /notification
+    type: CATALOG
+    component: BasicLayout
+    module: SYSTEM
+    group_code: notification
+    title: 通知管理
+    title_key: menu.notification.moduleName
+    icon: lucide:bell-ring
+    order: 2006
+    authority:
+      - sys:platform_admin
+      - sys:tenant_manager
+    children:
+      - name: NotificationChannelManagement
+        path: /notification/channels
+        type: MENU
+        component: app/notification/channel/index.vue
+        module: SYSTEM
+        title: 通知渠道
+        title_key: menu.notification.channels
+        icon: lucide:mail
+        order: 1
+        authority:
+          - sys:platform_admin
+      - name: NotificationRuleManagement
+        path: /notification/rules
+        type: MENU
+        component: app/notification/rule/index.vue
+        module: SYSTEM
+        title: 通知路由规则
+        title_key: menu.notification.rules
+        icon: lucide:git-branch
+        order: 2
+        authority:
+          - sys:platform_admin
+      - name: NotificationDeliveryManagement
+        path: /notification/deliveries
+        type: MENU
+        component: app/notification/delivery/index.vue
+        module: SYSTEM
+        title: 通知投递记录
+        title_key: menu.notification.deliveries
+        icon: lucide:send
+        order: 3
+        authority:
+          - sys:platform_admin
+      - name: NotificationTemplateManagement
+        path: /notification/templates
+        type: MENU
+        component: app/notification/template/index.vue
+        module: SYSTEM
+        title: 通知模板
+        title_key: menu.notification.templates
+        icon: lucide:layout-template
+        order: 4
+        authority:
+          - sys:platform_admin
+
+  - name: AiAssistant
+    path: /ai
+    type: CATALOG
+    component: BasicLayout
+    module: AI
+    group_code: ai
+    title: AI 助手
+    title_key: menu.ai.moduleName
+    icon: lucide:sparkles
+    order: 2007
+    children:
+      - name: AiChat
+        path: /ai/chat
+        type: MENU
+        component: app/ai/chat/index.vue
+        module: AI
+        title: AI 助手
+        title_key: menu.ai.chat
+        icon: lucide:message-circle
+        order: 1
+      - name: AiQuery
+        path: /ai/query
+        type: MENU
+        component: app/ai/query/index.vue
+        module: AI
+        title: 智能问数
+        title_key: menu.ai.query
+        icon: lucide:search-code
+        order: 2
+      - name: AiKnowledge
+        path: /ai/knowledge
+        type: MENU
+        component: app/ai/knowledge/index.vue
+        module: AI
+        title: 知识库
+        title_key: menu.ai.knowledge
+        icon: lucide:book-open
+        order: 3
+        authority:
+          - sys:platform_admin
+      - name: AiUsage
+        path: /ai/usage
+        type: MENU
+        component: app/ai/usage/index.vue
+        module: AI
+        title: 用量统计
+        title_key: menu.ai.usage
+        icon: lucide:bar-chart-3
+        order: 4
+      - name: AiAgentApps
+        path: /ai/agents
+        type: MENU
+        component: app/ai/agent/index.vue
+        module: AI
+        title: Agent 编排
+        title_key: menu.ai.agents
+        icon: lucide:workflow
+        order: 5
+      - name: AiProviderManagement
+        path: /ai/providers
+        type: MENU
+        component: app/ai/provider/index.vue
+        module: AI
+        title: AI 提供商
+        title_key: menu.ai.providers
+        icon: lucide:cpu
+        order: 6
+        authority:
+          - sys:platform_admin
