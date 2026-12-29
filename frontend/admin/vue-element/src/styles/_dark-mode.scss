@@ -23,7 +23,7 @@ html.dark {
   // 避免 Label/正文/标题全部同亮导致层次拉平
   --el-text-color-regular: #DCE3ED !important;     // 常规文字（表单 Label、表格正文）
   --el-text-color-secondary: #8B949E !important;   // 次要文字（冷调灰，对齐规范）
-  --el-text-color-placeholder: #9CA3AF !important; // 占位符文字（对齐 vben：提亮至 gray-400）
+  --el-text-color-placeholder: #6E7681 !important; // 占位符文字（对齐设计规范）
   
   // 暗黑模式下给文本增加极微小的字间距，强迫 Windows 浏览器重新对齐像素点
   // 移除：与亮色模式不一致，且 letter-spacing 差异会导致宽度偏移
@@ -33,7 +33,9 @@ html.dark {
   --dark-bg-primary: #111827;      // 页面主背景(微压暗基底,暗黑质感更高级)
   --dark-bg-page: #0B0F19;          // 内容区画布底色(比侧边栏亮 2 个灰度层级，拉开视觉层次)
   --dark-bg-table: #111827;         // 表格容器/输入框背景(与画布底色一致，保持统一)
-  --dark-bg-input: #111827;        // 输入类控件底（与表面同层，仅靠边框区分，对齐 vben）
+  --dark-bg-input: #161F30;        // 输入类控件底：微浮起冷灰蓝（design-language.md §2.3「输入控件微浮起」，2026-12-26 晚）
+  --dark-input-border: #263349;    // 输入类控件边：冷蓝灰实色
+  --dark-input-border-hover: #3B4C66; // 输入类控件 hover 边
   --dark-bg-hover: rgba(255, 255, 255, 0.08);         // 悬浮态/展开态/表头/行 hover(hover 态微高亮,给用户明确的交互反馈)
   --dark-border: rgba(255, 255, 255, 0.1);           // 输入框边框/分割线/表格边框(柔化降燥——旧值 #3a3f4a 过硬,纯黑背景下显得粗糙刺眼)
     
@@ -42,9 +44,9 @@ html.dark {
   --dark-bg-drawer: #111827;         // Drawer 主背景（L1 表面）
   --dark-bg-drawer-header: #111827;  // Drawer Header 背景
   --dark-bg-drawer-footer: #111827;  // Drawer Footer 背景
-  --dark-bg-drawer-input: #111827;   // Drawer 内输入框背景（与表面同层）
+  --dark-bg-drawer-input: #161F30;   // Drawer 内输入框背景（与页面输入框同为微浮起冷灰蓝）
   --dark-drawer-border: rgba(255, 255, 255, 0.08); // Drawer 分割线（§2.3 分隔线 α）
-  --dark-drawer-input-border: rgba(255, 255, 255, 0.1); // 输入框边框（§2.3 输入类 α 方案）
+  --dark-drawer-input-border: var(--dark-input-border); // 输入框边框（与页面同源）
   --dark-drawer-shadow: 
     -8px 0 32px rgba(0, 0, 0, 0.5),          // 主投影：左侧深黑阴影
     -2px 0 8px rgba(0, 0, 0, 0.3),            // 近投影：贴近边缘的紧凑阴影
@@ -56,7 +58,7 @@ html.dark {
   // 文本色层级体系（design-language.md §2.3）
   --dark-text-primary: #F8FAFC;       // 一级文本：表头主文本/选中菜单项/核心标题
   --dark-text-secondary: #8B949E;     // 二级文本：未选中菜单项/面包屑非当前页/辅助说明（冷调灰，WCAG 4.5:1）
-  --dark-text-placeholder: #9ca3af;   // 三级文本：占位符/时间戳/辅助说明
+  --dark-text-placeholder: #6E7681;   // 三级文本：占位符/时间戳/辅助说明
   --dark-text-data: #CFD3DC;          // 数据文本：表格数据行主体（柔和灰白，避免纯白光晕效应）
 
   // 2. 色彩体系（跟随用户主题色）
@@ -191,8 +193,8 @@ html.dark {
       .el-date-editor {
         .el-input__wrapper {
           background-color: var(--dark-bg-input) !important;
-          border-color: var(--dark-border) !important;
-          box-shadow: 0 0 0 1px var(--dark-border) inset !important;
+          border-color: var(--dark-input-border) !important;
+          box-shadow: 0 0 0 1px var(--dark-input-border) inset !important;
 
           &:hover {
             border-color: var(--dark-primary) !important;
@@ -217,31 +219,36 @@ html.dark {
     box-shadow: var(--dark-drawer-shadow) !important;
 
     .el-drawer__header {
-      background-color: var(--dark-bg-drawer-header) !important;
-      border-bottom: 1px solid var(--dark-border) !important;
-      // 微弱底部分割线渐变，增强边界柔和感
-      background-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.15)) !important;
-      
+      background-color: var(--dark-bg-drawer) !important;
+      background-image: none !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+      padding: 16px 24px !important;
+      margin: 0 !important;
+
       .el-drawer__title {
-        color: var(--dark-text-primary) !important;
-        font-size: 18px !important;
+        color: #f8fafc !important;
+        font-size: 16px !important;
         font-weight: 600 !important;
         letter-spacing: 0.01em !important;
       }
 
-      // 关闭按钮
+      // 关闭按钮：圆角微光 hover
       .el-drawer__close-btn {
-        color: var(--dark-text-secondary) !important;
+        color: #94a3b8 !important;
+        border-radius: 6px !important;
+        padding: 4px !important;
+        transition: background-color 0.15s ease, color 0.15s ease;
 
         &:hover {
-          color: var(--dark-text-primary) !important;
-          background-color: rgba(255, 255, 255, 0.06) !important;
+          color: #f8fafc !important;
+          background-color: rgba(255, 255, 255, 0.08) !important;
         }
       }
     }
 
     .el-drawer__body {
       background-color: var(--dark-bg-drawer) !important;
+      padding: 20px 24px !important;
 
 
       // 暗黑模式下 Drawer body 滚动条优化
@@ -264,12 +271,10 @@ html.dark {
     }
 
     .el-drawer__footer {
-      background-color: var(--dark-bg-drawer-footer) !important;
-      border-top: 1px solid var(--dark-border) !important;
-      // 与亮色模式统一的内边距，确保按钮区与表单内容有足够间距
-      padding: 16px 20px !important;
-      // 微弱顶部分割线渐变，增强边界柔和感
-      background-image: linear-gradient(to top, transparent, rgba(0, 0, 0, 0.15)) !important;
+      background-color: var(--dark-bg-drawer) !important;
+      background-image: none !important;
+      border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+      padding: 14px 24px !important;
     }
   }
 
@@ -418,10 +423,9 @@ html.dark {
   .el-date-editor {
     .el-input__wrapper,
     .el-textarea__inner {
-      background-color: var(--dark-bg-input) !important; // 输入框与表面同层（§2.3）
-      border-color: var(--dark-border) !important;       // 加深边框
-      box-shadow: 0 0 0 1px var(--dark-border) inset, 
-                  inset 0 1px 2px rgba(255, 255, 255, 0.05) !important; // 1px 内阴影，替代纯边框，更有“浮起”的层级感
+      background-color: var(--dark-bg-input) !important; // 输入框凹槽（§2.3）
+      border-color: var(--dark-input-border) !important;
+      box-shadow: 0 0 0 1px var(--dark-input-border) inset !important;
       color: var(--dark-text-primary) !important;
       transition: border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease !important; // 平滑过渡动画
   
@@ -431,10 +435,9 @@ html.dark {
         color: var(--dark-text-placeholder) !important;
       }
   
-      // hover 态：背景色微亮，提升交互反馈
+      // hover 态：边框微亮
       &:hover {
-        border-color: rgba(255, 255, 255, 0.15) !important;
-        background-color: var(--dark-bg-hover) !important;
+        border-color: rgba(255, 255, 255, 0.2) !important;
       }
   
       // 聚焦态：边框用主色高亮 + 外发光，给用户明确的操作反馈
@@ -442,7 +445,6 @@ html.dark {
         border-color: var(--dark-primary) !important;
         box-shadow: 0 0 0 1px var(--dark-primary) inset,
                     0 0 0 3px rgba(0, 107, 230, 0.12) !important;
-        background-color: var(--dark-bg-hover) !important;
       }
   
       // 校验错误态：高饱和红
@@ -473,9 +475,8 @@ html.dark {
     // select 内部的所有可能背景元素
     .el-input__wrapper {
       background-color: var(--dark-bg-input) !important;
-      border-color: var(--dark-border) !important;
-      box-shadow: 0 0 0 1px var(--dark-border) inset, 
-                  inset 0 1px 2px rgba(255, 255, 255, 0.05) !important;
+      border-color: var(--dark-input-border) !important;
+      box-shadow: 0 0 0 1px var(--dark-input-border) inset !important;
     }
 
     // select 的输入框
@@ -493,7 +494,6 @@ html.dark {
     // hover 态
     &:hover .el-input__wrapper {
       border-color: var(--dark-primary) !important;
-      background-color: var(--dark-bg-hover) !important;
     }
 
     // 聚焦态
@@ -502,7 +502,6 @@ html.dark {
       border-color: var(--dark-primary) !important;
       box-shadow: 0 0 0 1px var(--dark-primary) inset,
                   0 0 0 3px var(--el-color-primary-light-8) !important;
-      background-color: var(--dark-bg-hover) !important;
     }
   }
 
@@ -558,10 +557,22 @@ html.dark {
       color: var(--dark-text-primary) !important;
     }
 
-    .el-radio__inner,
+    .el-radio__inner {
+      background-color: #161f30 !important;
+      border-color: #475569 !important;
+    }
+
     .el-checkbox__inner {
-      background-color: var(--dark-bg-table) !important;
-      border-color: var(--dark-border) !important;
+      background-color: #161f30 !important;
+      border-color: #475569 !important;
+      border-radius: 4px !important;
+    }
+
+    &:hover {
+      .el-radio__inner,
+      .el-checkbox__inner {
+        border-color: var(--dark-primary) !important;
+      }
     }
 
     &.is-checked {
@@ -575,6 +586,39 @@ html.dark {
       .el-checkbox__label {
         color: var(--dark-primary) !important;
         font-weight: 500 !important; // 选中态增加字重
+      }
+    }
+  }
+
+  // 分段单选按钮（对齐 react Radio.Button 暗色质感 + 利落 6px 端圆角）
+  .el-radio-group {
+    .el-radio-button {
+      .el-radio-button__inner {
+        background-color: #161f30 !important;
+        border-color: #263349 !important;
+        color: #94a3b8 !important;
+        box-shadow: none !important;
+      }
+
+      &:hover .el-radio-button__inner {
+        color: #e2e8f0 !important;
+      }
+
+      &:first-child .el-radio-button__inner {
+        border-top-left-radius: 6px !important;
+        border-bottom-left-radius: 6px !important;
+      }
+
+      &:last-child .el-radio-button__inner {
+        border-top-right-radius: 6px !important;
+        border-bottom-right-radius: 6px !important;
+      }
+
+      &.is-active .el-radio-button__inner {
+        background-color: var(--dark-primary) !important;
+        border-color: var(--dark-primary) !important;
+        color: #ffffff !important;
+        box-shadow: none !important;
       }
     }
   }
@@ -869,32 +913,32 @@ html.dark {
     // Tag 文字字重提粗：暗黑底上 450 偏细，500 厚实
     font-weight: 500 !important;
 
-    // 主色调（§2.1 主色 hsl(212 100% 45%) 的 α 衍生；文字提亮至 L65% 保证暗底可读）
+    // 主色调（§2.1 主色 hsl(212 100% 45%) 的 α 衍生；文字走 OKLCH 文字档）
     &.el-tag--primary {
       background-color: rgba(0, 107, 230, 0.15) !important;
       border-color: rgba(0, 107, 230, 0.35) !important;
-      color: hsl(212, 100%, 65%) !important;
+      color: var(--gowind-primary-text) !important;
     }
 
     // 成功态（§2.1 success hsl(144 57% 58%)）
     &.el-tag--success {
       background-color: rgba(87, 209, 136, 0.12) !important;
       border-color: rgba(87, 209, 136, 0.3) !important;
-      color: #57d188 !important;
+      color: var(--gowind-success-text) !important;
     }
 
     // 警告态（§2.1 warning hsl(42 84% 61%)）
     &.el-tag--warning {
       background-color: rgba(239, 189, 72, 0.12) !important;
       border-color: rgba(239, 189, 72, 0.3) !important;
-      color: #efbd48 !important;
+      color: var(--gowind-warning-text) !important;
     }
 
     // 危险态（§2.1 destructive hsl(348 100% 61%)）
     &.el-tag--danger {
       background-color: rgba(255, 56, 96, 0.12) !important;
       border-color: rgba(255, 56, 96, 0.3) !important;
-      color: #ff3860 !important;
+      color: var(--gowind-danger-text) !important;
     }
 
     // 信息态（石板灰，§2.2 灰阶 slate 族）
@@ -956,4 +1000,160 @@ html.dark {
 
   // ---- 7. Tiptap Editor disabled 状态 ----
   // 已移至全局 _layouts.scss（明暗双模式通用），此处不再重复
+
+  // ============================================
+  // 输入控件凹槽：hover / select 新结构 / 校验错误（design-language.md §2.3，2026-12-26）
+  // EP 的输入框边是 inset box-shadow 画的，不是 border：上文各处 hover 写 border-color 全是空操作，
+  // `.el-input__wrapper.is-error` 也从不命中（EP 把 is-error 挂在 .el-form-item 上）——
+  // 导致校验失败时下方出红字、边框却被常态 !important 压成灰。本块放在文件末尾，
+  // 与上文最高的 (0,5,1)（搜索表单内联域）平特异性时靠源码顺序取胜。
+  // ============================================
+  .el-input .el-input__wrapper:hover:not(.is-focus),
+  .el-textarea .el-textarea__inner:hover:not(:focus) {
+    box-shadow: 0 0 0 1px var(--dark-input-border-hover) inset !important;
+  }
+
+  .el-textarea .el-textarea__inner:focus {
+    box-shadow: 0 0 0 1px var(--dark-primary) inset,
+                0 0 0 3px color-mix(in srgb, var(--el-color-primary) 12%, transparent) !important;
+  }
+
+  // EP 2.5+ 的 Select 改用 .el-select__wrapper（不再嵌 .el-input__wrapper），上文 select 规则对它不生效
+  .el-select .el-select__wrapper {
+    background-color: var(--dark-bg-input) !important;
+
+    &:not(.is-focused):not(.is-disabled) {
+      box-shadow: 0 0 0 1px var(--dark-input-border) inset !important;
+
+      &:hover {
+        box-shadow: 0 0 0 1px var(--dark-input-border-hover) inset !important;
+      }
+    }
+
+    &.is-focused {
+      box-shadow: 0 0 0 1px var(--dark-primary) inset,
+                  0 0 0 3px color-mix(in srgb, var(--el-color-primary) 12%, transparent) !important;
+    }
+  }
+
+  // 校验错误：放行语义红边（含 hover / 聚焦态）
+  .el-form .el-form-item.is-error .el-input__wrapper,
+  .el-form .el-form-item.is-error .el-input__wrapper:hover,
+  .el-form .el-form-item.is-error .el-select__wrapper,
+  .el-form .el-form-item.is-error .el-select__wrapper:hover,
+  .el-form .el-form-item.is-error .el-textarea__inner,
+  .el-form .el-form-item.is-error .el-textarea__inner:hover {
+    box-shadow: 0 0 0 1px var(--dark-error) inset !important;
+  }
+
+  .el-form .el-form-item.is-error .el-input__wrapper.is-focus,
+  .el-form .el-form-item.is-error .el-select__wrapper.is-focused,
+  .el-form .el-form-item.is-error .el-textarea__inner:focus {
+    box-shadow: 0 0 0 1px var(--dark-error) inset,
+                0 0 0 3px color-mix(in srgb, var(--el-color-danger) 14%, transparent) !important;
+  }
+
+  // 全局 v-loading 遮罩：替换 EP 默认纯黑 rgba(0,0,0,0.8) 黑块，改为柔和半透明毛玻璃
+  .el-loading-mask {
+    background-color: rgba(17, 24, 39, 0.55) !important;
+    backdrop-filter: blur(2px);
+  }
+
+  .el-drawer__body .el-loading-mask {
+    border-radius: 6px;
+  }
+
+  // 富文本编辑器（TipTap）：统一冷调深蓝 + 去掉原生颜色选择器刺眼白框
+  .tiptap-editor-wrapper.tiptap-editor-dark {
+    --tte-bg-primary: #0f172a !important;
+    --tte-bg-secondary: #161f30 !important;
+    --tte-bg-tertiary: #1e293b !important;
+    --tte-toolbar-bg: #161f30 !important;
+    --tte-statusbar-bg: #161f30 !important;
+    --tte-border-primary: #263349 !important;
+    --tte-border-secondary: #1e293b !important;
+    --tte-toolbar-btn-hover: #223047 !important;
+  }
+
+  .tiptap-editor-dark .toolbar-color-picker {
+    background-color: #161f30 !important;
+    border: 1px solid #334155 !important;
+    border-radius: 4px !important;
+    padding: 2px !important;
+    appearance: none;
+    -webkit-appearance: none;
+
+    &:hover {
+      border-color: var(--dark-primary) !important;
+    }
+
+    &::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+
+    &::-webkit-color-swatch {
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 2px;
+    }
+  }
+
+  // Monaco 代码编辑器冷海蓝主题覆写（对齐 React pro-components-dark.css）
+  .monaco-editor,
+  .monaco-editor-background,
+  .monaco-editor .inputarea.ime-input,
+  .monaco-editor .margin,
+  .monaco-editor .minimap,
+  .monaco-editor .minimap-shadow-visible {
+    background-color: #111827 !important;
+    --vscode-editor-background: #111827 !important;
+    --vscode-editorGutter-background: #111827 !important;
+  }
+
+  .monaco-editor .margin {
+    border-right: 1px solid #1e2a3f;
+  }
+
+  .monaco-editor .view-overlays .current-line {
+    background-color: rgba(59, 130, 246, 0.08) !important;
+    border-color: rgba(59, 130, 246, 0.14) !important;
+  }
+
+  .monaco-editor .margin-view-overlays .current-line-margin {
+    background-color: rgba(59, 130, 246, 0.1) !important;
+    border: none !important;
+  }
+
+  .monaco-editor .line-numbers {
+    color: #64748b !important;
+  }
+
+  .monaco-editor .line-numbers.active-line-number {
+    color: #cbd5e1 !important;
+  }
+
+  .monaco-scrollable-element > .scrollbar > .slider {
+    background: rgba(148, 163, 184, 0.25) !important;
+    border-radius: 9999px !important;
+  }
+
+  .monaco-scrollable-element > .scrollbar > .slider:hover {
+    background: rgba(148, 163, 184, 0.45) !important;
+  }
+
+  .monaco-editor .decorationsOverviewRuler,
+  .monaco-editor .overview-ruler {
+    background-color: transparent !important;
+  }
+
+  // Popover 浮层：统一冷海蓝表面 + 细边框 + 同色箭头（消除暖灰发闷）
+  .el-popover.el-popper {
+    background-color: #111827 !important;
+    border-color: #263349 !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
+  }
+
+  .el-popover.el-popper .el-popper__arrow::before {
+    background-color: #111827 !important;
+    border-color: #263349 !important;
+  }
 }

@@ -13,6 +13,7 @@ pub mod sys_tasks {
         #[sea_orm(column_name = "type")]
         pub type_column: Option<String>,
         pub type_name: String,
+        pub name: Option<String>,
         #[sea_orm(comment = "jsonb (string payload).")]
         pub task_payload: Option<Json>,
         pub cron_spec: Option<String>,

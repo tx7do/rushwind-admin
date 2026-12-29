@@ -226,13 +226,9 @@ fn flatten(
             "menu manifest: CATALOG {path} component must be BasicLayout"
         ));
     }
-    if let Some(parent) = parent_full_path {
-        if !path.starts_with(&format!("{parent}/")) {
-            return Err(format!(
-                "menu manifest: child {path} must live under parent {parent}"
-            ));
-        }
-    }
+    // The tree parent (nav grouping) is independent of the URL shape: the
+    // reference seed serves /analytics as a /dashboard child while react
+    // aliases the nested URL — so no under-parent containment requirement.
     let full_path = path.to_string();
     if !seen.insert(full_path.clone()) {
         return Err(format!("menu manifest: duplicate full_path {full_path}"));
@@ -345,6 +341,27 @@ mod tests {
                 .map(String::as_str),
             Some("sys")
         );
-        assert_eq!(manifest.catalog_groups.len(), 11);
+        assert_eq!(manifest.catalog_groups.len(), 12);
+        // The operations-monitoring catalog absorbs the infrastructure pages
+        // (sessions / server / alerts / redis) at their canonical paths.
+        for path in [
+            "/monitor/online-sessions",
+            "/monitor/server-monitor",
+            "/monitor/monitor-alerts",
+            "/monitor/redis-cache-monitor",
+        ] {
+            assert!(
+                manifest.parents.iter().any(|m| m.full_path == path),
+                "monitor catalog carries {path}"
+            );
+        }
+        // The reference seed's tree-parent ≠ URL shape: /analytics rides the
+        // /dashboard catalog at a top-level URL.
+        let analytics = manifest
+            .parents
+            .iter()
+            .find(|m| m.full_path == "/analytics")
+            .expect("analytics menu at the canonical top-level path");
+        assert_eq!(analytics.parent_full_path.as_deref(), Some("/dashboard"));
     }
 }

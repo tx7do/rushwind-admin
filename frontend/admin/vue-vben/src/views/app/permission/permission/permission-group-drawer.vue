@@ -134,6 +134,7 @@ const [BaseForm, baseFormApi] = useVbenForm({
 const closeGuard = useFormCloseGuard(baseFormApi);
 
 const [Drawer, drawerApi] = useVbenDrawer({
+  placement: 'left',
   onBeforeClose: () => closeGuard.onBeforeClose(),
   onCancel() {
     drawerApi.close();
@@ -164,7 +165,8 @@ const [Drawer, drawerApi] = useVbenDrawer({
           : $t('ui.notification.update_success'),
       });
       closeGuard.markClean();
-    } catch {
+    } catch (error) {
+      console.error('Failed to save permission group:', error);
       notification.error({
         message: data.value?.create
           ? $t('ui.notification.create_failed')

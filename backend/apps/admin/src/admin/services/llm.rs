@@ -113,6 +113,11 @@ pub async fn chat_completion(
         .json()
         .await
         .map_err(|e| format!("llm chat decode: {e}"))?;
+    // An empty choices array is a provider failure, not an empty reply —
+    // surface it instead of echoing a blank message downstream.
+    if parsed.choices.is_empty() {
+        return Err("llm chat returned empty choices".into());
+    }
     let content = parsed
         .choices
         .first()

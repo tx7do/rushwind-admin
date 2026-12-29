@@ -217,6 +217,7 @@ impl MigratorTrait for Migrator {
             Box::new(TimestamptzColumns),
             Box::new(ColumnComments),
             Box::new(SeedOwnershipColumns),
+            Box::new(TaskNameColumn),
         ]
     }
 }
@@ -1597,6 +1598,31 @@ impl MigrationTrait for SeedOwnershipColumns {
         )
         .await
         .map(|_| ())
+    }
+
+    async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        Ok(())
+    }
+}
+
+/// The human-readable display name on tasks (optional, client-facing label
+/// distinct from the execution type name).
+struct TaskNameColumn;
+
+impl MigrationName for TaskNameColumn {
+    fn name(&self) -> &str {
+        "m20261229_000001_task_name_column"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for TaskNameColumn {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        manager
+            .get_connection()
+            .execute_unprepared("ALTER TABLE sys_tasks ADD COLUMN IF NOT EXISTS name varchar")
+            .await
+            .map(|_| ())
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {

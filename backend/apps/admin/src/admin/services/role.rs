@@ -296,6 +296,52 @@ impl RoleService {
             .collect())
     }
 
+    /// Tenant operators cannot grant what they do not hold: the requested
+    /// permission set must ⊆ the union of the operator's own role bindings.
+    /// Root roles (parent_id = 0) bypass the parent-binding check, so this
+    /// closes the enumeration gap; platform context is exempt.
+    async fn validate_tenant_operator_permissions(
+        &self,
+        payload: &crate::admin::token::UserTokenPayload,
+        want: &[i64],
+    ) -> Result<(), StatusError> {
+        if payload.tenant_id <= 0 || want.is_empty() {
+            return Ok(());
+        }
+        let role_ids: Vec<i64> = crate::admin::data::sys_roles::Entity::find()
+            .filter(
+                Condition::all()
+                    .add(crate::admin::data::sys_roles::Column::TenantId.eq(payload.tenant_id))
+                    .add(crate::admin::data::sys_roles::Column::Code.is_in(payload.roles.clone())),
+            )
+            .all(&self.state.db)
+            .await
+            .map_err(db_err)?
+            .iter()
+            .map(|r| r.id)
+            .collect();
+        let allowed: std::collections::HashSet<i64> = if role_ids.is_empty() {
+            Default::default()
+        } else {
+            crate::admin::data::sys_role_permissions::Entity::find()
+                .filter(crate::admin::data::sys_role_permissions::Column::RoleId.is_in(role_ids))
+                .all(&self.state.db)
+                .await
+                .map_err(db_err)?
+                .iter()
+                .filter_map(|row| row.permission_id)
+                .collect()
+        };
+        let exceeding = want.iter().filter(|id| !allowed.contains(id)).count();
+        if exceeding > 0 {
+            return Err(status_error(
+                "FORBIDDEN",
+                format!("{exceeding} permission(s) exceed the operator's granted permission set"),
+            ));
+        }
+        Ok(())
+    }
+
     /// Sync the role's permission/org-unit/field-permission bindings.
     async fn sync_bindings(
         &self,
@@ -514,6 +560,8 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
             &data.permissions,
         )
         .await?;
+        self.validate_tenant_operator_permissions(&payload, &data.permissions)
+            .await?;
         let mut a = crate::admin::data::sys_roles::ActiveModel {
             tenant_id: Set(Some(payload.tenant_id)),
             name: Set(data.name.clone().unwrap_or_default()),
@@ -571,6 +619,14 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
             };
             self.validate_parent_binding(effective_parent, payload.tenant_id, &effective_perms)
                 .await?;
+            // The mask decides whether the permission set is being touched
+            // (no mask = the legacy full-commit, which may carry it); an
+            // empty payload validates as the no-op it is.
+            let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
+            if mask.unrestricted() || mask.touches("permissions") {
+                self.validate_tenant_operator_permissions(&payload, &data.permissions)
+                    .await?;
+            }
             if effective_parent != row_parent_id {
                 self.ensure_no_role_cycle(req.id, effective_parent).await?;
             }
@@ -578,7 +634,6 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
             // update semantics; no mask = the legacy full-commit); the
             // reserved-code / parent-binding / cycle checks stay in place ahead
             // of the gate, and the binding rebuild below is a sub-resource
-            let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
             Self::apply_fields(&mut a, data, &mask);
             crate::stamp_update!(a, payload.user_id);
             a.update(&self.state.db).await.map_err(db_err)?;

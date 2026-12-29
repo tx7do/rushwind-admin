@@ -86,12 +86,15 @@ impl<'a> WorkflowDelegationRepo<'a> {
         })
     }
 
-    /// Delete one delegation: 404 when absent or foreign.
-    pub async fn delete(&self, tenant_id: i64, id: i64) -> Result<(), StatusError> {
+    /// Delete one delegation: 404 when absent or foreign. Only the
+    /// delegator's own row is deletable (the caller's uid joins the
+    /// predicate — another user's id is indistinguishable from a missing one).
+    pub async fn delete(&self, tenant_id: i64, uid: i64, id: i64) -> Result<(), StatusError> {
         let found = entity::Entity::find_by_id(id)
             .filter(
                 sea_orm::Condition::all()
                     .add(entity::Column::TenantId.eq(tenant_id))
+                    .add(entity::Column::DelegatorUserId.eq(uid))
                     .add(entity::Column::DeletedAt.is_null()),
             )
             .one(self.db)
@@ -127,6 +130,8 @@ impl<'a> WorkflowDelegationRepo<'a> {
         tenant_id: i64,
         delegator_user_id: i64,
     ) -> Result<Option<entity::Model>, StatusError> {
+        // Newest row wins: legacy duplicate delegations (one per delegator is
+        // the invariant now) resolve deterministically to the latest.
         entity::Entity::find()
             .filter(
                 sea_orm::Condition::all()
@@ -134,6 +139,7 @@ impl<'a> WorkflowDelegationRepo<'a> {
                     .add(entity::Column::DelegatorUserId.eq(delegator_user_id))
                     .add(entity::Column::DeletedAt.is_null()),
             )
+            .order_by_desc(entity::Column::Id)
             .one(self.db)
             .await
             .map_err(db_err)
@@ -181,7 +187,7 @@ mod tests {
         let row = repo.upsert(1, 1, 7, 20).await.unwrap();
         assert_eq!(repo.resolve_delegate(2, 7).await.unwrap(), 0);
 
-        repo.delete(1, row.id.unwrap()).await.unwrap();
+        repo.delete(1, 7, row.id.unwrap()).await.unwrap();
         assert_eq!(repo.resolve_delegate(1, 7).await.unwrap(), 0);
         assert_eq!(repo.list(1, None).await.unwrap().total, 0);
     }

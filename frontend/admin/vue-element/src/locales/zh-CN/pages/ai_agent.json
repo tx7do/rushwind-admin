@@ -15,6 +15,9 @@
   "runsTitle": "运行台账",
   "openCanvas": "画布",
   "openRevisions": "版本历史",
+  "shortEdit": "编辑",
+  "sectionBasic": "基础信息",
+  "sectionStatus": "状态",
   "revisions": {
     "title": "版本历史",
     "empty": "还没有版本快照（保存画布且图有改动时自动留底）",
@@ -30,6 +33,9 @@
   },
   "runs": {
     "testTitle": "试运行（{name}）",
+    "inputTitle": "输入参数",
+    "resultTitle": "运行结果",
+    "inputPlaceholder": "请输入{label}",
     "requiredInput": "该项必填",
     "noInputs": "开始节点未声明输入变量",
     "run": "运行",
@@ -88,6 +94,7 @@
     "invalidVarName": "变量名只能是字母/数字/下划线且不以数字开头",
     "varName": "变量名",
     "varLabel": "显示名",
+    "defaultQuestionLabel": "提问",
     "addVar": "添加输入变量",
     "remove": "删除",
     "configAutoSaved": "配置修改即时写入画布，点「保存画布」才落库",

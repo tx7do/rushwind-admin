@@ -38,6 +38,8 @@
       "uploadFailed": "头像上传失败"
     },
     "notification": {
+      "on": "开",
+      "off": "关",
       "quietTitle": "静音时段",
       "quietDesc": "静音时段内不实时推送站内信通知（桌面通知与角标不再即时弹出），消息仍会进入收件箱，随时可查。",
       "quietEnable": "启用静音时段",
@@ -83,6 +85,8 @@
   "form": {
     "username": "用户名",
     "realname": "真实姓名",
+    "nickname": "昵称",
+    "email": "邮箱",
     "mobile": "手机号",
     "status": "状态",
     "role": "角色",

@@ -202,12 +202,29 @@ async function _initI18n() {
 }
 
 /**
+ * 请求是否发往登录接口本身（/admin/v1/login）。
+ *
+ * 登录话术（凭据三族统一口径）只属于这个端点：全局 errors 表是资源语义
+ * （USER_NOT_FOUND = 用户不存在），不能让任意接口的 USER_NOT_FOUND 都被
+ * 改写成"用户名或密码错误"。axios 错误的 response.config.url 即生成客户端
+ * 传入的 path（baseURL 在请求期才拼接），相等比较即可；/admin/v1/login-policy
+ * 等前缀撞车由完整路径等值排除。
+ */
+function isLoginRequest(error: unknown) {
+  const url =
+    error && typeof error === 'object' && 'response' in error
+      ? (error as { response?: { config?: { url?: string } } }).response?.config?.url
+      : undefined;
+  return url === '/admin/v1/login' || (url ?? '').startsWith('/admin/v1/login?');
+}
+
+/**
  * 获取错误提示文本。
  *
  * 错误提示统一基于后端返回的 reason 字段经 i18n 翻译得到，
  * 不再依赖后端 message 字段（该字段后续将被移除）。
  * - 网络错误 / 超时：走对应的 i18n 文案
- * - reason 命中 i18n 映射：返回翻译文案
+ * - reason 命中 i18n 映射：返回翻译文案（宿主 errors 命名空间优先，见函数内注释）
  * - 其余（无 reason 或无对应翻译）：返回通用兜底文案
  */
 export function getErrorMsg(error: unknown) {
@@ -244,23 +261,33 @@ export function getErrorMsg(error: unknown) {
   if (resData) {
     const { reason } = resData;
     if (reason) {
-      // 登录面的凭据/验证码/限流 reason 不在包内 common 表（包 dist 不随宿主
-      // 发版），由宿主 login 命名空间承接（issue #1）：凭据三族（密码/用户名/
-      // 租户）统一口径，验证码与限流各自成键。
-      const loginReasonKeys: Record<string, string> = {
-        INVALID_PASSWORD: 'credentialMismatch',
-        USER_NOT_FOUND: 'credentialMismatch',
-        INVALID_TENANT: 'credentialMismatch',
-        CAPTCHA_INVALID: 'captchaInvalid',
-        CAPTCHA_REQUIRED: 'captchaRequiredReason',
-        TOO_MANY_ATTEMPTS: 'tooManyAttempts',
-      };
-      const loginKey = loginReasonKeys[reason];
-      if (loginKey) {
-        return i18n.t(loginKey, { ns: 'login' });
+      // 登录面的凭据/验证码 reason 由宿主 login 命名空间承接（issue #1）：
+      // 凭据三族（密码/用户名/租户）统一口径，验证码各自成键。
+      // 仅登录请求生效（isLoginRequest）；后端在登录口已把 USER_NOT_FOUND /
+      // 账号冻结归一成 INVALID_PASSWORD（防用户名枚举），这里映射 USER_NOT_FOUND
+      // 只是兜着归一之外的直返路径。
+      if (isLoginRequest(error)) {
+        const loginReasonKeys: Record<string, string> = {
+          INVALID_PASSWORD: 'credentialMismatch',
+          USER_NOT_FOUND: 'credentialMismatch',
+          INVALID_TENANT: 'credentialMismatch',
+          CAPTCHA_INVALID: 'captchaInvalid',
+          CAPTCHA_REQUIRED: 'captchaRequiredReason',
+        };
+        const loginKey = loginReasonKeys[reason];
+        if (loginKey) {
+          return i18n.t(loginKey, { ns: 'login' });
+        }
       }
-      const key = i18nPrefix + `reason.${reason}`;
+      // reason → 文案的权威表在宿主 errors 命名空间（全量覆盖 proto 的错误枚举，
+      // 与 ele/vben 的表逐条一致，由 scripts/check-error-reasons.mjs 对照 proto
+      // 校验、--write 补齐）；包内 common 表只作兜底，不随 proto 更新。
+      const reasonKey = `reason.${reason}`;
       // 使用 i18n.exists() 时需要指定命名空间
+      if (i18n.exists(reasonKey, { ns: 'errors' })) {
+        return i18n.t(reasonKey, { ns: 'errors' });
+      }
+      const key = i18nPrefix + reasonKey;
       if (i18n.exists(key, { ns: 'common' })) {
         return i18n.t(key, { ns: 'common' });
       }

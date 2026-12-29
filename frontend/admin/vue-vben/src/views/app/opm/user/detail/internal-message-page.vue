@@ -1,7 +1,7 @@
 ﻿<script lang="ts" setup>
 import type { VxeGridProps } from '#/adapter/vxe-table';
 
-import { Page, type VbenFormProps } from '@vben/common-ui';
+import { type VbenFormProps } from '@vben/common-ui';
 
 import dayjs from 'dayjs';
 
@@ -10,6 +10,7 @@ import {
   fetchListUserInbox,
   internalMessageRecipientStatusColor,
   internalMessageRecipientStatusLabel,
+  internalMessageRecipientStatusList,
   PaginationQuery,
 } from '#/api';
 import { type internal_messageservicev1_InternalMessageRecipient as InternalMessageRecipient } from '#/api';
@@ -26,6 +27,25 @@ const formOptions: VbenFormProps = {
   // 按下回车时是否提交表单
   submitOnEnter: true,
   schema: [
+    {
+      component: 'Input',
+      fieldName: 'title',
+      label: $t('page.internalMessage.title'),
+      componentProps: {
+        placeholder: $t('ui.placeholder.input'),
+        allowClear: true,
+      },
+    },
+    {
+      component: 'Select',
+      fieldName: 'status',
+      label: $t('ui.table.status'),
+      componentProps: {
+        allowClear: true,
+        options: internalMessageRecipientStatusList,
+        placeholder: $t('ui.placeholder.select'),
+      },
+    },
     {
       component: 'RangePicker',
       fieldName: 'createdAt',
@@ -142,7 +162,7 @@ const [Grid] = useVbenVxeGrid({ gridOptions, formOptions });
 </script>
 
 <template>
-  <Page auto-content-height>
+  <div class="h-full min-h-0">
     <Grid>
       <template #status="{ row }">
         <a-tag :color="internalMessageRecipientStatusColor(row.status)">
@@ -153,5 +173,5 @@ const [Grid] = useVbenVxeGrid({ gridOptions, formOptions });
         <span> {{ row.osName }} {{ row.browserName }}</span>
       </template>
     </Grid>
-  </Page>
+  </div>
 </template>

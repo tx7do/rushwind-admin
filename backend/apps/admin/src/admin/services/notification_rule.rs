@@ -155,14 +155,15 @@ fn apply_fields(
         v.clone()
     ));
     // The secret is write-only on the wire: an empty payload means "keep
-    // the stored one", so it never rides the plain opt clear form.
+    // the stored one", so it never rides the plain opt clear form. Plaintext
+    // in, encrypted at rest (the same envelope the sender decrypts).
     if mask.touches("webhook_secret") {
         if let Some(v) = data
             .webhook_secret
             .as_ref()
             .filter(|s| !s.trim().is_empty())
         {
-            a.webhook_secret = Set(Some(v.clone()));
+            a.webhook_secret = Set(Some(crate::admin::crypto::encrypt_if_needed(v)));
         }
     }
     crate::set_masked!(opt mask, a, webhook_sign_style, data.webhook_sign_style, |v: &String| Some(
@@ -426,13 +427,51 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         );
         let row = repo.get_scoped(req.id).await?;
         let tenant_id = row.tenant_id.unwrap_or(0);
-        validate_rule(&data, tenant_id)?;
-        validate_webhook_channel(&self.state, &payload, &data).await?;
+        let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
+        // Audience validation judges the would-be record (stored audience +
+        // masked changes), so a partial update can neither be falsely
+        // rejected by fields it does not carry nor slip through by clearing
+        // an audience the mask never selected.
+        let mut merged = data.clone();
+        if !(mask.unrestricted() || mask.touches("channel")) {
+            merged.channel = row
+                .channel
+                .as_deref()
+                .and_then(mapping::notification_channel_kind_of);
+        }
+        if !(mask.unrestricted() || mask.touches("user_ids")) {
+            merged.user_ids = row
+                .user_ids
+                .as_ref()
+                .and_then(|j| serde_json::from_value(j.clone()).ok())
+                .unwrap_or_default();
+        }
+        if !(mask.unrestricted() || mask.touches("emails")) {
+            merged.emails = row
+                .emails
+                .as_ref()
+                .and_then(|j| serde_json::from_value(j.clone()).ok())
+                .unwrap_or_default();
+        }
+        if !(mask.unrestricted() || mask.touches("phones")) {
+            merged.phones = row
+                .phones
+                .as_ref()
+                .and_then(|j| serde_json::from_value(j.clone()).ok())
+                .unwrap_or_default();
+        }
+        if !(mask.unrestricted() || mask.touches("sms_template_code")) {
+            merged.sms_template_code = row.sms_template_code.clone();
+        }
+        if !(mask.unrestricted() || mask.touches("webhook_url")) {
+            merged.webhook_url = row.webhook_url.clone();
+        }
+        validate_rule(&merged, tenant_id)?;
+        validate_webhook_channel(&self.state, &payload, &merged).await?;
         let mut a: crate::admin::data::sys_notification_rules::ActiveModel = row.into();
         // Field writes go through the update_mask whitelist gate (no mask =
         // the legacy full-commit); the platform event_type uniqueness check
         // stays in place — the gate only governs the payload → column write.
-        let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
         apply_fields(&mut a, &data, &mask)?;
         if tenant_id == 0 {
             if let sea_orm::ActiveValue::Set(v) = &a.event_type {

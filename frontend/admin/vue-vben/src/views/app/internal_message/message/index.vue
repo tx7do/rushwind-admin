@@ -2,17 +2,18 @@
 import type { VxeGridProps } from '#/adapter/vxe-table';
 
 import { h } from 'vue';
+import { useRouter } from 'vue-router';
 
-import { Page, useVbenDrawer, type VbenFormProps } from '@vben/common-ui';
-import { LucideFilePenLine, LucideTrash2 } from '@vben/icons';
+import { Page, type VbenFormProps } from '@vben/common-ui';
+import { LucideFilePenLine, LucidePlus, LucideTrash2 } from '@vben/icons';
 
-import { notification } from 'ant-design-vue';
+import { Button, notification, Tag } from 'ant-design-vue';
+import dayjs from 'dayjs';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
 import { type internal_messageservicev1_InternalMessage as InternalMessage } from '#/api';
 import {
   fetchListInternalMessages,
-  fetchListMessageCategories,
   internalMessageStatusColor,
   internalMessageStatusLabel,
   internalMessageStatusList,
@@ -25,11 +26,9 @@ import {
 import { $t } from '#/locales';
 import TableActions from '#/components/TableActions.vue';
 import type { TableAction } from '#/components/TableActions.vue';
-import TableAddButton from '#/components/TableAddButton.vue';
 import TableExportButton from '#/components/TableExportButton.vue';
 
-import InternalMessageDrawer from './internal-message-drawer.vue';
-
+const router = useRouter();
 const { mutateAsync: deleteInternalMessage } = useDeleteInternalMessage();
 
 const formOptions: VbenFormProps = {
@@ -70,31 +69,6 @@ const formOptions: VbenFormProps = {
         filterOption: (input: string, option: any) =>
           option.label.toLowerCase().includes(input.toLowerCase()),
         showSearch: true,
-      },
-    },
-    {
-      component: 'ApiTreeSelect',
-      fieldName: 'category_id',
-      label: $t('page.internalMessage.categoryId'),
-      componentProps: {
-        placeholder: $t('ui.placeholder.select'),
-        numberToString: true,
-        showSearch: true,
-        treeDefaultExpandAll: true,
-        childrenField: 'children',
-        labelField: 'name',
-        valueField: 'id',
-        treeNodeFilterProp: 'label',
-        api: async () => {
-          const result = await fetchListMessageCategories(
-            new PaginationQuery({
-              formValues: {
-                is_enabled: true,
-              },
-            }),
-          );
-          return result.items;
-        },
       },
     },
   ],
@@ -139,30 +113,39 @@ const gridOptions: VxeGridProps<InternalMessage> = {
     {
       title: $t('page.internalMessage.title'),
       field: 'title',
+      minWidth: 240,
+      align: 'left',
+      slots: { default: 'title' },
     },
     {
       title: $t('page.internalMessage.categoryName'),
       field: 'categoryName',
+      width: 140,
+      slots: { default: 'categoryName' },
     },
     {
       title: $t('page.internalMessage.status'),
       field: 'status',
+      width: 110,
       slots: { default: 'status' },
     },
     {
       title: $t('page.internalMessage.type'),
       field: 'type',
+      width: 110,
       slots: { default: 'type' },
     },
     {
       title: $t('page.internalMessage.senderName'),
       field: 'senderName',
+      width: 130,
+      slots: { default: 'senderName' },
     },
     {
       title: $t('ui.table.createdAt'),
       field: 'createdAt',
-      formatter: 'formatDateTime',
-      width: 140,
+      width: 168,
+      slots: { default: 'createdAt' },
     },
     {
       title: $t('ui.table.action'),
@@ -179,36 +162,14 @@ const exportFetcher = (page: number, pageSize: number) =>
 
 const [Grid, gridApi] = useVbenVxeGrid({ gridOptions, formOptions });
 
-const [Drawer, drawerApi] = useVbenDrawer({
-  // 连接抽离的组件
-  connectedComponent: InternalMessageDrawer,
-
-  onOpenChange(isOpen: boolean) {
-    if (!isOpen) {
-      // 关闭时，重载表格数据
-      gridApi.reload();
-    }
-  },
-});
-
-/* 打开模态窗口 */
-function openDrawer(create: boolean, row?: any) {
-  drawerApi.setData({
-    create,
-    row,
-  });
-
-  drawerApi.open();
-}
-
 /* 创建 */
 function handleCreate() {
-  openDrawer(true);
+  void router.push('/internal-message/messages/create');
 }
 
 /* 编辑 */
 function handleEdit(row: any) {
-  openDrawer(false, row);
+  void router.push(`/internal-message/messages/edit/${row.id}`);
 }
 
 /* 删除 */
@@ -222,7 +183,8 @@ async function handleDelete(row: any) {
     });
 
     await gridApi.reload();
-  } catch {
+  } catch (error) {
+    console.error('Failed to delete internal message:', error);
     notification.error({
       message: $t('ui.notification.delete_failed'),
     });
@@ -259,22 +221,57 @@ function buildRowActions(): TableAction[] {
     <Grid :table-title="$t('menu.internalMessage.internalMessage')">
       <template #toolbar-tools>
         <TableExportButton :fetcher="exportFetcher" :columns="gridOptions.columns" filename="im-messages" />
-        <TableAddButton @click="handleCreate" />
+        <Button type="primary" class="mr-2 whitespace-nowrap" @click="handleCreate">
+          <template #icon>
+            <LucidePlus />
+          </template>
+          {{ $t('ui.button.add') }}
+        </Button>
+      </template>
+      <template #title="{ row }">
+        <button
+          v-if="row.title"
+          type="button"
+          class="cursor-pointer border-0 bg-transparent p-0 text-left font-medium text-blue-600 transition-colors hover:underline dark:text-blue-400"
+          @click="handleEdit(row)"
+        >
+          {{ row.title }}
+        </button>
+        <span v-else class="text-slate-400">-</span>
+      </template>
+      <template #categoryName="{ row }">
+        <Tag v-if="row.categoryName" class="!m-0">
+          {{ row.categoryName }}
+        </Tag>
+        <span v-else class="text-slate-400">-</span>
       </template>
       <template #status="{ row }">
-        <a-tag :color="internalMessageStatusColor(row.status)">
+        <Tag v-if="row.status" :color="internalMessageStatusColor(row.status)">
           {{ internalMessageStatusLabel(row.status) }}
-        </a-tag>
+        </Tag>
+        <span v-else class="text-slate-400">-</span>
       </template>
       <template #type="{ row }">
-        <a-tag :color="internalMessageTypeColor(row.type)">
+        <Tag v-if="row.type" :color="internalMessageTypeColor(row.type)">
           {{ internalMessageTypeLabel(row.type) }}
-        </a-tag>
+        </Tag>
+        <span v-else class="text-slate-400">-</span>
+      </template>
+      <template #senderName="{ row }">
+        <span v-if="row.senderName" class="font-mono text-xs">
+          {{ row.senderName }}
+        </span>
+        <span v-else class="text-slate-400">-</span>
+      </template>
+      <template #createdAt="{ row }">
+        <span v-if="row.createdAt" class="font-mono text-xs tabular-nums">
+          {{ dayjs(row.createdAt).format('YYYY-MM-DD HH:mm:ss') }}
+        </span>
+        <span v-else class="text-slate-400">-</span>
       </template>
       <template #action="{ row }">
         <TableActions :row="row" :actions="buildRowActions()" />
       </template>
     </Grid>
-    <Drawer />
   </Page>
 </template>

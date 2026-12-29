@@ -161,9 +161,10 @@ const InternalMessagePage: React.FC<InternalMessagePageProps> = ({ userId }) => 
           };
         }}
         rowKey="id"
+        form={{ colon: false }}
         search={{ optionRender: searchOptionRender,
           labelWidth: 'auto',
-          defaultCollapsed: true,
+          defaultCollapsed: false, collapseRender: false,
         }}
         pagination={{
           defaultPageSize: TABLE.DEFAULT_PAGE_SIZE,
@@ -178,7 +179,7 @@ const InternalMessagePage: React.FC<InternalMessagePageProps> = ({ userId }) => 
         }}
         size="middle"
         bordered
-        cardBordered={false}
+        cardBordered
         scroll={{ y: tableScrollY }}
       />
     </div>

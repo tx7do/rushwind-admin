@@ -39,9 +39,14 @@ FRONTENDS = {
     ),
 }
 
-# vben/ele dashboard children use absolute paths that vue-router resolves at
-# root; the canonical catalog keeps the logical tree shape (`/dashboard/...`).
-DASHBOARD_ALIASES = {"/analytics", "/workspace"}
+# The route contract serves the analytics and workspace pages at the
+# canonical top-level URLs (`/analytics`, `/workspace` — the reference menu
+# seed's paths); all three frontends nest them under /dashboard and resolve
+# the canonical URLs through their route-alias tables.
+ROUTE_ALIASES = {
+    "/dashboard/analytics": "/analytics",
+    "/dashboard/workspace": "/workspace",
+}
 
 
 def strip_comments(text: str) -> str:
@@ -240,14 +245,13 @@ def extract_routes(file_path: Path):
         if not path:
             return
         if path.startswith("/"):
-            if parent_fp == "/dashboard" and path in DASHBOARD_ALIASES:
-                fp = parent_fp + path
-            else:
-                fp = path
+            fp = path
         elif not parent_fp or parent_fp == "/":
             fp = "/" + path
         else:
             fp = parent_fp.rstrip("/") + "/" + path
+        # Nested frontend URLs resolve to the canonical contract path.
+        fp = ROUTE_ALIASES.get(fp, fp)
         if route["name"]:
             route_type = "CATALOG" if depth == 0 else "MENU"
             if fp in result and result[fp] != route_type:

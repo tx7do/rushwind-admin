@@ -7,7 +7,10 @@
 # rows, permission-group taxonomy and role bindings.
 #
 # Rules:
-#   * Full paths are canonical absolute paths; parents precede children.
+#   * Full paths are canonical absolute paths; parents precede children. The
+#     tree parent (nav grouping) is independent of the URL shape: a child's
+#     path may sit anywhere (the reference seed serves /analytics as a
+#     /dashboard child; react aliases the nested URL).
 #   * Hidden auxiliary routes (profile / inbox / detail pages) are deliberately
 #     not listed here: they carry no menu identity and must not create
 #     permission rows. Frontends resolve them from their own static routes.
@@ -29,13 +32,13 @@ menus:
     title: 概览
     title_key: page.dashboard.title
     icon: lucide:layout-dashboard
-    order: 1
+    order: 4
     authority:
       - sys:platform_admin
       - sys:tenant_manager
     children:
       - name: Analytics
-        path: /dashboard/analytics
+        path: /analytics
         type: MENU
         component: app/dashboard/analytics/index.vue
         module: DASHBOARD
@@ -48,7 +51,7 @@ menus:
           - sys:platform_admin
           - sys:tenant_manager
       - name: Workspace
-        path: /dashboard/workspace
+        path: /workspace
         type: MENU
         component: app/dashboard/workspace/index.vue
         module: DASHBOARD
@@ -116,7 +119,7 @@ menus:
     title: 工作流
     title_key: page.workflow.title
     icon: lucide:git-branch
-    order: 3
+    order: 30
     authority:
       - sys:platform_admin
       - sys:tenant_manager
@@ -155,7 +158,7 @@ menus:
     title: 系统管理
     title_key: menu.system.moduleName
     icon: lucide:settings
-    order: 2005
+    order: 100
     authority:
       - sys:platform_admin
       - sys:tenant_manager
@@ -215,41 +218,6 @@ menus:
         title_key: menu.system.language
         icon: lucide:globe
         order: 5
-        authority:
-          - sys:platform_admin
-      - name: OnlineSessionManagement
-        path: /system/online-sessions
-        type: MENU
-        component: app/system/online_session/index.vue
-        module: SYSTEM
-        title: 在线用户
-        title_key: menu.system.onlineSessions
-        icon: lucide:monitor
-        order: 6
-        authority:
-          - sys:platform_admin
-      - name: ServerMonitor
-        path: /system/server-monitor
-        type: MENU
-        component: app/system/server_monitor/index.vue
-        module: SYSTEM
-        title: 服务监控
-        title_key: menu.system.serverMonitor
-        icon: lucide:activity
-        order: 7
-        authority:
-          - sys:platform_admin
-      - name: MonitorAlertRule
-        path: /system/monitor-alerts
-        type: MENU
-        component: app/system/monitor_alert/index.vue
-        module: SYSTEM
-        title: 监控告警
-        title_key: menu.system.monitorAlerts
-        icon: lucide:bell-plus
-        order: 8
-        authority:
-          - sys:platform_admin
       - name: ScriptManagement
         path: /system/scripts
         type: MENU
@@ -306,7 +274,7 @@ menus:
     title: 租户管理
     title_key: menu.tenant.moduleName
     icon: lucide:building-2
-    order: 2000
+    order: 50
     authority:
       - sys:platform_admin
     children:
@@ -342,7 +310,7 @@ menus:
     title: 组织人员
     title_key: menu.opm.moduleName
     icon: lucide:users
-    order: 2001
+    order: 60
     authority:
       - sys:platform_admin
       - sys:tenant_manager
@@ -394,7 +362,7 @@ menus:
     title: 权限管理
     title_key: menu.permission.moduleName
     icon: lucide:shield-check
-    order: 2002
+    order: 70
     authority:
       - sys:platform_admin
       - sys:tenant_manager
@@ -454,7 +422,7 @@ menus:
     title: 站内消息
     title_key: menu.internalMessage.moduleName
     icon: lucide:mail
-    order: 2003
+    order: 80
     authority:
       - sys:platform_admin
       - sys:tenant_manager
@@ -493,7 +461,7 @@ menus:
     title: 日志审计
     title_key: menu.log.moduleName
     icon: lucide:logs
-    order: 2004
+    order: 120
     authority:
       - sys:platform_admin
     children:
@@ -563,15 +531,61 @@ menus:
         order: 6
         authority:
           - sys:platform_admin
+
+  - name: MonitorManagement
+    path: /monitor
+    type: CATALOG
+    component: BasicLayout
+    group_code: monitor
+    title: 运维监控
+    title_key: menu.monitor.moduleName
+    icon: lucide:activity
+    order: 110
+    authority:
+      - sys:platform_admin
+    children:
+      - name: OnlineSessionManagement
+        path: /monitor/online-sessions
+        type: MENU
+        component: app/system/online_session/index.vue
+        module: SYSTEM
+        title: 在线用户
+        title_key: menu.system.onlineSessions
+        icon: lucide:monitor
+        order: 1
+        authority:
+          - sys:platform_admin
+      - name: ServerMonitor
+        path: /monitor/server-monitor
+        type: MENU
+        component: app/system/server_monitor/index.vue
+        module: SYSTEM
+        title: 服务监控
+        title_key: menu.system.serverMonitor
+        icon: lucide:server
+        order: 2
+        authority:
+          - sys:platform_admin
+      - name: MonitorAlertRule
+        path: /monitor/monitor-alerts
+        type: MENU
+        component: app/system/monitor_alert/index.vue
+        module: SYSTEM
+        title: 监控告警
+        title_key: menu.system.monitorAlerts
+        icon: lucide:bell-plus
+        order: 3
+        authority:
+          - sys:platform_admin
       - name: RedisCacheMonitor
-        path: /log/redis-cache-monitor
+        path: /monitor/redis-cache-monitor
         type: MENU
         component: app/log/redis_cache_monitor/index.vue
         module: LOG
         title: Redis缓存监控
         title_key: menu.log.redisCacheMonitor
         icon: lucide:database
-        order: 7
+        order: 4
         authority:
           - sys:platform_admin
 
@@ -584,7 +598,7 @@ menus:
     title: 通知管理
     title_key: menu.notification.moduleName
     icon: lucide:bell-ring
-    order: 2006
+    order: 90
     authority:
       - sys:platform_admin
       - sys:tenant_manager
@@ -643,7 +657,7 @@ menus:
     title: AI 助手
     title_key: menu.ai.moduleName
     icon: lucide:sparkles
-    order: 2007
+    order: 40
     children:
       - name: AiChat
         path: /ai/chat

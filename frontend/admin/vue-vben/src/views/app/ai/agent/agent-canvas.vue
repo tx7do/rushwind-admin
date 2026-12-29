@@ -225,6 +225,7 @@ const traceSteps = computed<any[]>(() => {
     const parsed = JSON.parse(runResult.value.trace);
     return Array.isArray(parsed) ? parsed : [];
   } catch {
+    // 非法 JSON trace 按空列表展示
     return [];
   }
 });
@@ -250,6 +251,7 @@ function graphToFlow(graphJson?: string) {
       })),
     };
   } catch {
+    // 非法图 DSL JSON 兜底为空画布
     return { nodes: [], edges: [] };
   }
 }
@@ -274,7 +276,15 @@ function flowToGraph(): string {
 function defaultConfig(nodeType: AgentNodeType): Record<string, any> {
   switch (nodeType) {
     case 'start': {
-      return { inputVars: [{ name: 'question', label: 'question', required: true }] };
+      return {
+        inputVars: [
+          {
+            name: 'question',
+            label: $t('page.aiAgent.canvas.defaultQuestionLabel'),
+            required: true,
+          },
+        ],
+      };
     }
     case 'knowledge': {
       return { topK: 4 };

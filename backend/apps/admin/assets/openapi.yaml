@@ -2073,9 +2073,7 @@ paths:
         post:
             tags:
                 - DashboardService
-            description: |-
-                登录审计按 status 分布
-                 AI 安全与异常洞察：审计明细行为模式挖掘（平台用户专属——数据会外发到模型端点）
+            description: AI 安全与异常洞察：审计明细行为模式挖掘（平台用户专属——数据会外发到模型端点）
             operationId: DashboardService_GetAiInsights
             requestBody:
                 content:
@@ -2094,7 +2092,14 @@ paths:
         get:
             tags:
                 - DashboardService
+            description: 登录审计按 status 分布（支持可选 days 时间窗口，不传为全量）
             operationId: DashboardService_GetLoginStatusDistribution
+            parameters:
+                - name: days
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
             responses:
                 "200":
                     description: OK
@@ -2125,8 +2130,14 @@ paths:
         get:
             tags:
                 - DashboardService
-            description: 操作审计按 action 分布
+            description: 操作审计按 action 分布（支持可选 days 时间窗口，不传为全量）
             operationId: DashboardService_GetOperationActionDistribution
+            parameters:
+                - name: days
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
             responses:
                 "200":
                     description: OK
@@ -2147,6 +2158,30 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/DashboardOverviewResponse'
+    /admin/v1/dashboard/rankings:
+        get:
+            tags:
+                - DashboardService
+            description: 高频活跃用户与异常登录失败 IP Top N 排行
+            operationId: DashboardService_GetTopRankings
+            parameters:
+                - name: days
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/TopRankingsResponse'
     /admin/v1/data-access-audit-logs:
         get:
             tags:
@@ -8590,6 +8625,7 @@ paths:
         post:
             tags:
                 - WorkflowService
+            description: 审批任务（通过/驳回）
             operationId: WorkflowService_AuditTask
             requestBody:
                 content:
@@ -8605,6 +8641,7 @@ paths:
         post:
             tags:
                 - WorkflowService
+            description: 创建流程定义
             operationId: WorkflowService_CreateWorkflowDefinition
             requestBody:
                 content:
@@ -8623,6 +8660,7 @@ paths:
         post:
             tags:
                 - WorkflowService
+            description: 删除审批委托
             operationId: WorkflowService_DeleteWorkflowDelegation
             requestBody:
                 content:
@@ -8638,6 +8676,7 @@ paths:
         get:
             tags:
                 - WorkflowService
+            description: 获取申请表单定义（按流程 code+version，仅 ENABLED 定义；返回 form_schema JSON）
             operationId: WorkflowService_GetApplyForm
             parameters:
                 - name: code
@@ -8660,6 +8699,7 @@ paths:
         get:
             tags:
                 - WorkflowService
+            description: 查询我的任务（待办/已办/我的申请）
             operationId: WorkflowService_GetMyTasks
             parameters:
                 - name: listType
@@ -8692,6 +8732,7 @@ paths:
         get:
             tags:
                 - WorkflowService
+            description: 查询任务详情
             operationId: WorkflowService_GetTask
             parameters:
                 - name: id
@@ -8716,6 +8757,7 @@ paths:
         get:
             tags:
                 - WorkflowService
+            description: 查询流程定义详情
             operationId: WorkflowService_GetWorkflowDefinition
             parameters:
                 - name: id
@@ -8738,6 +8780,7 @@ paths:
         get:
             tags:
                 - WorkflowService
+            description: 查询流程定义列表
             operationId: WorkflowService_ListWorkflowDefinition
             parameters:
                 - name: page
@@ -8815,6 +8858,7 @@ paths:
         get:
             tags:
                 - WorkflowService
+            description: 查询审批委托列表
             operationId: WorkflowService_ListWorkflowDelegation
             parameters:
                 - name: page
@@ -8892,6 +8936,7 @@ paths:
         post:
             tags:
                 - WorkflowService
+            description: 设置审批委托（审批人指定代理人，待办自动转发）
             operationId: WorkflowService_SetWorkflowDelegation
             requestBody:
                 content:
@@ -8910,6 +8955,7 @@ paths:
         post:
             tags:
                 - WorkflowService
+            description: 提交申请
             operationId: WorkflowService_SubmitApply
             requestBody:
                 content:
@@ -8928,6 +8974,7 @@ paths:
         post:
             tags:
                 - WorkflowService
+            description: 更新流程定义（仅允许切换 definition_status）
             operationId: WorkflowService_UpdateWorkflowDefinition
             requestBody:
                 content:
@@ -8943,6 +8990,7 @@ paths:
         post:
             tags:
                 - WorkflowService
+            description: 撤回申请（仅申请人本人，仅进行中的实例）
             operationId: WorkflowService_WithdrawApply
             requestBody:
                 content:
@@ -10342,6 +10390,30 @@ components:
                     type: integer
                     format: uint32
                 todayOperationCount:
+                    type: integer
+                    format: uint32
+                yesterdayLoginCount:
+                    type: integer
+                    format: uint32
+                todayLoginFailedCount:
+                    type: integer
+                    format: uint32
+                yesterdayOperationCount:
+                    type: integer
+                    format: uint32
+                todayOperationFailedCount:
+                    type: integer
+                    format: uint32
+                tenantCount:
+                    type: integer
+                    format: uint32
+                recentNewUserCount:
+                    type: integer
+                    format: uint32
+                enabledTaskCount:
+                    type: integer
+                    format: uint32
+                totalTaskCount:
                     type: integer
                     format: uint32
             description: 概览统计 - 回应
@@ -14279,6 +14351,18 @@ components:
                     type: string
                     description: 配额上限值
             description: 配额用量项
+        RankingItem:
+            type: object
+            properties:
+                label:
+                    type: string
+                count:
+                    type: integer
+                    format: uint32
+                failedCount:
+                    type: integer
+                    format: uint32
+            description: 排行项
         RebuildSearchIndexResponse:
             type: object
             properties:
@@ -14342,6 +14426,12 @@ components:
                 background:
                     type: boolean
                     description: 打印背景色/背景图
+                templateCode:
+                    type: string
+                    description: 模板编码（仅用于把模板身份传给 print_template.render 钩子，服务端不据此取模板）
+                printData:
+                    type: string
+                    description: 打印数据 JSON（行对象或数组）。非空时才触发 print_template.render 钩子；html 仍是权威产物，钩子只读数据不改 HTML
             description: 服务端 PDF 渲染 - 请求
         RenderPrintTemplateResponse:
             type: object
@@ -14353,6 +14443,9 @@ components:
                 filename:
                     type: string
                     description: 回显下载文件名（含 .pdf 扩展名）
+                scriptLogId:
+                    type: string
+                    description: 本次渲染前钩子的脚本执行台账 ID（无脚本挂载或未传 printData 时为空，便于排障跳转）
             description: 服务端 PDF 渲染 - 回应（pdf 为 base64；前端解码为 Blob 下载）
         ResetAccessKeySecretRequest:
             type: object
@@ -15056,6 +15149,9 @@ components:
                 remark:
                     type: string
                     description: 备注
+                name:
+                    type: string
+                    description: 任务名称（便于阅读的展示名）
                 tenantId:
                     type: string
                     description: 租户ID，0代表系统全局角色
@@ -15324,12 +15420,33 @@ components:
                 durationMs:
                     type: string
             description: 试运行脚本 - 回应
+        TopRankingsResponse:
+            type: object
+            properties:
+                activeUsers:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/RankingItem'
+                failedLoginIps:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/RankingItem'
+            description: 排行查询 - 回应
         TrendPoint:
             type: object
             properties:
                 date:
                     type: string
                 count:
+                    type: integer
+                    format: uint32
+                successCount:
+                    type: integer
+                    format: uint32
+                failedCount:
+                    type: integer
+                    format: uint32
+                operationCount:
                     type: integer
                     format: uint32
             description: 趋势数据点

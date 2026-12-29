@@ -226,6 +226,19 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
             ));
         }
 
+        // A live definition is immutable history: reverting ENABLED to DRAFT
+        // would strand the instances already running on it — new versions,
+        // not unpublishes, are the evolution path.
+        if paths.iter().any(|p| p == "definition_status")
+            && row.definition_status.as_deref() == Some("ENABLED")
+            && data.definition_status == Some(workflow_definition::DefinitionStatus::Draft as i32)
+        {
+            return Err(status_error(
+                "BAD_REQUEST",
+                "ENABLED definition cannot revert to DRAFT; create a new version instead",
+            ));
+        }
+
         // Publishing: the engine's validator is the sole referee and has no
         // side effects, so a failure surfaces verbatim with its node ids.
         let publishing = paths.iter().any(|p| p == "definition_status")
@@ -682,9 +695,9 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeleteWorkflowDelegationRequest,
     ) -> Result<Empty, StatusError> {
-        let (tenant_id, _) = caller_of(&ctx)?;
+        let (tenant_id, user_id) = caller_of(&ctx)?;
         WorkflowDelegationRepo::new(&self.state.db)
-            .delete(tenant_id, req.id)
+            .delete(tenant_id, user_id, req.id)
             .await?;
         Ok(Empty {})
     }

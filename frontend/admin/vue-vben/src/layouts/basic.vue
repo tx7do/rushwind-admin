@@ -28,6 +28,7 @@ import {
 import { type internal_messageservicev1_InternalMessageRecipient as InternalMessageRecipient } from '#/api';
 import { $t } from '#/locales';
 import { router } from '#/router';
+import { getTelegramAvatarBackground, getUserAvatarInitial } from '#/utils/color';
 import { useAuthStore } from '#/stores';
 import TenantSwitcher from '#/components/TenantSwitcher.vue';
 import { globalSSEClient, SSE_EVENT } from '@go-wind/admin-core';
@@ -86,15 +87,24 @@ const menus = computed(() => [
     text: $t('menu.profile.settings'),
   },
   {
-    handler: () => router.push('/internal-message/inbox'),
+    handler: () => router.push('/inbox'),
     icon: LucideInbox,
     text: $t('menu.profile.internalMessage'),
   },
 ]);
 
-const avatar = computed(() => {
-  return userStore.userInfo?.avatar ?? preferences.app.defaultAvatar;
-});
+const avatar = computed(() => userStore.userInfo?.avatar || undefined);
+const avatarChar = computed(() =>
+  getUserAvatarInitial(
+    userStore.userInfo as { nickname?: string; realname?: string; username?: string } | null,
+  ),
+);
+const avatarBg = computed(() =>
+  getTelegramAvatarBackground(
+    userStore.userInfo?.id,
+    userStore.userInfo?.username || userStore.userInfo?.realname,
+  ),
+);
 
 /**
  * 重载用户收件箱列表
@@ -134,6 +144,7 @@ function htmlToText(html: string): string {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     return doc.body.textContent || '';
   } catch {
+    // 本地 HTML 解析失败时兜底返回空摘要
     return '';
   }
 }
@@ -204,7 +215,7 @@ async function handleMakeAll() {
  * 查看所有消息，跳转至收件箱
  */
 function handleViewAllNotifications() {
-  router.push('/internal-message/inbox');
+  router.push('/inbox');
 }
 
 /**
@@ -262,6 +273,8 @@ watch(
     <template #user-dropdown>
       <UserDropdown
         :avatar
+        :avatar-bg
+        :avatar-char
         :menus
         :text="userStore.userInfo?.realname"
         :description="userStore.userInfo?.email"

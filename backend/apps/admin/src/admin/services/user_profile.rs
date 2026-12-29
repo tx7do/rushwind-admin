@@ -186,12 +186,10 @@ impl UserProfileServiceHandlers for UserProfileService {
             crate::set_masked!(opt mask, active, realname, data.realname, |v: &String| Some(
                 v.clone()
             ));
-            crate::set_masked!(opt mask, active, email, data.email, |v: &String| Some(
-                v.clone()
-            ));
-            crate::set_masked!(opt mask, active, mobile, data.mobile, |v: &String| Some(
-                v.clone()
-            ));
+            // email/mobile are deliberately absent here: contact changes go
+            // through BindContact -> VerifyContact, so the /me face cannot
+            // silently rewrite the fields the login-credential lookup and
+            // password recovery rely on.
             crate::set_masked!(opt mask, active, telephone, data.telephone, |v: &String| Some(
                 v.clone()
             ));
@@ -352,6 +350,7 @@ mod tests {
             nickname: Set(Some("旧昵称".into())),
             realname: Set(Some("旧名".into())),
             mobile: Set(Some("13800000000".into())),
+            address: Set(Some("旧地址".into())),
             status: Set(Some("NORMAL".into())),
             ..Default::default()
         }
@@ -380,10 +379,11 @@ mod tests {
         }
     }
 
-    /// The update_mask whitelist gate (the /me face): with only email
-    /// selected, extra payload mobile and realname must not land.
+    /// The /me face cannot touch email/mobile at all — contact changes ride
+    /// BindContact -> VerifyContact (the credential-lookup fields stay
+    /// verification-gated); realname through the mask still lands.
     #[tokio::test]
-    async fn mask_gates_unlisted_scalar_fields() {
+    async fn contact_fields_not_writable_through_profile_update() {
         let state = test_state().await;
         let svc = UserProfileService {
             state: state.clone(),
@@ -398,10 +398,10 @@ mod tests {
                 User {
                     email: Some("me@corp.dev".into()),
                     mobile: Some("19999999999".into()),
-                    realname: Some("越权名".into()),
+                    realname: Some("新名".into()),
                     ..Default::default()
                 },
-                &["email"],
+                &["email", "mobile", "realname"],
             ),
         )
         .await
@@ -410,18 +410,18 @@ mod tests {
         let fresh = row_by_id(db, 5).await;
         assert_eq!(
             fresh.email.as_deref(),
-            Some("me@corp.dev"),
-            "masked field lands"
+            None,
+            "email is not writable through the /me face"
         );
         assert_eq!(
             fresh.mobile.as_deref(),
             Some("13800000000"),
-            "unmasked mobile is not writable through the gate"
+            "mobile is not writable through the /me face"
         );
         assert_eq!(
             fresh.realname.as_deref(),
-            Some("旧名"),
-            "unmasked realname is not writable through the gate"
+            Some("新名"),
+            "masked realname lands"
         );
     }
 
@@ -455,19 +455,19 @@ mod tests {
         let fresh = row_by_id(db, 5).await;
         assert_eq!(fresh.nickname.as_deref(), Some("新昵称"));
         assert_eq!(
-            fresh.mobile.as_deref(),
-            Some("13800000000"),
+            fresh.address.as_deref(),
+            Some("旧地址"),
             "no mask keeps the whole-submit semantics"
         );
 
-        // mobile selected, payload None: the nullable mobile clears; the
+        // address selected, payload None: the nullable address clears; the
         // unselected nickname keeps its just-written value.
-        svc.update_user(ctx(1, 5), update_req(User::default(), &["mobile"]))
+        svc.update_user(ctx(1, 5), update_req(User::default(), &["address"]))
             .await
             .unwrap();
         let fresh = row_by_id(db, 5).await;
         assert!(
-            fresh.mobile.is_none(),
+            fresh.address.is_none(),
             "masked None explicitly clears the column"
         );
         assert_eq!(

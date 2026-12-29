@@ -457,10 +457,21 @@ impl MfaServiceHandlers for MfaService {
         req: RevokeMfaDeviceRequest,
     ) -> Result<pbjson_types::Empty, crate::admin::state::StatusError> {
         let (uid, tid, _) = self.ctx_of(&ctx)?;
+        // The protocol carries no totp_code: an enabled TOTP factor must not
+        // be revocable through here, or the DisableMFA step-up second
+        // verification is bypassable by revoking the factor outright.
+        if self.enabled_totp_for(tid, uid).await.is_some() {
+            return Err(status_error(
+                "BAD_REQUEST",
+                "step-up verification required: use DisableMFA with current totp_code to remove an enabled mfa device",
+            ));
+        }
         let id: i64 = req
             .credential_id
-            .parse()
-            .map_err(|_| status_error("BAD_REQUEST", "invalid credential id"))?;
+            .parse::<i64>()
+            .ok()
+            .filter(|v| *v > 0)
+            .ok_or_else(|| status_error("BAD_REQUEST", "invalid credential id"))?;
         crate::admin::data::sys_user_mfa_factors::Entity::delete_many()
             .filter(
                 Condition::all()

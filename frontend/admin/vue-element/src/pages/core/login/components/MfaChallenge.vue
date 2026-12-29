@@ -7,6 +7,7 @@
         <el-input
           v-model.trim="mfaForm.code"
           :placeholder="t('core.login.mfaCodePlaceholder')"
+          :aria-label="t('core.login.mfaCodePlaceholder')"
           inputmode="numeric"
           maxlength="6"
           @keyup.enter="handleSubmit"
@@ -76,6 +77,7 @@ const handleSubmit = async () => {
   try {
     decodedRedirect = decodeURIComponent(rawRedirect);
   } catch {
+    // 畸形 redirect 参数回退为空串
     decodedRedirect = "";
   }
   const safeRedirect =

@@ -280,6 +280,16 @@ pub fn edge_router(state: &Arc<AppState>, pack: EdgePack) -> axum::Router {
         }));
     }
 
+    // The chain-head request-id normalization (outside the audit layer so
+    // every reader sees it): a request without X-Request-ID gets one
+    // generated here and the value is written back to both the request and
+    // the response headers — the audit rows and the policy-evaluation log
+    // of one request then share a single id across tables (bare-fetch
+    // export channels and any unheaded external caller included), while an
+    // incoming front-end/gateway id is preserved verbatim. A whitespace
+    // header counts as missing.
+    app = app.layer(axum::middleware::from_fn(request_id_layer));
+
     // The whole-site request-body guard: outermost of the edge stack —
     // the 413/401 verdicts must land before the codec (inside the
     // handler) reads the body, and unauthenticated oversized bodies are
@@ -296,6 +306,37 @@ pub fn edge_router(state: &Arc<AppState>, pack: EdgePack) -> axum::Router {
     ));
 
     app
+}
+
+/// The request-id normalization body: generate + write back when missing or
+/// blank, preserve verbatim when present.
+async fn request_id_layer(
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    const KEY: &str = "x-request-id";
+    let incoming = req
+        .headers()
+        .get(KEY)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned);
+    let rid = match incoming {
+        Some(rid) => rid,
+        None => {
+            let rid = uuid::Uuid::new_v4().to_string();
+            if let Ok(value) = axum::http::HeaderValue::from_str(&rid) {
+                req.headers_mut().insert(KEY, value);
+            }
+            rid
+        }
+    };
+    let mut resp = next.run(req).await;
+    if let Ok(value) = axum::http::HeaderValue::from_str(&rid) {
+        resp.headers_mut().insert(KEY, value);
+    }
+    resp
 }
 
 /// The pack shell over the assembler handshake: the settings node

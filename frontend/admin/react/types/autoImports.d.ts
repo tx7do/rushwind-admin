@@ -23,7 +23,9 @@ declare global {
   const IconPicker: typeof import('../src/components/common/IconPicker').default
   const IframeModal: typeof import('../src/components/common/Editor/src/TiptapEditor/modals').IframeModal
   const ImportModal: typeof import('../src/components/common/ImportModal/index').default
+  const JSON_TOKEN_CLASS: typeof import('../src/components/common/JsonHighlight').JSON_TOKEN_CLASS
   const JsonEditor: typeof import('../src/components/common/Editor/src/JsonEditor').default
+  const JsonHighlight: typeof import('../src/components/common/JsonHighlight').default
   const Link: typeof import('react-router-dom').Link
   const LinkModal: typeof import('../src/components/common/Editor/src/TiptapEditor/index').LinkModal
   const ListTable: typeof import('../src/components/common/ListTable/index').default
@@ -49,6 +51,7 @@ declare global {
   const ThemeLoading: typeof import('../src/components/common/Loading/index').ThemeLoading
   const TiptapEditor: typeof import('../src/components/common/Editor/src/TiptapEditor').default
   const Toolbar: typeof import('../src/components/common/Editor/src/TiptapEditor/index').Toolbar
+  const UserAvatar: typeof import('../src/components/common/UserAvatar').default
   const VideoModal: typeof import('../src/components/common/Editor/src/TiptapEditor/modals').VideoModal
   const cache: typeof import('react').cache
   const cacheSignal: typeof import('react').cacheSignal
@@ -58,9 +61,11 @@ declare global {
   const defaultImageUpload: typeof import('../src/components/common/Editor/src/TiptapEditor/defaultImageUpload').defaultImageUpload
   const defaultUploadImage: typeof import('../src/components/common/Editor/index').defaultUploadImage
   const designerDrawer: typeof import('../src/components/workflow/designer-drawer').default
+  const designerPage: typeof import('../src/components/workflow/designer-page').default
   const disconnectSSEServer: typeof import('../src/hooks/useTokenRefresh').disconnectSSEServer
   const extractImageFiles: typeof import('../src/components/common/Editor/src/TiptapEditor/defaultImageUpload').extractImageFiles
   const fetchAllDictEntries: typeof import('../src/hooks/useDictCache').fetchAllDictEntries
+  const formatMaybeJson: typeof import('../src/components/common/JsonHighlight').formatMaybeJson
   const forwardRef: typeof import('react').forwardRef
   const getDictEntriesByTypeCode: typeof import('../src/hooks/useDictCache').getDictEntriesByTypeCode
   const getDictEntriesOptionsByTypeCode: typeof import('../src/hooks/useDictCache').getDictEntriesOptionsByTypeCode
@@ -81,6 +86,7 @@ declare global {
   const startRefreshTimer: typeof import('../src/hooks/useTokenRefresh').startRefreshTimer
   const startTransition: typeof import('react').startTransition
   const stopRefreshTimer: typeof import('../src/hooks/useTokenRefresh').stopRefreshTimer
+  const tokenizeJson: typeof import('../src/components/common/JsonHighlight').tokenizeJson
   const use: typeof import('react').use
   const useActionState: typeof import('react').useActionState
   const useAuth: typeof import('../src/hooks/useAuth').useAuth
@@ -137,6 +143,6 @@ declare global {
 // for type re-export
 declare global {
   // @ts-ignore
-  export type { DesignerDrawerDef, SplitPanePanelProps, SplitPaneProps, EditorEnv, ResizableCellProps, TableActionConfirm, TableAction, FC, ECOption, AuthLayoutProps, EditorProps, CodeEditorProps, JsonEditorProps, MarkdownEditorProps, PlainTextEditorProps, TiptapEditorProps, CodeBlockModalProps, VideoModalProps, IframeModalProps, ImportModalProps, TableSkeletonProps, ThemeLoadingProps, TableExportServerExport, TableExportButtonProps, TokenPayload, AuthState, UserState, TabItem } from './autoImports.d'
+  export type { UserAvatarSubject, UserAvatarProps, JsonToken, DesignerDrawerDef, SplitPanePanelProps, SplitPaneProps, EditorEnv, ResizableCellProps, TableActionConfirm, TableAction, FC, ECOption, AuthLayoutProps, EditorProps, CodeEditorProps, JsonEditorProps, MarkdownEditorProps, PlainTextEditorProps, TiptapEditorProps, CodeBlockModalProps, VideoModalProps, IframeModalProps, ImportModalProps, TableSkeletonProps, ThemeLoadingProps, TableExportServerExport, TableExportButtonProps, TokenPayload, AuthState, UserState, TabItem } from './autoImports.d'
   import('./autoImports.d')
 }

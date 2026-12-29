@@ -162,6 +162,12 @@ pub(crate) fn ctx(tenant_id: i64, user_id: i64) -> RequestContext {
     ctx_admin(tenant_id, user_id, false)
 }
 
+/// A genuinely flag-less caller (no `ita` / `ipa`): the object-level
+/// authorization gates judge real non-admin users by this context.
+pub(crate) fn ctx_user(tenant_id: i64, user_id: i64) -> RequestContext {
+    ctx_plain(tenant_id, user_id)
+}
+
 /// The same context with the administrator flag set: `platform` marks the
 /// caller a platform admin, otherwise a tenant admin (`tid = 0` + platform
 /// is the platform view; `tid > 0` + tenant is a tenant admin).

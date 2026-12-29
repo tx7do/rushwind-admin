@@ -156,6 +156,12 @@ pub fn validate_agent_graph(g: &AgentGraph) -> Result<(), String> {
     let mut edge_seen = std::collections::HashSet::new();
     let mut out: BTreeMap<&str, Vec<&AgentGraphEdge>> = BTreeMap::new();
     for e in &g.edges {
+        if e.source == e.target {
+            return Err(format!(
+                "edge {:?} cannot form a self-loop on node {:?}",
+                e.id, e.source
+            ));
+        }
         if !by_id.contains_key(e.source.as_str()) {
             return Err(format!(
                 "edge {:?} references unknown source node {:?}",
@@ -807,6 +813,17 @@ async fn run_agent_http_node(
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout))
+        // Every redirect hop re-runs the outbound gate: a 302 cannot launder
+        // the request to an intranet / metadata address.
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("too many redirects");
+            }
+            match super::net_guard::validate_outbound_url(attempt.url().as_str()) {
+                Ok(()) => attempt.follow(),
+                Err(e) => attempt.error(format!("redirect target blocked: {e}")),
+            }
+        }))
         .build()
         .map_err(|e| format!("build http client: {e}"))?;
     let method_kv = reqwest::Method::from_bytes(method.as_bytes())

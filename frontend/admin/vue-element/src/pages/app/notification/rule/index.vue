@@ -7,17 +7,63 @@
       @edit="handleEdit"
       @operate="handleOperate"
     >
-      <!-- 渠道：色由 composable 的枚举映射给，槽里不硬编码 -->
+      <!-- 渠道：色由枚举映射给（对齐 React 色板），宽度足够避免标签截断 -->
       <template #channel="scope: any">
         <ElTag
           v-if="scope.row.channel"
           size="small"
           round
           :type="notificationRuleChannelToType(scope.row.channel)"
+          :class="channelTagClass(scope.row.channel)"
         >
-          {{ notificationRuleChannelToName(scope.row.channel) }}
+          {{ channelLabel(scope.row.channel) }}
         </ElTag>
-        <span v-else>-</span>
+        <span v-else class="text-muted">-</span>
+      </template>
+
+      <!-- 订阅者：INTERNAL 以等宽胶囊展示用户 ID，EMAIL/SMS 等宽文本，WEBHOOK 截断+Tooltip+复制 -->
+      <template #subscribers="scope: any">
+        <template v-if="scope.row.channel === 'INTERNAL'">
+          <div v-if="scope.row.userIds?.length" class="flex flex-wrap gap-1">
+            <span
+              v-for="id in scope.row.userIds"
+              :key="id"
+              class="rounded bg-slate-500/10 px-1.5 py-0.5 font-mono text-xs text-slate-600 dark:text-slate-300"
+            >
+              #{{ id }}
+            </span>
+          </div>
+          <span v-else class="text-muted">-</span>
+        </template>
+        <template v-else-if="scope.row.channel === 'EMAIL'">
+          <span v-if="scope.row.emails?.length" class="font-mono text-xs">
+            {{ scope.row.emails.join("、") }}
+          </span>
+          <span v-else class="text-muted">-</span>
+        </template>
+        <template v-else-if="scope.row.channel === 'SMS'">
+          <span v-if="scope.row.phones?.length" class="font-mono text-xs">
+            {{ scope.row.phones.join("、") }}
+          </span>
+          <span v-else class="text-muted">-</span>
+        </template>
+        <template v-else-if="scope.row.channel === 'WEBHOOK'">
+          <div v-if="scope.row.webhookUrl" class="subscriber-webhook">
+            <ElTooltip :content="scope.row.webhookUrl" placement="top">
+              <span class="subscriber-url">{{ scope.row.webhookUrl }}</span>
+            </ElTooltip>
+            <ElButton
+              link
+              type="primary"
+              size="small"
+              class="copy-btn"
+              :icon="CopyDocument"
+              @click.stop="copyText(scope.row.webhookUrl)"
+            />
+          </div>
+          <span v-else class="text-muted">-</span>
+        </template>
+        <span v-else class="text-muted">-</span>
       </template>
 
       <!-- 派发方式：异步/同步的判据就写在提示里，读表的人不必去翻文档 -->
@@ -43,6 +89,14 @@
           </ElTag>
         </ElTooltip>
       </template>
+
+      <!-- 更新时间：等宽 tabular-nums，空值弱化 -->
+      <template #updatedAt="scope: any">
+        <span v-if="scope.row.updatedAt" class="font-mono text-xs tabular-nums">
+          {{ formatUpdatedAt(scope.row.updatedAt) }}
+        </span>
+        <span v-else class="text-muted">-</span>
+      </template>
     </ProPage>
 
     <!-- 创建/编辑抽屉 -->
@@ -54,18 +108,21 @@
       :title="t('pages.notification_rule.testDispatchTitle', { event: testEventLabel })"
       width="480px"
       align-center
+      append-to-body
       :close-on-click-modal="false"
       @closed="testTarget = undefined"
     >
-      <div class="test-dispatch-tip">{{ t("pages.notification_rule.testDispatchHint") }}</div>
-      <ElForm :model="testForm" label-width="120px">
+      <div class="mb-3 rounded-md border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-500 dark:border-[#243247] dark:bg-[#0f172a]/55 dark:text-slate-400">
+        {{ t("pages.notification_rule.testDispatchHint") }}
+      </div>
+      <ElForm :model="testForm" label-position="top">
         <ElFormItem :label="t('pages.notification_rule.testTarget')" prop="target">
           <ElInput
             v-model="testForm.target"
             :placeholder="t('pages.notification_rule.testTargetPlaceholder')"
             clearable
           />
-          <div class="test-dispatch-field-tip">
+          <div class="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
             {{ t("pages.notification_rule.testTargetHint") }}
           </div>
         </ElFormItem>
@@ -91,7 +148,8 @@
  * 删掉一行 = 「这个事件不再通知」：服务端不会在下次启动补回来，但那条事件的调用
  * 会拿到「没有启用路由规则」的报错（不静默丢通知）。
  */
-import { computed, ref } from "vue";
+import { computed, markRaw, ref } from "vue";
+import dayjs from "dayjs";
 import {
   ElButton,
   ElDialog,
@@ -103,14 +161,15 @@ import {
   ElTag,
   ElTooltip,
 } from "element-plus";
+import { CopyDocument, Plus } from "@element-plus/icons-vue";
 
 import ProPage from "@/components/Pro/ProPage/index.vue";
 import type { ProPageConfig } from "@/components/Pro/ProPage/types";
 import NotificationRuleDrawer from "./notification-rule-drawer.vue";
 import type { notificationservicev1_NotificationRule as NotificationRule } from "@/api/generated/admin/service/v1";
 import {
+  fetchListChannelSchemas,
   fetchListNotificationRules,
-  notificationRuleChannelOptionList,
   notificationRuleChannelToName,
   notificationRuleChannelToType,
   notificationRuleEventTypeList,
@@ -118,6 +177,7 @@ import {
   TENANT_SUBSCRIBABLE_EVENT_KEYS,
   useDeleteNotificationRule,
   useTestDispatchNotification,
+  type NotificationChannelSchema,
 } from "@/api/composables";
 import { PaginationQuery } from "@go-wind/admin-core";
 import { useAppUserStore, useI18n } from "@go-wind/admin-element";
@@ -127,19 +187,83 @@ const isPlatformAdmin = computed(() =>
   (useAppUserStore().userInfo?.roles ?? []).includes("platform:admin")
 );
 
-// 订阅者摘要：按渠道各归各位（INTERNAL 用户 / EMAIL 邮箱 / SMS 手机号 / WEBHOOK 地址）
-function subscriberSummary(row: NotificationRule): string {
-  switch (row.channel) {
-    case "INTERNAL":
-      return row.userIds?.length ? row.userIds.map((id) => `#${id}`).join("、") : "-";
+const extSchemas = ref<NotificationChannelSchema[]>([]);
+fetchListChannelSchemas()
+  .then((items) => {
+    extSchemas.value = items;
+  })
+  .catch((error) => {
+    console.error("fetch notification channel schemas failed:", error);
+  });
+
+const BASE_CHANNEL_KEYS = ["EMAIL", "WEBHOOK", "INTERNAL", "SMS"] as const;
+
+const extGroupLabel = (group: string): string => {
+  const key = `pages.notification_channel.extGroup.${group}`;
+  const label = t(key);
+  return label === key ? group : label;
+};
+
+const channelSearchOptions = computed(() => {
+  const base = BASE_CHANNEL_KEYS.map((value) => ({
+    value,
+    label: t(`enum.notificationRule.channel.${value}`),
+  }));
+  const groups = new Map<string, { label: string; value: string }[]>();
+  for (const s of extSchemas.value) {
+    const g = String(s.group || "EXT");
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g)!.push({
+      label: String(s.label || s.type || ""),
+      value: String(s.type || ""),
+    });
+  }
+  const grouped = [...groups.entries()].map(([group, options]) => ({
+    label: extGroupLabel(group),
+    value: `group:${group}`,
+    options,
+  }));
+  return [...base, ...grouped];
+});
+
+function channelLabel(channel?: string): string {
+  if (!channel) return "";
+  if (channel === "EXT") return t("enum.notificationRule.channel.EXT");
+  const matched = extSchemas.value.find((s) => s.type === channel);
+  if (matched?.label) return matched.label;
+  return notificationRuleChannelToName(channel as any) || channel;
+}
+
+function channelTagClass(channel?: string): string {
+  switch (channel) {
     case "EMAIL":
-      return row.emails?.length ? row.emails.join("、") : "-";
+      return "!border-blue-200 !bg-blue-50 !text-blue-700 dark:!border-blue-500/30 dark:!bg-blue-500/15 dark:!text-blue-300";
     case "SMS":
-      return row.phones?.length ? row.phones.join("、") : "-";
+      return "!border-green-200 !bg-green-50 !text-green-700 dark:!border-green-500/30 dark:!bg-green-500/15 dark:!text-green-300";
     case "WEBHOOK":
-      return row.webhookUrl || "-";
+      return "!border-purple-200 !bg-purple-50 !text-purple-700 dark:!border-purple-500/30 dark:!bg-purple-500/15 dark:!text-purple-300";
+    case "INTERNAL":
+      return "!border-cyan-200 !bg-cyan-50 !text-cyan-700 dark:!border-cyan-500/30 dark:!bg-cyan-500/15 dark:!text-cyan-300";
     default:
-      return "-";
+      if (channel === "EXT" || channel?.startsWith("EXT_")) {
+        return "!border-indigo-200 !bg-indigo-50 !text-indigo-700 dark:!border-indigo-500/30 dark:!bg-indigo-500/15 dark:!text-indigo-300";
+      }
+      return "";
+  }
+}
+
+function formatUpdatedAt(value?: string): string {
+  if (!value) return "";
+  const parsed = dayjs(value);
+  return parsed.isValid() ? parsed.format("YYYY-MM-DD HH:mm:ss") : value;
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success(t("common.message.copySuccess"));
+  } catch (error) {
+    console.error("copy webhook url failed:", error);
   }
 }
 
@@ -179,7 +303,27 @@ const pageConfig = computed<ProPageConfig>(() => ({
           clearable: true,
           filterable: true,
         },
-        options: notificationRuleChannelOptionList.value,
+        options: channelSearchOptions.value,
+      },
+      {
+        type: "select",
+        label: t("pages.notification_rule.isAsync"),
+        field: "isAsync",
+        attrs: { placeholder: t("common.placeholder.select"), clearable: true },
+        options: [
+          { label: t("pages.notification_rule.isAsyncOn"), value: true },
+          { label: t("pages.notification_rule.isAsyncOff"), value: false },
+        ],
+      },
+      {
+        type: "select",
+        label: t("pages.notification_rule.isEnabled"),
+        field: "isEnabled",
+        attrs: { placeholder: t("common.placeholder.select"), clearable: true },
+        options: [
+          { label: t("pages.notification_rule.enabledOn"), value: true },
+          { label: t("pages.notification_rule.enabledOff"), value: false },
+        ],
       },
     ],
   },
@@ -193,13 +337,21 @@ const pageConfig = computed<ProPageConfig>(() => ({
           formValues: {
             eventType: queryParams.eventType,
             channel: queryParams.channel,
+            isAsync: queryParams.isAsync,
+            isEnabled: queryParams.isEnabled,
           },
         })
       );
       return { items: result.items || [], total: result.total || 0 };
     },
     toolbar: [],
-    toolbarRight: ["add"],
+    toolbarRight: [
+      {
+        name: "add",
+        label: "common.button.add",
+        attrs: { type: "primary", plain: false, icon: markRaw(Plus) },
+      },
+    ],
     defaultToolbar: ["refresh", "zoom", "filter"],
     tableAttrs: { border: true, stripe: true },
     emptyActionText: "common.button.add",
@@ -213,14 +365,14 @@ const pageConfig = computed<ProPageConfig>(() => ({
       {
         prop: "channel",
         label: t("pages.notification_rule.channel"),
-        width: 110,
+        width: 140,
         slotName: "channel",
       },
       {
         prop: "subscribers",
         label: t("pages.notification_rule.subscribers"),
-        minWidth: 200,
-        formatter: (row: NotificationRule) => subscriberSummary(row),
+        minWidth: 220,
+        slotName: "subscribers",
       },
       {
         prop: "isAsync",
@@ -237,15 +389,15 @@ const pageConfig = computed<ProPageConfig>(() => ({
       {
         prop: "remark",
         label: t("pages.notification_rule.remark"),
-        minWidth: 240,
+        minWidth: 200,
+        showOverflowTooltip: true,
         formatter: (row: NotificationRule) => row.remark || "-",
       },
       {
         prop: "updatedAt",
         label: t("pages.notification_rule.updatedAt"),
         width: 170,
-        cellType: "date",
-        dateFormat: "YYYY-MM-DD HH:mm:ss",
+        slotName: "updatedAt",
       },
       {
         prop: "action",
@@ -254,7 +406,11 @@ const pageConfig = computed<ProPageConfig>(() => ({
         width: 195,
         cellType: "tool",
         buttons: [
-          { name: "edit", label: t("common.button.edit"), icon: "lucide:pen-line" },
+          {
+            name: "edit",
+            label: t("pages.notification_rule.shortEdit"),
+            icon: "lucide:pen-line",
+          },
           // 站内信规则不给测试按钮：它需要一条真实的消息本体，填个收件人 ID 测不出东西
           {
             name: "testDispatch",
@@ -371,6 +527,33 @@ async function handleTestDispatch() {
   padding: 20px;
   width: 100%;
   min-width: 0;
+  flex-shrink: 0;
+}
+
+.text-muted {
+  color: var(--el-text-color-placeholder);
+}
+
+.subscriber-webhook {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.subscriber-url {
+  display: inline-block;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+}
+
+.copy-btn {
+  padding: 0 2px;
   flex-shrink: 0;
 }
 

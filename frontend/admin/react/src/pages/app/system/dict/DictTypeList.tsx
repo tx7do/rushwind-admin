@@ -17,7 +17,7 @@ import { searchOptionRender } from '@/components/common/searchSubmitter';
 
 interface DictTypeListProps {
   currentTypeId: number | null;
-  onTypeSelect: (typeId: number) => void;
+  onTypeSelect: (type: any) => void;
 }
 
 /**
@@ -54,6 +54,9 @@ const DictTypeList: React.FC<DictTypeListProps> = ({ currentTypeId, onTypeSelect
     {
       title: t('typeCode'),
       dataIndex: 'typeCode',
+      render: (_, record) => (
+        <span className="font-mono text-xs">{record.typeCode || '-'}</span>
+      ),
     },
     {
       title: t('status'),
@@ -134,8 +137,8 @@ const DictTypeList: React.FC<DictTypeListProps> = ({ currentTypeId, onTypeSelect
           rowKey="id"
           search={{ optionRender: searchOptionRender,
             labelWidth: 'auto',
-            defaultCollapsed: true,
-            span: 12,
+            defaultCollapsed: false, collapseRender: false,
+            span: 6,
           }}
           pagination={{
             defaultPageSize: TABLE.DEFAULT_PAGE_SIZE,
@@ -146,8 +149,7 @@ const DictTypeList: React.FC<DictTypeListProps> = ({ currentTypeId, onTypeSelect
             <TableExportButton key="export" fetcher={fetchListDictTypes} columns={columns} filename="dict-types" />,
             <Button
               key="create"
-              color="primary"
-              variant="outlined"
+              type="primary"
               icon={<PlusOutlined />}
               onClick={() => {
                 setEditingType(null);
@@ -169,7 +171,7 @@ const DictTypeList: React.FC<DictTypeListProps> = ({ currentTypeId, onTypeSelect
           cardBordered={false}
           onRow={(record) => ({
             onClick: () => {
-              onTypeSelect(record.id);
+              onTypeSelect(record);
             },
             className: record.id === currentTypeId ? 'ant-table-row-selected' : undefined,
             style: {

@@ -731,7 +731,7 @@ mod tests {
                 .filter_map(|b| b.full_path)
                 .collect();
         assert!(tenant_menu_paths.contains("/opm/users"));
-        assert!(tenant_menu_paths.contains("/dashboard/analytics"));
+        assert!(tenant_menu_paths.contains("/analytics"));
         assert!(
             !tenant_menu_paths.contains("/log/login-audit-logs"),
             "platform-only menus stay out of the tenant-manager binding"

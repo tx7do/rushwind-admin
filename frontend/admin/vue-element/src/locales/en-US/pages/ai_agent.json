@@ -15,6 +15,9 @@
   "runsTitle": "Run History",
   "openCanvas": "Canvas",
   "openRevisions": "Revisions",
+  "shortEdit": "Edit",
+  "sectionBasic": "Basic Info",
+  "sectionStatus": "Status",
   "revisions": {
     "title": "Revision History",
     "empty": "No snapshots yet (saved automatically when the graph changes)",
@@ -30,6 +33,9 @@
   },
   "runs": {
     "testTitle": "Test Run ({name})",
+    "inputTitle": "Inputs",
+    "resultTitle": "Result",
+    "inputPlaceholder": "Enter {label}",
     "requiredInput": "This field is required",
     "noInputs": "The start node declares no input variables",
     "run": "Run",
@@ -88,6 +94,7 @@
     "invalidVarName": "Letters/digits/underscores only, must not start with a digit",
     "varName": "Variable Name",
     "varLabel": "Display Label",
+    "defaultQuestionLabel": "Question",
     "addVar": "Add Input Variable",
     "remove": "Remove",
     "configAutoSaved": "Edits write into the canvas immediately; click \"Save Canvas\" to persist",

@@ -38,6 +38,7 @@ fn task_proto(r: crate::admin::data::sys_tasks::Model) -> Task {
             .as_deref()
             .map(|s| mapping::task_type_of(s).unwrap_or(0)),
         type_name: Some(r.type_name),
+        name: r.name,
         task_payload: r.task_payload.as_ref().map(|v| v.to_string()),
         cron_spec: r.cron_spec,
         task_options: None,
@@ -182,6 +183,7 @@ impl crate::proto::gen::services::TaskServiceHandlers for TaskService {
             tenant_id: Set(Some(payload.tenant_id)),
             type_column: Set(Some(type_column)),
             type_name: Set(type_name),
+            name: Set(data.name.clone()),
             task_payload: Set(task_payload),
             cron_spec: Set(data.cron_spec.clone()),
             task_options: Set(task_options),
@@ -211,6 +213,9 @@ impl crate::proto::gen::services::TaskServiceHandlers for TaskService {
         if let Some(data) = &req.data {
             if let Some(v) = data.type_name.clone().filter(|v| !v.is_empty()) {
                 a.type_name = Set(v);
+            }
+            if let Some(v) = &data.name {
+                a.name = Set(Some(v.clone()));
             }
             if let Some(v) = &data.cron_spec {
                 a.cron_spec = Set(Some(v.clone()));

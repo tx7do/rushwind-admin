@@ -8,7 +8,8 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
 use crate::admin::mapping;
 use crate::admin::state::{
-    db_err, not_found, operator_of, status_error, tenant_of, AppState, StatusError,
+    db_err, not_found, operator_of, require_tenant_or_platform_admin, status_error, tenant_of,
+    AppState, StatusError,
 };
 use crate::proto::internal_message::service::v1::{
     GetInternalMessageRequest, InternalMessage, ListInternalMessageResponse, RevokeMessageRequest,
@@ -80,6 +81,10 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListInternalMessageResponse, StatusError> {
+        // Message management is an admin face; recipients read their inbox
+        // through the recipient service instead.
+        let payload = operator_of(&ctx)?;
+        require_tenant_or_platform_admin(&payload, "internal message management")?;
         let repo = crate::admin::data::repos::InternalMessageRepo::new(&self.state.db);
         let (rows, total) = repo.paged_list(tenant_of(&ctx), &req).await?;
         let mut items: Vec<InternalMessage> = rows.into_iter().map(message_proto).collect();
@@ -92,18 +97,47 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
 
     async fn get_message(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetInternalMessageRequest,
     ) -> Result<InternalMessage, StatusError> {
+        let payload = operator_of(&ctx)?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::internal_message::service::v1::get_internal_message_request::QueryBy
         );
-        let row = crate::admin::data::internal_messages::Entity::find_by_id(id)
+        let mut query = crate::admin::data::internal_messages::Entity::find_by_id(id);
+        if payload.tenant_id > 0 {
+            query = query.filter(
+                crate::admin::data::internal_messages::Column::TenantId.eq(payload.tenant_id),
+            );
+        }
+        let row = query
             .one(&self.state.db)
             .await
             .map_err(db_err)?
             .ok_or_else(|| not_found("internal message"))?;
+        // Object-level access: admins and the sender pass; the recipient
+        // passes too (the inbox detail page reads the message body here).
+        let admin =
+            payload.is_platform_admin == Some(true) || payload.is_tenant_admin == Some(true);
+        let sender = row.created_by == Some(payload.user_id);
+        if !admin && !sender {
+            let recipient = crate::admin::data::internal_message_recipients::Entity::find()
+                .filter(
+                    sea_orm::sea_query::Condition::all()
+                        .add(crate::admin::data::internal_message_recipients::Column::MessageId.eq(row.id))
+                        .add(crate::admin::data::internal_message_recipients::Column::RecipientUserId.eq(payload.user_id)),
+                )
+                .one(&self.state.db)
+                .await
+                .map_err(db_err)?;
+            if recipient.is_none() {
+                return Err(status_error(
+                    "FORBIDDEN",
+                    format!("message [{id}] is not accessible to this user"),
+                ));
+            }
+        }
         let mut message = message_proto(row);
         bind_category_names(&self.state, std::slice::from_mut(&mut message)).await;
         Ok(message)
@@ -115,6 +149,7 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
         req: UpdateInternalMessageRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_tenant_or_platform_admin(&payload, "internal message management")?;
         let row = crate::admin::data::internal_messages::Entity::find_by_id(req.id)
             .filter(crate::admin::data::internal_messages::Column::TenantId.eq(payload.tenant_id))
             .one(&self.state.db)
@@ -146,6 +181,7 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
         req: crate::proto::internal_message::service::v1::DeleteInternalMessageRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_tenant_or_platform_admin(&payload, "internal message management")?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::internal_message::service::v1::delete_internal_message_request::QueryBy
@@ -175,6 +211,7 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
         req: SendMessageRequest,
     ) -> Result<SendMessageResponse, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_tenant_or_platform_admin(&payload, "internal message management")?;
         let type_str = match req.r#type {
             1 => "PRIVATE",
             2 => "GROUP",
@@ -381,16 +418,17 @@ impl crate::proto::gen::services::InternalMessageServiceHandlers for InternalMes
             .map_err(db_err)?
             .ok_or_else(|| not_found("internal message"))?;
         // Revocation is the sender's semantics, gated at the object
-        // level: inside a tenant only the message's creator may revoke
-        // it (global and per-user revocation alike); the platform view
-        // (tid 0) is exempt — the platform's message management and the
-        // system broadcasts revoke through that door. Before this gate
-        // the whole path hung on route permissions and the tenant gate,
-        // so any tenant user holding the revoke permission could revoke
+        // level: admins (platform or tenant) and the message's creator
+        // may revoke it (global and per-user revocation alike); any
+        // other tenant user is rejected. Before this gate the whole
+        // path hung on route permissions and the tenant gate, so any
+        // tenant user holding the revoke permission could revoke
         // someone else's message. The tenant predicate on the load
         // doubles as the cross-tenant existence probe: a foreign
         // message answers NotFound, never FORBIDDEN.
-        if payload.tenant_id > 0 && row.created_by != Some(payload.user_id) {
+        let admin =
+            payload.is_platform_admin == Some(true) || payload.is_tenant_admin == Some(true);
+        if !admin && row.created_by != Some(payload.user_id) {
             return Err(status_error(
                 "FORBIDDEN",
                 "only the sender can revoke this message",
@@ -414,7 +452,7 @@ mod tests {
     use super::*;
     use crate::data::internal_messages as messages;
     use crate::proto::gen::services::InternalMessageServiceHandlers as _;
-    use crate::testsupport::{ctx, test_state};
+    use crate::testsupport::{ctx_admin, test_state};
     use sea_orm::EntityTrait;
 
     async fn plant(
@@ -467,7 +505,7 @@ mod tests {
         let row = plant(db, 1, "旧标题", "旧内容").await;
 
         svc.update_message(
-            ctx(1, 9),
+            ctx_admin(1, 9, false),
             update_req(
                 row.id,
                 InternalMessage {
@@ -504,7 +542,7 @@ mod tests {
 
         // No mask: None leaves the column alone.
         svc.update_message(
-            ctx(1, 9),
+            ctx_admin(1, 9, false),
             UpdateInternalMessageRequest {
                 id: row.id,
                 data: Some(InternalMessage {
@@ -526,7 +564,7 @@ mod tests {
 
         // Selected: None clears the column.
         svc.update_message(
-            ctx(1, 9),
+            ctx_admin(1, 9, false),
             update_req(row.id, InternalMessage::default(), &["content"]),
         )
         .await
@@ -568,7 +606,7 @@ mod tests {
 
         let m = svc
             .get_message(
-                ctx(1, 9),
+                ctx_admin(1, 9, false),
                 crate::proto::internal_message::service::v1::GetInternalMessageRequest {
                     view_mask: None,
                     query_by: Some(
@@ -607,7 +645,7 @@ mod tests {
         };
         let sent = svc.send_message(creator.clone(), req).await.unwrap();
 
-        let colleague = crate::testsupport::ctx(5, 52);
+        let colleague = crate::testsupport::ctx_user(5, 52);
         assert!(
             svc.revoke_message(
                 colleague,
@@ -639,7 +677,7 @@ mod tests {
         }
         let sent2 = svc
             .send_message(
-                crate::testsupport::ctx(5, 51),
+                crate::testsupport::ctx_admin(5, 51, false),
                 SendMessageRequest {
                     title: Some("second".into()),
                     content: "body".into(),

@@ -246,11 +246,9 @@ const [Form, formApi] = useTableForm({
     icon: h(LucideRefreshCw),
     type: 'text',
   },
-  // 等分三列改 auto-fill 流式（issue #2）：各条件按内容宽度自适应落位，
-  // 长短不一时不再出现大片空白；折叠限宽计算（expandable.ts）按 DOM 实测
-  // 行数走，与列策略解耦，auto-fill 下同样成立。
+  // 响应式网格：与 React / Vue-Element 同步（minmax 260px、行距 16px / 列距 20px），避免 5+1 孤儿项
   wrapperClass:
-    'grid-cols-1 md:grid-cols-[repeat(auto-fill,minmax(240px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(220px,1fr))]',
+    'grid-cols-1 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-5 gap-y-4',
 });
 
 const showTableTitle = computed(() => {
@@ -343,7 +341,7 @@ const options = computed(() => {
         pageSize: 20,
         background: true,
         pageSizes: [10, 20, 30, 50, 100, 200],
-        className: 'mt-2 w-full',
+        className: 'w-full',
         layouts: isMobile.value ? mobileLayouts : layouts,
         size: 'mini' as const,
       },
@@ -530,6 +528,7 @@ onUnmounted(() => {
           >
             <template #trigger>
               <VbenIconButton
+                :aria-label="tool.label"
                 :class="
                   tool.code === 'custom' ? 'vxe-toolbar-custom-target' : undefined
                 "

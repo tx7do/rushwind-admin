@@ -4,17 +4,18 @@ import type { VxeGridListeners, VxeGridProps } from '#/adapter/vxe-table';
 import { h } from 'vue';
 
 import { useVbenDrawer, type VbenFormProps } from '@vben/common-ui';
-import { LucideFilePenLine, LucideTrash2 } from '@vben/icons';
+import { LucideFilePenLine, LucidePlus, LucideTrash2 } from '@vben/icons';
 
-import { notification } from 'ant-design-vue';
+import { Button, notification, Tag } from 'ant-design-vue';
 
 import { useVbenVxeGrid } from '#/adapter/vxe-table';
-import TableAddButton from '#/components/TableAddButton.vue';
 import TableExportButton from '#/components/TableExportButton.vue';
 import {
   type identityservicev1_Plan as Plan,
+  planExpiryPolicyList,
   planExpiryPolicyToColor,
   planExpiryPolicyToName,
+  planVersionList,
   planVersionToColor,
   planVersionToName,
   useDeletePlan,
@@ -43,6 +44,26 @@ const formOptions: VbenFormProps = {
       componentProps: {
         placeholder: $t('ui.placeholder.input'),
         allowClear: true,
+      },
+    },
+    {
+      component: 'Select',
+      fieldName: 'version',
+      label: $t('page.plan.version'),
+      componentProps: {
+        allowClear: true,
+        options: planVersionList,
+        placeholder: $t('ui.placeholder.select'),
+      },
+    },
+    {
+      component: 'Select',
+      fieldName: 'expiryPolicy',
+      label: $t('page.plan.expiryPolicy'),
+      componentProps: {
+        allowClear: true,
+        options: planExpiryPolicyList,
+        placeholder: $t('ui.placeholder.select'),
       },
     },
   ],
@@ -97,23 +118,29 @@ const gridOptions: VxeGridProps<Plan> = {
     {
       title: $t('page.plan.dataRetentionDays'),
       field: 'dataRetentionDays',
+      align: 'right',
+      slots: { default: 'dataRetentionDays' },
     },
     {
       title: $t('ui.table.description'),
       field: 'description',
+      visible: false,
     },
     {
       title: $t('ui.table.remark'),
       field: 'remark',
+      visible: false,
     },
     {
       title: $t('ui.table.createdAt'),
       field: 'createdAt',
       formatter: 'formatDateTime',
+      visible: false,
     },
     {
       title: $t('ui.table.action'),
       field: 'action',
+      fixed: 'right',
       slots: { default: 'action' },
       width: 140,
     },
@@ -122,9 +149,11 @@ const gridOptions: VxeGridProps<Plan> = {
 
 const gridEvents: VxeGridListeners<Plan> = {
   cellClick: ({ row }) => {
-    planViewStore.setCurrentPlanId(
-      typeof row.id === 'number' ? row.id : null,
-    );
+    const planId =
+      row.id !== undefined && row.id !== null && String(row.id) !== ''
+        ? String(row.id)
+        : null;
+    planViewStore.setCurrentPlanId(planId, row);
   },
 };
 
@@ -177,7 +206,8 @@ async function handleDelete(row: any) {
     });
 
     await gridApi.reload();
-  } catch {
+  } catch (error) {
+    console.error('Failed to delete plan:', error);
     notification.error({
       message: $t('ui.notification.delete_failed'),
     });
@@ -212,18 +242,26 @@ function buildRowActions(): TableAction[] {
 <template>
   <Grid :table-title="$t('page.plan.planList')">
     <template #toolbar-tools>
-          <TableExportButton :fetcher="exportFetcher" :columns="gridOptions.columns" filename="export" />
-          <TableAddButton @click="handleCreate" />
+      <TableExportButton :fetcher="exportFetcher" :columns="gridOptions.columns" filename="export" />
+      <Button type="primary" class="mr-2 whitespace-nowrap" @click="handleCreate">
+        <template #icon>
+          <LucidePlus />
+        </template>
+        {{ $t('ui.button.add') }}
+      </Button>
     </template>
     <template #version="{ row }">
-      <a-tag :color="planVersionToColor(row.version)">
+      <Tag :color="planVersionToColor(row.version)" class="m-0">
         {{ planVersionToName(row.version) }}
-      </a-tag>
+      </Tag>
     </template>
     <template #expiryPolicy="{ row }">
-      <a-tag :color="planExpiryPolicyToColor(row.expiryPolicy)">
+      <Tag :color="planExpiryPolicyToColor(row.expiryPolicy)" class="m-0">
         {{ planExpiryPolicyToName(row.expiryPolicy) }}
-      </a-tag>
+      </Tag>
+    </template>
+    <template #dataRetentionDays="{ row }">
+      <span class="font-mono text-xs tabular-nums">{{ row.dataRetentionDays ?? 0 }}</span>
     </template>
     <template #action="{ row }">
       <TableActions :row="row" :actions="buildRowActions()" />

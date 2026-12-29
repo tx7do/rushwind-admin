@@ -109,18 +109,22 @@ impl crate::proto::gen::services::FileServiceHandlers for FileService {
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
         let data = crate::admin::state::require_data(req.data)?;
+        // Storage-location fields are the upload flow's to write (the
+        // transfer surface derives them from the sniffed MIME + content
+        // hash): a hand-registered row names no bucket/object, so a record
+        // cannot be aimed at an arbitrary object for download or deletion.
         crate::admin::data::files::ActiveModel {
             tenant_id: Set(Some(payload.tenant_id)),
-            provider: Set(Some("MINIO".into())),
-            bucket_name: Set(data.bucket_name),
-            file_directory: Set(data.file_directory),
+            provider: Set(None),
+            bucket_name: Set(None),
+            file_directory: Set(None),
             file_guid: Set(data.file_guid),
-            save_file_name: Set(data.save_file_name),
+            save_file_name: Set(None),
             file_name: Set(data.file_name),
             extension: Set(data.extension),
             size: Set(data.size.map(|v| v as i64)),
             size_format: Set(data.size_format),
-            link_url: Set(data.link_url),
+            link_url: Set(None),
             content_hash: Set(data.content_hash),
             created_by: Set(Some(payload.user_id)),
             created_at: Set(Some(crate::admin::data::now())),
@@ -172,17 +176,35 @@ impl crate::proto::gen::services::FileServiceHandlers for FileService {
             .await
             .map_err(db_err)?
             .ok_or_else(|| not_found("file"))?;
-        // Physical object removal (best-effort on either store).
-        let bucket = row.bucket_name.clone().unwrap_or_else(|| "files".into());
-        let mut object_key = row.file_directory.clone().unwrap_or_default();
-        if !object_key.is_empty() {
-            object_key.push('/');
-        }
-        object_key.push_str(row.save_file_name.as_deref().unwrap_or_default());
-        if let Some(oss) = self.state.oss.as_ref().and_then(|o| o.storage(&bucket)) {
-            let _ = oss.delete(&object_key).await;
-        } else {
-            let _ = local_store(&bucket).delete(&object_key).await;
+        // Physical object removal before the row: a failed object delete
+        // leaves the row behind for a retry instead of an orphaned object.
+        // Rows registered through the metadata surface (no storage location)
+        // have no object to remove.
+        if let Some(bucket) = row
+            .bucket_name
+            .as_deref()
+            .filter(|b| !b.is_empty())
+            .map(str::to_owned)
+        {
+            let mut object_key = row.file_directory.clone().unwrap_or_default();
+            if !object_key.is_empty() {
+                object_key.push('/');
+            }
+            object_key.push_str(row.save_file_name.as_deref().unwrap_or_default());
+            if let Some(oss) = self.state.oss.as_ref().and_then(|o| o.storage(&bucket)) {
+                oss.delete(&object_key).await.map_err(|e| {
+                    crate::admin::state::internal_error(format!(
+                        "delete object from oss failed: {e}"
+                    ))
+                })?;
+            } else {
+                local_store(&bucket)
+                    .delete(&object_key)
+                    .await
+                    .map_err(|e| {
+                        crate::admin::state::internal_error(format!("delete object failed: {e}"))
+                    })?;
+            }
         }
         crate::admin::data::files::Entity::delete_by_id(row.id)
             .exec(&self.state.db)

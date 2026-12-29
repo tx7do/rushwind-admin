@@ -12,9 +12,9 @@ export const opmRoutes: AppRouteObject[] = [
     meta: {
       title: 'routes:opm',
       icon: 'lucide:users', // Iconify 格式
-      order: 2001,
+      order: 60,
       keepAlive: true, // 保持组件状态
-      // permission: 'sys:platform_admin', // 平台管理员或租户管理员权限（开发阶段暂时注释）
+      authority: ['sys:platform_admin', 'sys:tenant_manager'],
     },
     children: [
       {
@@ -23,9 +23,9 @@ export const opmRoutes: AppRouteObject[] = [
         element: createLazyRoute(() => import('@/pages/app/opm/org-unit')),
         meta: {
           title: 'routes:org-units',
-          icon: 'lucide:layers', // Iconify 格式
+          icon: 'lucide:network', // Iconify 格式
           order: 1,
-          // permission: 'sys:platform_admin', // 平台管理员或租户管理员权限（开发阶段暂时注释）
+          authority: ['sys:platform_admin', 'sys:tenant_manager'],
         },
       },
       {
@@ -36,7 +36,7 @@ export const opmRoutes: AppRouteObject[] = [
           title: 'routes:positions',
           icon: 'lucide:briefcase', // Iconify 格式
           order: 2,
-          // permission: 'sys:platform_admin', // 平台管理员或租户管理员权限（开发阶段暂时注释）
+          authority: ['sys:platform_admin', 'sys:tenant_manager'],
         },
       },
       {
@@ -47,7 +47,7 @@ export const opmRoutes: AppRouteObject[] = [
           title: 'routes:users',
           icon: 'lucide:user', // Iconify 格式
           order: 3,
-          // permission: 'sys:platform_admin', // 平台管理员或租户管理员权限（开发阶段暂时注释）
+          authority: ['sys:platform_admin', 'sys:tenant_manager'],
         },
       },
       {
@@ -57,18 +57,8 @@ export const opmRoutes: AppRouteObject[] = [
         meta: {
           title: 'routes:user-detail',
           hideInMenu: true, // 隐藏在菜单中，仅通过编程导航访问
-          // permission: 'sys:platform_admin', // 平台管理员或租户管理员权限（开发阶段暂时注释）
-        },
-      },
-      {
-        name: 'user-profile',
-        path: 'profile', // 相对路径，最终为 /opm/profile
-        element: createLazyRoute(() => import('@/pages/app/opm/user/profile')),
-        meta: {
-          title: 'routes:user-profile',
-          hideInMenu: true, // 左侧菜单不可见，由顶部栏下拉菜单触发
-          hideInTab: false,
-          // permission: 'sys:platform_admin', // 平台管理员或租户管理员权限（开发阶段暂时注释）
+          activeMenu: '/opm/users',
+          authority: ['sys:platform_admin', 'sys:tenant_manager'],
         },
       },
     ],

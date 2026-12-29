@@ -12,8 +12,8 @@ export const tenantRoutes: AppRouteObject[] = [
     meta: {
       title: 'routes:tenant',
       icon: 'lucide:building-2', // Iconify 格式
-      order: 2000,
-      // permission: 'sys:platform_admin', // 平台管理员权限（开发阶段暂时注释）
+      order: 50,
+      authority: ['sys:platform_admin'],
     },
     children: [
       {
@@ -22,9 +22,9 @@ export const tenantRoutes: AppRouteObject[] = [
         element: createLazyRoute(() => import('@/pages/app/tenant/tenant')),
         meta: {
           title: 'routes:tenant-members',
-          icon: 'lucide:users', // Iconify 格式
+          icon: 'lucide:store', // Iconify 格式
           order: 1,
-          // permission: 'sys:platform_admin', // 平台管理员权限（开发阶段暂时注释）
+          authority: ['sys:platform_admin'],
         },
       },
       {
@@ -35,7 +35,7 @@ export const tenantRoutes: AppRouteObject[] = [
           title: 'routes:tenant-plans',
           icon: 'lucide:package', // Iconify 格式
           order: 2,
-          // permission: 'sys:platform_admin', // 平台管理员权限（开发阶段暂时注释）
+          authority: ['sys:platform_admin'],
         },
       },
     ],

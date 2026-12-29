@@ -3,6 +3,7 @@
 import {
   type permissionservicev1_ListPermissionGroupResponse as ListPermissionGroupResponse,
   type permissionservicev1_ListPermissionResponse as ListPermissionResponse,
+  type permissionservicev1_PermissionGroup as PermissionGroup,
 } from '#/api';
 import {
   fetchListPermissionGroups,
@@ -19,6 +20,7 @@ interface PermissionViewState {
   needReloadPermissionList: boolean; // 是否需要重新加载权限列表
 
   currentGroupId: null | string; // 当前选中的分组ID
+  currentGroup: null | PermissionGroup; // 当前选中的分组对象
   groupList: ListPermissionGroupResponse; // 权限分组列表
   permList: ListPermissionResponse; // 权限列表
 }
@@ -29,6 +31,7 @@ interface PermissionViewState {
 export const usePermissionViewStore = defineStore('permission-view', {
   state: (): PermissionViewState => ({
     currentGroupId: null,
+    currentGroup: null,
     loading: false,
     needReloadGroupList: false,
     needReloadPermissionList: false,
@@ -65,13 +68,8 @@ export const usePermissionViewStore = defineStore('permission-view', {
     },
 
     /**
-     * 根据分组ID获取权限列表
-     * @param groupId 分组ID（空 = 不过滤，默认展示全部权限点——
-     *   三端统一「默认全部、选分组过滤」语义，2026-12-05 对齐 users 页；
-     *   原先空分组直接清空列表，右表初始恒为「暂无数据」。
-     *   注意：分组表是平铺数据（61 组全部无 parentId，path 都是「/自身id/」，
-     *   同名分组是按租户/模块播种的多份副本），不存在父子层级，
-     *   服务端 group_id 精确匹配即完整语义；部分组本来就 0 权限点，不是 bug。）
+     * 根据分组ID获取权限列表（对齐 react / vue-element：未选分组不加载）
+     * @param groupId 分组ID
      * @param currentPage
      * @param pageSize
      * @param formValues
@@ -82,6 +80,11 @@ export const usePermissionViewStore = defineStore('permission-view', {
       pageSize: number,
       formValues: any,
     ) {
+      if (!groupId) {
+        this.resetPermissionList();
+        return this.permList;
+      }
+
       this.loading = true;
       try {
         this.permList = await fetchListPermissions(
@@ -89,7 +92,7 @@ export const usePermissionViewStore = defineStore('permission-view', {
             paging: { page: currentPage, pageSize },
             formValues: {
               ...formValues,
-              group_id: groupId ? groupId.toString() : undefined,
+              group_id: groupId.toString(),
             },
           }),
         );
@@ -106,9 +109,11 @@ export const usePermissionViewStore = defineStore('permission-view', {
     /**
      * 设置当前选中的分组ID，并联动刷新权限列表
      * @param groupId 分组ID
+     * @param group 分组对象
      */
-    async setCurrentGroupId(groupId: string) {
+    async setCurrentGroupId(groupId: string, group?: null | PermissionGroup) {
       this.currentGroupId = groupId; // 更新当前选中的分组ID
+      this.currentGroup = groupId ? (group ?? null) : null;
       this.needReloadPermissionList = true;
     },
 
@@ -124,6 +129,7 @@ export const usePermissionViewStore = defineStore('permission-view', {
       this.groupList = { items: [], total: '0' };
       this.permList = { items: [], total: '0' };
       this.currentGroupId = '';
+      this.currentGroup = null;
       this.needReloadGroupList = true;
       this.needReloadPermissionList = true;
     },
