@@ -280,7 +280,7 @@ fc3b90d8e55eee554f202a02816738869c82f9330150a43b5bfe00f27d47def1  src/api/compos
 383b503568edff92207fa1572049dca32e874e05d68efcbb959ff9d945bd8276  src/api/composables/permission-audit-log.ts
 2bc9bbbf388ef2c0a94321960ef35d668d6ee73b36e013128b8e9b99d0b6c748  src/api/composables/permission-group.ts
 c4c13d313a3cccf9dd871e58585af65fa650485046e84b015b9959b278437196  src/api/composables/permission.ts
-9d8270e0c1cffad7cada6ea463773d85c43e909fa0e8cf0ab0b587338026ed5a  src/api/composables/plan.ts
+49e9469d18e698852531a7bf0f11d5721df76aa254b7ae116fa6da58c66525ef  src/api/composables/plan.ts
 4e7024ae36960893368e39cae99400a039a2d2709c130f0f91193caf6de4e12b  src/api/composables/policy-evaluation-log.ts
 242291f633a364c801cad5799e4e12ba4b17806804b976d0ad351f045410854d  src/api/composables/position.ts
 077707cfb5144cf02c7e70001cf92fb2ad7c562383a08571880cd473d7aa4b3c  src/api/composables/print_template.ts
@@ -317,7 +317,7 @@ cf0fd0524038f26adfeae1080d18adbebbc9bb484cf72bc0c6e2de573df255c1  src/constants/
 19bd1ecab67e2f33511272fccb105b0c568652e829c79e9900368ec3ba473917  src/layouts/index.ts
 cbe768f2f0d74bfdf896b221f11571b1fb97249ce120639de63b2a8379c14a88  src/locales/README.md
 d1961f856af490203db29a6613eb3f6d8ddc8894ea6bb364745020cafad1f328  src/locales/index.ts
-977bcce90a8b6279a4ce58f5b98540f02e09d9859e09d43411027ccd638973de  src/locales/langs/en-US/enum.json
+49a618db90ab1beb5033e11a311d85c7bd1cdb2d36c7c00563385bf5e58c3a5c  src/locales/langs/en-US/enum.json
 827b12e86d94f26fc52052d62a25eb3941f2a39ed991be6ca2a515ca223eca8b  src/locales/langs/en-US/menu/ai.json
 ddc0033e96ff36cc740e7cad0ee8a8fcd43f157e7f77165277e0c56ee5b87daa  src/locales/langs/en-US/menu/internalMessage.json
 93bd2af7470fe0be4c789cfb6631bc3d81a498d59f29bbe0655e2a5cc878e214  src/locales/langs/en-US/menu/log.json
@@ -382,7 +382,7 @@ a0d3dfce708fd0bfc7be7d9c9cb59af5a39b1eee184780a69da1825d2ead712b  src/locales/la
 bc5a57eb4d2f9c85cba48d2bd14fc979ca893081d382ad3c881539b709f347ac  src/locales/langs/en-US/page/workflow.json
 c3bb746bc29b8561a1b36f5def252651489f677c47f96100f07a0ecf61857db5  src/locales/langs/en-US/page/workspace.json
 aa32e9322c9edd2bf5d29df95c66d6bebaa4f4dbbf631ff3ed6391f0eac854dd  src/locales/langs/en-US/ui.json
-aff7f1697972fb7ea0b20419fc8a7a4e3ff68b6812d536e0c2aa039c1420c974  src/locales/langs/zh-CN/enum.json
+4c517262f2b929bbc69dbc09762084b9126dd8017b94cea3db3eb501001a6edd  src/locales/langs/zh-CN/enum.json
 2904f8d827deaa43b1eb5cbd7d21eac2928ce6448fb32fa0d2bf0fcdcb8c50ec  src/locales/langs/zh-CN/menu/ai.json
 4d7ff689c34bb8f3a841a9deac42df4cd1a467184dc9fa71bab545f3ae4c6bde  src/locales/langs/zh-CN/menu/internalMessage.json
 a7d5fabd9eccd409ce729ce1dc98c2aafda0f1babbd93faf4120b59046b2e7f3  src/locales/langs/zh-CN/menu/log.json

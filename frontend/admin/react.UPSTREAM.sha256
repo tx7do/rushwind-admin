@@ -216,7 +216,7 @@ a49ce3e31a195d8777fb7445cd80b4f7ba44607f337da12cfe4ed88894f8429d  src/locales/en
 d7647e3129ebb23ef41eaca8264a7a10cc4babf003dbd4ddf41c7ea203a8daca  src/locales/en-US/_modules/permission-audit-log.json
 8dbf9da376389a28a493b5b78763e1ed73331d4a4cefd8f3d8e82fa2421fa30b  src/locales/en-US/_modules/permission-group.json
 cd4280c41463792dd0107fa4da5bf43b639450def4918ffbe7d10b7b7658b7ba  src/locales/en-US/_modules/permission.json
-63eec8f10a61bb1fb9373e68b79e53b624fba85ddbe94d3073c68f58a2814004  src/locales/en-US/_modules/plan.json
+4b489554689f84963b77cae3dfa558955c70465e4979f465e0118fbd840e265a  src/locales/en-US/_modules/plan.json
 e956fc5753d9b142c50a99eb5bd69c7430e277b2770ba587af3d212e762941d2  src/locales/en-US/_modules/policy-evaluation-log.json
 ee2001426f4b498d51bce29f870c7ccd3b162cf8e6f61b4a0d2752e3ade249ea  src/locales/en-US/_modules/position.json
 40d5e149d71ac5a255cb35f428052e8caf5b8eb4ce35b0dd76e0c7a48ab413ca  src/locales/en-US/_modules/printTemplate.json
@@ -288,7 +288,7 @@ ac8c50dafcfe0b8b14ff3ac32c668c4b9be5844b024f828cbde6b31253dc259b  src/locales/zh
 cb534c9849a14cf15a8c0c5f3ca5048c06ef721bb406093804d9836bebcf6302  src/locales/zh-CN/_modules/permission-audit-log.json
 1bdf8cca37324e16d50f2c563d0b7a75367ddf32f298c6461f0cd15ccc70e93a  src/locales/zh-CN/_modules/permission-group.json
 f87e19e600943cf9eaff5b5acb31982d4982c6a4eefcd35148151f8fd50970ee  src/locales/zh-CN/_modules/permission.json
-67e1eba2b24b964e5e2769ae1dc76d8e4b1ea99c6cb6c52796b6d5bdcb51fe6e  src/locales/zh-CN/_modules/plan.json
+9de0f596abd96a5211eb699f7a238ab74991275fc108de2b964bc50079668ffb  src/locales/zh-CN/_modules/plan.json
 a3a29a5a1bbe75be43bde8725d109a1d7d430fedb96b51c11ac9b215f550ab68  src/locales/zh-CN/_modules/policy-evaluation-log.json
 a9172ec6f10f934ef4f0c2be73fe503bc7fab6fcec1a2b63e6b5f35794e45056  src/locales/zh-CN/_modules/position.json
 5428595553dc6935674552ca80b9c240fc6f973aad81eec0c8f158e593493804  src/locales/zh-CN/_modules/printTemplate.json
@@ -449,7 +449,7 @@ dd96b4f250512e5d25b3d9f39611af7b111da6200f280099571611ee413afe06  src/pages/app/
 af8dcf614eac7c4d5b037794110655cb274dd01bb0830056d05b6e50bab9757a  src/pages/app/tenant/plan/PlanQuotaList.tsx
 52072159530fe34319109da3f8578d048a2d58b1d06834f0413df4145e94a612  src/pages/app/tenant/plan/components/PlanDrawer.tsx
 a812246ac36ea5ee75a74e88d57dc338a9d041347a00cdba3684efc76610e7f2  src/pages/app/tenant/plan/components/PlanQuotaDrawer.tsx
-92652819f54ad3c61efceccdaeed4b89774d555967dbcfb0cba4a3a735e7185e  src/pages/app/tenant/plan/constants.ts
+96a9fbe76241b0d28953396ce8d624439b2819733592d11be93787760ebd9a30  src/pages/app/tenant/plan/constants.ts
 1af81fbdfc16a357f15af2c3fd55a9689429425ee84aa6ce51ef08dceabf7e32  src/pages/app/tenant/plan/index.tsx
 732cec67f19c7e2c09dcdd614ca487d1e8b2d0111c6ce09a121bdf4431c7b9a2  src/pages/app/tenant/tenant/components/TenantDrawer.tsx
 95f19d83b10cce4d435592367d5a08a4d658bdce0419ca415880a0e7d1db6a17  src/pages/app/tenant/tenant/constants.ts
