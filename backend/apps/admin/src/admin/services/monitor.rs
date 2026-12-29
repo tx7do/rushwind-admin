@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::admin::state::{AppState, StatusError};
+use crate::admin::state::{operator_of, require_platform_admin, AppState, StatusError};
 use crate::proto::redis_cache::service::v1::{GetRedisCacheMonitorRequest, RedisCacheMonitorInfo};
 use crate::proto::server_monitor::service::v1::{GetServerMonitorRequest, ServerMonitorInfo};
 
@@ -41,9 +41,13 @@ pub struct RedisCacheMonitorService {
 impl crate::proto::gen::services::RedisCacheMonitorServiceHandlers for RedisCacheMonitorService {
     async fn get(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         _req: GetRedisCacheMonitorRequest,
     ) -> Result<RedisCacheMonitorInfo, StatusError> {
+        // Redis runtime information is a platform-operations face; the
+        // noop-shipped authz engine leaves the route permission as the only
+        // gate otherwise.
+        require_platform_admin(&operator_of(&ctx)?, "redis runtime information")?;
         let mut conn = self.state.redis.clone();
         let info: String = redis::cmd("INFO")
             .query_async(&mut conn)

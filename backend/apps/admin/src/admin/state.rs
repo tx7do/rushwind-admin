@@ -258,6 +258,23 @@ pub fn require_tenant_or_platform_admin(
     ))
 }
 
+/// The platform-admin guard (the reference's `requirePlatformAdmin`):
+/// platform-level configuration faces (scripts, redis runtime information).
+/// The shipped authz engine is noop, so these actions carry their own
+/// service-level check — the route permission alone is not a gate.
+pub fn require_platform_admin(
+    payload: &crate::admin::token::UserTokenPayload,
+    resource: &str,
+) -> Result<(), StatusError> {
+    if payload.is_platform_admin == Some(true) {
+        return Ok(());
+    }
+    Err(status_error(
+        "FORBIDDEN",
+        format!("{resource} is platform-level configuration, only platform administrators may access it"),
+    ))
+}
+
 // The repository-layer DB failure mapping lives in the framework
 // bridge crate; re-exported so the repositories' paths stay put.
 pub use rushwind_storage_seaorm_support::db_err;

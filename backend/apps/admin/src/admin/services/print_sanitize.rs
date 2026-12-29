@@ -41,7 +41,9 @@ fn is_url_attribute(tag: &str, attr: &str) -> bool {
         "img" | "audio" | "source" | "input" => attr == "src",
         "video" => attr == "src" || attr == "poster",
         "form" => attr == "action",
-        "td" | "table" | "body" => attr == "background",
+        "td" | "table" | "tr" | "th" | "thead" | "tbody" | "tfoot" | "body" => attr == "background",
+        // SVG
+        "image" | "use" | "feimage" => attr == "href",
         _ => false,
     }
 }
@@ -114,9 +116,109 @@ fn check_resource_url(raw: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The CSS resource-address face (the reference print_template_sanitize_css.go):
+/// style text (style elements, style attributes, SVG paint attributes) carries
+/// the same load-triggering spellings as element URL attributes — url(...),
+/// src(...), @import "..." and image-set() strings. Comments are stripped and
+/// escapes are unescaped first so a `\75rl(` spelling cannot slip past.
+fn check_print_css(css: &str) -> Result<(), String> {
+    static CSS_COMMENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static CSS_ESCAPE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static CSS_URL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static CSS_IMAGE_SET: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static CSS_STRING: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let comment = CSS_COMMENT.get_or_init(|| regex::Regex::new(r"(?s)/\*.*?(?:\*/|$)").unwrap());
+    let escape = CSS_ESCAPE.get_or_init(|| {
+        regex::Regex::new(r"\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?|\\([^0-9a-fA-F])").unwrap()
+    });
+    let url = CSS_URL.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?i)(?:\b(?:url|src)\s*\(\s*|@import\s*)(?:"([^"]*)"|'([^']*)'|([^"'()\s;]+))"#,
+        )
+        .unwrap()
+    });
+    let image_set =
+        CSS_IMAGE_SET.get_or_init(|| regex::Regex::new(r"(?i)image-set\s*\(([^;}]*)").unwrap());
+    let string = CSS_STRING.get_or_init(|| regex::Regex::new(r#""([^"]*)"|'([^']*)'"#).unwrap());
+
+    let stripped = comment.replace_all(css, "");
+    for text in [unescape_css(css, escape), unescape_css(&stripped, escape)] {
+        let mut targets: Vec<String> = Vec::new();
+        for caps in url.captures_iter(&text) {
+            let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or_default();
+            targets.push(format!("{}{}{}", g(1), g(2), g(3)));
+        }
+        for set in image_set.captures_iter(&text) {
+            for caps in string.captures_iter(&set[1]) {
+                let g = |i: usize| caps.get(i).map(|m| m.as_str()).unwrap_or_default();
+                targets.push(format!("{}{}", g(1), g(2)));
+            }
+        }
+        for target in targets {
+            if target.trim().to_lowercase().starts_with("data:") {
+                continue; // inline data makes no request
+            }
+            check_resource_url(&target)?;
+        }
+    }
+    Ok(())
+}
+
+/// The CSS escape mirror (unescapeCSS): `\41 ` → "A", `\a` → "a"; a code the
+/// platform cannot map to a char reads as the replacement character.
+fn unescape_css(css: &str, escape: &regex::Regex) -> String {
+    escape
+        .replace_all(css, |caps: &regex::Captures| {
+            let m = caps.get(0).unwrap().as_str();
+            let digits = m[1..].trim_end_matches([' ', '\t', '\r', '\n', '\u{c}']);
+            match u32::from_str_radix(digits, 16)
+                .ok()
+                .and_then(char::from_u32)
+            {
+                Some(ch) => ch.to_string(),
+                // A code outside the char map (Go's string(rune(code)) face)
+                // reads as the replacement character; anything else is the
+                // literal escape remainder (`\z` → "z", `\ ` → " ").
+                None if u32::from_str_radix(digits, 16).is_ok() => "\u{FFFD}".to_string(),
+                None => m[1..].to_string(),
+            }
+        })
+        .into_owned()
+}
+
+/// The `<style>` element bodies of the raw input (a validation-side scan —
+/// the rewriter below still emits; this only judges the CSS text).
+fn style_blocks(input: &str) -> Vec<&str> {
+    let lower = input.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(rel) = lower[cursor..].find("<style") {
+        let tag_start = cursor + rel;
+        let Some(gt) = lower[tag_start..].find('>') else {
+            break;
+        };
+        let content_start = tag_start + gt + 1;
+        match lower[content_start..].find("</style") {
+            Some(end) => {
+                out.push(&input[content_start..content_start + end]);
+                cursor = content_start + end;
+            }
+            None => {
+                out.push(&input[content_start..]);
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// Sanitizes user HTML and answers the Chromium-safe version. An Err means
 /// forbidden content was found (the caller should answer 400, not rewrite silently).
 pub fn sanitize_print_html(input: &str) -> Result<String, String> {
+    // CSS resource addresses in style element bodies judge first.
+    for block in style_blocks(input) {
+        check_print_css(block)?;
+    }
     let blocked: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     let mut output = Vec::with_capacity(input.len());
     {
@@ -139,6 +241,15 @@ pub fn sanitize_print_html(input: &str) -> Result<String, String> {
                         if is_url_attribute(&tag, &name) {
                             let value = attr.value();
                             if let Err(err) = check_resource_url(&value) {
+                                blocked.replace(Some(err));
+                                return Ok(());
+                            }
+                        } else {
+                            // style and the SVG paint attributes (fill/filter/
+                            // mask et al) all carry url(...) — every remaining
+                            // attribute value goes through the CSS face.
+                            let value = attr.value();
+                            if let Err(err) = check_print_css(&value) {
                                 blocked.replace(Some(err));
                                 return Ok(());
                             }
@@ -254,5 +365,59 @@ mod tests {
         assert!(!out.contains("srcset"), "{out}");
         assert!(out.contains("/a.png"), "{out}");
         assert!(out.contains("background"), "{out}"); // a legal URL attribute survives
+    }
+
+    /// The CSS resource-address face (the reference 50825ecfc semantics):
+    /// style text loads like element URL attributes and is judged the same.
+    #[test]
+    fn css_resource_addresses_rejected() {
+        for html in [
+            // style attribute
+            r#"<p style="background:url(http://127.0.0.1/x.png)">t</p>"#,
+            // style element
+            r#"<style>p { background-image: url("http://10.0.0.5/x") }</style><p>t</p>"#,
+            // @import spelling
+            r#"<style>@import 'http://169.254.169.254/latest/meta-data/';</style>"#,
+            // escaped \75rl( spelling cannot slip past
+            r#"<style>a { background: \75rl(http://127.0.0.1/x) }</style>"#,
+            // SVG paint attributes and the image href
+            r#"<svg><rect fill="url(http://127.0.0.1/x)"/></svg>"#,
+            r#"<svg><image href="http://127.0.0.1/x"/></svg>"#,
+        ] {
+            assert!(
+                sanitize_print_html(html).is_err(),
+                "{html} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn css_inline_data_passes() {
+        // The reference checks BOTH the raw and the comment-stripped text, so
+        // a URL cannot hide in a comment — only inline data: is exempt.
+        sanitize_print_html(
+            r#"<style>/* a plain comment */
+               p { background: url(data:image/png;base64,AAAA) }</style>
+               <p style="color:red">t</p>"#,
+        )
+        .unwrap();
+        assert!(sanitize_print_html(
+            r#"<style>/* url(http://127.0.0.1/inside-a-comment) */ p {}</style>"#
+        )
+        .is_err());
+    }
+
+    /// The SVG resource elements join the URL-attribute face.
+    #[test]
+    fn svg_use_and_feimage_href_checked() {
+        for html in [
+            r#"<svg><use href="http://127.0.0.1/x"/></svg>"#,
+            r#"<svg><feimage href="http://127.0.0.1/x"/></svg>"#,
+        ] {
+            assert!(
+                sanitize_print_html(html).is_err(),
+                "{html} must be rejected"
+            );
+        }
     }
 }

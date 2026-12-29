@@ -7,7 +7,9 @@ use std::sync::Arc;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 
 use crate::admin::mapping;
-use crate::admin::state::{db_err, not_found, operator_of, status_error, AppState, StatusError};
+use crate::admin::state::{
+    db_err, not_found, operator_of, require_platform_admin, status_error, AppState, StatusError,
+};
 use crate::proto::pagination::PagingRequest;
 use crate::proto::script::service::v1::{
     test_run_script_request, CountScriptLogsResponse, CountScriptsResponse, CreateScriptRequest,
@@ -122,9 +124,10 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
 
     async fn get(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetScriptRequest,
     ) -> Result<Script, StatusError> {
+        require_platform_admin(&operator_of(&ctx)?, "script management")?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::script::service::v1::get_script_request::QueryBy
@@ -143,6 +146,7 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
         req: CreateScriptRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "script management")?;
         let data = crate::admin::state::require_data(req.data)?;
         crate::admin::data::sys_scripts::ActiveModel {
             name: Set(data.name.unwrap_or_default()),
@@ -171,6 +175,7 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
         req: UpdateScriptRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "script management")?;
         let row = crate::admin::data::sys_scripts::Entity::find_by_id(req.id)
             .one(&self.state.db)
             .await
@@ -195,9 +200,10 @@ impl crate::proto::gen::services::ScriptServiceHandlers for ScriptService {
 
     async fn delete(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeleteScriptRequest,
     ) -> Result<Empty, StatusError> {
+        require_platform_admin(&operator_of(&ctx)?, "script management")?;
         crate::admin::data::sys_scripts::Entity::delete_many()
             .filter(crate::admin::data::sys_scripts::Column::Id.is_in(req.ids))
             .exec(&self.state.db)
@@ -390,7 +396,7 @@ impl crate::proto::gen::services::ScriptLogServiceHandlers for ScriptLogService 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testsupport::{ctx, test_state};
+    use crate::testsupport::{ctx_admin, test_state};
     // The handler methods hang off the trait — imported explicitly in the test module.
     use crate::proto::gen::services::ScriptServiceHandlers as _;
 
@@ -410,7 +416,7 @@ mod tests {
         let svc = ScriptService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         svc.create(
             me.clone(),
@@ -481,7 +487,7 @@ mod tests {
         let svc = ScriptService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         svc.create(
             me.clone(),
@@ -501,7 +507,7 @@ mod tests {
 
         // No mask: a None payload leaves the column alone.
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdateScriptRequest {
                 id: row.id,
                 data: Some(Script {
@@ -605,7 +611,7 @@ mod tests {
 
         let resp = svc
             .test_run(
-                ctx(0, 1),
+                ctx_admin(0, 1, true),
                 TestRunScriptRequest {
                     target: Some(test_run_script_request::Target::Id(id)),
                     ..Default::default()
@@ -626,7 +632,7 @@ mod tests {
         };
         let err = svc
             .test_run(
-                ctx(0, 1),
+                ctx_admin(0, 1, true),
                 TestRunScriptRequest {
                     target: Some(test_run_script_request::Target::Id(4242)),
                     ..Default::default()
@@ -646,7 +652,7 @@ mod tests {
         };
         let resp = svc
             .test_run(
-                ctx(0, 1),
+                ctx_admin(0, 1, true),
                 draft(0, "draft", "function execute() return true end"),
             )
             .await
@@ -672,7 +678,7 @@ mod tests {
         };
         let resp = svc
             .test_run(
-                ctx(0, 1),
+                ctx_admin(0, 1, true),
                 draft(0, "boom", "function execute() error('boom') end"),
             )
             .await
@@ -690,7 +696,7 @@ mod tests {
         };
         let resp = svc
             .test_run(
-                ctx(0, 1),
+                ctx_admin(0, 1, true),
                 draft(0, "no", "function execute() return false end"),
             )
             .await
@@ -708,7 +714,7 @@ mod tests {
         };
         let resp = svc
             .test_run(
-                ctx(0, 1),
+                ctx_admin(0, 1, true),
                 draft(
                     0,
                     "stop",
@@ -751,7 +757,7 @@ end
         .into_iter()
         .collect();
 
-        let resp = svc.test_run(ctx(0, 1), req).await.unwrap();
+        let resp = svc.test_run(ctx_admin(0, 1, true), req).await.unwrap();
         assert!(resp.success, "{}", resp.error);
         assert_eq!(resp.context.get("sum").map(String::as_str), Some("8"));
         assert_eq!(
@@ -774,7 +780,7 @@ end
         );
         req.input = [("n".to_string(), "3".to_string())].into_iter().collect();
 
-        let resp = svc.test_run(ctx(0, 1), req).await.unwrap();
+        let resp = svc.test_run(ctx_admin(0, 1, true), req).await.unwrap();
         assert!(resp.success, "{}", resp.error);
     }
 
@@ -787,19 +793,19 @@ end
         };
 
         let err = svc
-            .test_run(ctx(0, 1), TestRunScriptRequest::default())
+            .test_run(ctx_admin(0, 1, true), TestRunScriptRequest::default())
             .await
             .unwrap_err();
         assert!(err.to_string().contains("target is required"));
 
         let err = svc
-            .test_run(ctx(0, 1), draft(0, "  ", "return true"))
+            .test_run(ctx_admin(0, 1, true), draft(0, "  ", "return true"))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("name is required"));
 
         let err = svc
-            .test_run(ctx(0, 1), draft(0, "n", "  "))
+            .test_run(ctx_admin(0, 1, true), draft(0, "n", "  "))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("source is required"));
@@ -814,7 +820,7 @@ end
         };
         // 9 is outside the generated enum's known values.
         let err = svc
-            .test_run(ctx(0, 1), draft(9, "py", "print(1)"))
+            .test_run(ctx_admin(0, 1, true), draft(9, "py", "print(1)"))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("unsupported script language"));
@@ -828,7 +834,7 @@ end
             state: state.clone(),
         };
         let resp = svc
-            .test_run(ctx(0, 1), draft(0, "spin", "while true do end"))
+            .test_run(ctx_admin(0, 1, true), draft(0, "spin", "while true do end"))
             .await
             .unwrap();
         assert!(!resp.success);
@@ -848,7 +854,7 @@ end
         };
         let resp = svc
             .test_run(
-                ctx(0, 1),
+                ctx_admin(0, 1, true),
                 draft(0, "d", "function execute() return true end"),
             )
             .await
@@ -863,7 +869,10 @@ end
         let svc = ScriptService {
             state: state.clone(),
         };
-        let resp = svc.list_hook_points(ctx(0, 1), Empty {}).await.unwrap();
+        let resp = svc
+            .list_hook_points(ctx_admin(0, 1, true), Empty {})
+            .await
+            .unwrap();
         assert_eq!(
             resp.languages,
             vec!["LUA".to_string(), "JAVASCRIPT".to_string()]
@@ -873,5 +882,32 @@ end
             .iter()
             .any(|p| p.name == super::super::script_runtime::PRINT_RENDER_HOOK_POINT));
         assert!(resp.items.iter().any(|p| p.name == "user.before_create"));
+    }
+
+    /// The management face rides the platform-admin gate (the noop-shipped
+    /// authz engine leaves the route permission as the only gate otherwise):
+    /// a tenant admin is rejected even on the tenant-free read.
+    #[tokio::test]
+    async fn script_management_requires_platform_admin() {
+        use crate::testsupport::ctx_admin;
+        let state = test_state().await;
+        let svc = ScriptService {
+            state: state.clone(),
+        };
+        let tenant_admin = ctx_admin(1, 9, false);
+        assert!(
+            svc.get(
+                tenant_admin,
+                GetScriptRequest {
+                    query_by: Some(
+                        crate::proto::script::service::v1::get_script_request::QueryBy::Id(1)
+                    ),
+                    ..Default::default()
+                },
+            )
+            .await
+            .is_err(),
+            "a tenant admin cannot read scripts"
+        );
     }
 }
