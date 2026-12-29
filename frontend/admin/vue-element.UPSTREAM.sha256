@@ -70,7 +70,7 @@ ef8092a366d75950209fc793c902c9493ce6a579e7b8b6c92e140355502d9f4e  src/api/compos
 9fa1db30eafd42b35ef8552c6435ff2f74c1b6d6676531c516614615f336d3af  src/api/composables/permission-audit-log.ts
 04f194c71fca0c6339f5ba0503e5e8f2e8e2f59205fa06877b0d59d12dc41c1f  src/api/composables/permission-group.ts
 c639e6e1ae608ff23df8fe1a37bd1802078f09be83ba8ea28467bc57f0f31429  src/api/composables/permission.ts
-3b48fcd8011e7fab84675c7e047d2ad544522eec23eaa08ef0a014bfcf62da5a  src/api/composables/plan.ts
+72a4f9f019edff458f86cf5b7c56d17f9f51ea447fceb8eab4019292c39c9617  src/api/composables/plan.ts
 50bf73d31e3dd7e8befd63b38fe09134dd58ed775a3b34893b79d550cb27db5f  src/api/composables/policy-evaluation-log.ts
 38fd7461e930883bb6f8b9819c42bbd3c6915b79b94d53595ecf06f2de3e23a6  src/api/composables/position.ts
 008737381cbdf6b1996a2ff856580a27c75ab863c87e53e88e59ffa7c71ff6d9  src/api/composables/print_template.ts
@@ -85,7 +85,7 @@ a961f192189d2151ae74544bfb0754e55ca1f9c1295c2af8bbc4a32ea293299e  src/api/compos
 ce090e297e51728f3d6569406c7f9482fb14eb29f095ff5c2498861f3d65eecd  src/api/composables/tenant.ts
 a2acfe0bcacc276b0515ece77b7e37b520e579579f048c5cbbc6d46c1482a116  src/api/composables/user-profile.ts
 e68048e5eec56d635a962a63c5461533799c94905a5736f110a9ec05549bf052  src/api/composables/user.ts
-5548a1c5a81c5c129423881a30c8f05010387efabfba8db911f5a4f06e3857d5  src/api/generated/admin/service/v1/index.ts
+a83a3289ccd85ac670c76cfc7eeb57192a68945953581bf435f16f3120d566a0  src/api/generated/admin/service/v1/index.ts
 b10dd63999e9a44392eeb0a2f45b0afb8e25b4901117dc9abe1909db539e631c  src/api/index.ts
 c74e894465a858bad75046514161a44bc5201cc70a0b283907e8af8944fc834e  src/assets/icons/api.svg
 a94ce747c209fb8aec935c935630823035a4d66bdf707f335607b809620a1462  src/assets/icons/backtop.svg
@@ -502,7 +502,7 @@ cd328601139b2d6dcf982ae49b012055804fc6ced245c8db17620d34fbf3a80a  src/pages/app/
 dfe9052e989bb98f85e95727b20747a8ce94246fa289a191465d86879e60281f  src/pages/app/system/task/task-drawer.vue
 83f922f2f99bfa83d59cbb910709e3af16d23a92fdaf8094d396e5c0d5c6e321  src/pages/app/system/task/task-format.ts
 d9c46e30de500094060472d6fb4295d65eaba77c8cbeb259b4a11cffa9c9ec7b  src/pages/app/tenant/plan/index.vue
-a41b91113354160f3e1e53c4262a0abf870716269ed979e4c90440f8064c4452  src/pages/app/tenant/plan/plan-drawer.vue
+acc6c800bad368634bfed515f078403a818c768ab7397c59fa56fa93aa8b3f4b  src/pages/app/tenant/plan/plan-drawer.vue
 7ac47055cc3e5e0fa98788a33dd006bdff1736ea905e55709c4f8426ddb1da23  src/pages/app/tenant/plan/plan-list.vue
 99c8240cf3931eb40bedc51220d5de40ffb597ad87089c88a666748a6e5715d1  src/pages/app/tenant/plan/plan-quota-drawer.vue
 64756ff3c7091e7dcfaa57527cb90b04d1f09df0102196961973c341e8730f02  src/pages/app/tenant/plan/plan-quota-list.vue

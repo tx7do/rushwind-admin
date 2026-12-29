@@ -9,7 +9,6 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, Set,
 };
 
-use crate::admin::mapping;
 use crate::admin::state::{db_err, internal_error, not_found, operator_of, AppState, StatusError};
 use crate::proto::pagination::PagingRequest;
 use crate::proto::permission::service::v1::{
@@ -97,6 +96,10 @@ fn is_admin_face_api(path: &str) -> bool {
 }
 
 fn api_proto(r: crate::admin::data::sys_apis::Model) -> Api {
+    let code = crate::admin::services::module_code::effective(
+        r.business_module_code.as_deref(),
+        r.business_module.as_deref(),
+    );
     Api {
         id: Some(r.id),
         operation: r.operation,
@@ -104,10 +107,12 @@ fn api_proto(r: crate::admin::data::sys_apis::Model) -> Api {
         method: r.method,
         module: r.module,
         module_description: r.module_description,
-        business_module: r
-            .business_module
-            .as_deref()
-            .map(|m| mapping::menu_module_of(m).unwrap_or(0)),
+        business_module: if code.is_empty() {
+            None
+        } else {
+            crate::admin::services::module_code::enum_value(&code)
+        },
+        business_module_code: (!code.is_empty()).then_some(code),
         description: r.description,
         scope: r.scope.as_deref().map(|s| if s == "APP" { 2 } else { 1 }),
         status: r
@@ -170,6 +175,7 @@ impl ApiService {
                     if exist.operation.as_deref() == Some(operation.as_str())
                         && exist.module.as_deref() == Some(module.as_str())
                         && exist.business_module == next_business
+                        && exist.business_module_code.as_deref() == Some(business)
                         && exist.description == row.description
                         && exist.module_description == row.module_description
                     {
@@ -179,6 +185,7 @@ impl ApiService {
                     a.operation = Set(Some(operation.clone()));
                     a.module = Set(Some(module.clone()));
                     a.business_module = Set(next_business);
+                    a.business_module_code = Set(Some(business.to_string()));
                     a.description = Set(row.description.clone());
                     a.module_description = Set(row.module_description.clone());
                     crate::stamp_update!(a, operator_id);
@@ -191,6 +198,7 @@ impl ApiService {
                         operation: Set(Some(operation.clone())),
                         module: Set(Some(module.clone())),
                         business_module: Set(Some(business.to_string())),
+                        business_module_code: Set(Some(business.to_string())),
                         description: Set(row.description.clone()),
                         module_description: Set(row.module_description.clone()),
                         scope: Set(Some("ADMIN".into())),
@@ -303,29 +311,20 @@ impl crate::proto::gen::services::ApiServiceHandlers for ApiService {
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
         let data = crate::admin::state::require_data(req.data)?;
+        let code = crate::admin::services::module_code::requested(
+            data.business_module_code.as_deref(),
+            data.business_module,
+        );
         crate::admin::data::sys_apis::ActiveModel {
             operation: Set(data.operation),
             path: Set(data.path),
             method: Set(data.method),
             module: Set(data.module),
             module_description: Set(data.module_description),
-            business_module: Set(data.business_module.map(|m| {
-                match m {
-                    1 => "DASHBOARD",
-                    2 => "OPM",
-                    3 => "SYSTEM",
-                    4 => "DICT",
-                    5 => "TENANT",
-                    6 => "PERMISSION",
-                    7 => "LOG",
-                    8 => "INTERNAL_MESSAGE",
-                    9 => "FILE",
-                    10 => "TASK",
-                    11 => "AI",
-                    _ => "SYSTEM",
-                }
-                .to_string()
-            })),
+            business_module: Set(
+                crate::admin::services::module_code::is_builtin(&code).then(|| code.clone())
+            ),
+            business_module_code: Set((!code.is_empty()).then_some(code)),
             description: Set(data.description),
             scope: Set(Some(if data.scope == Some(2) {
                 "APP".into()
@@ -373,6 +372,17 @@ impl crate::proto::gen::services::ApiServiceHandlers for ApiService {
             } else {
                 "ON".into()
             }));
+            if mask.touches("business_module_code") || mask.touches("business_module") {
+                let code = crate::admin::services::module_code::requested(
+                    data.business_module_code.as_deref(),
+                    data.business_module.filter(|v| *v != 0),
+                );
+                if !code.is_empty() {
+                    a.business_module_code = Set(Some(code.clone()));
+                    a.business_module =
+                        Set(crate::admin::services::module_code::is_builtin(&code).then_some(code));
+                }
+            }
         }
         crate::stamp_update!(a, payload.user_id);
         a.update(&self.state.db).await.map_err(db_err)?;
@@ -868,7 +878,7 @@ mod update_mask_tests {
     use super::*;
     use crate::data::sys_apis as apis;
     use crate::proto::gen::services::ApiServiceHandlers as _;
-    use crate::testsupport::{ctx, test_state};
+    use crate::testsupport::{ctx, ctx_admin, test_state};
 
     async fn plant(db: &sea_orm::DatabaseConnection, path: &str, method: &str) -> apis::Model {
         apis::ActiveModel {
@@ -982,5 +992,98 @@ mod update_mask_tests {
             fresh.description.is_none(),
             "masked None explicitly clears the column"
         );
+    }
+
+    /// A custom business-module code round-trips through the API RPC face
+    /// (issue #29): business_module_code passes through, the legacy enum
+    /// column stays empty, built-in codes dual-write.
+    #[tokio::test]
+    async fn business_module_code_custom_round_trips() {
+        use crate::proto::permission::service::v1::{
+            get_api_request::QueryBy as ApiQueryBy, CreateApiRequest, GetApiRequest,
+        };
+        let state = test_state().await;
+        let svc = ApiService {
+            state: state.clone(),
+        };
+        let db = &state.db;
+        let me = ctx_admin(0, 1, true);
+
+        svc.create(
+            me.clone(),
+            CreateApiRequest {
+                data: Some(Api {
+                    operation: Some("/erp.v1.OrderService/List".into()),
+                    path: Some("/erp/v1/orders".into()),
+                    method: Some("GET".into()),
+                    business_module_code: Some("ERP".into()),
+                    ..Default::default()
+                }),
+            },
+        )
+        .await
+        .unwrap();
+
+        let row = apis::Entity::find()
+            .filter(apis::Column::Path.eq("/erp/v1/orders"))
+            .one(db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.business_module_code.as_deref(), Some("ERP"));
+        assert_eq!(
+            row.business_module, None,
+            "custom code leaves the legacy enum column empty"
+        );
+
+        let got = svc
+            .get(
+                me.clone(),
+                GetApiRequest {
+                    query_by: Some(ApiQueryBy::Id(row.id)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(got.business_module_code.as_deref(), Some("ERP"));
+        assert_eq!(
+            got.business_module, None,
+            "a custom code does not collapse to an enum value"
+        );
+
+        svc.update(
+            me.clone(),
+            update_req(
+                row.id,
+                Api {
+                    business_module_code: Some("FOTS".into()),
+                    ..Default::default()
+                },
+                &["business_module_code"],
+            ),
+        )
+        .await
+        .unwrap();
+        let fresh = row_by_id(db, row.id).await;
+        assert_eq!(fresh.business_module_code.as_deref(), Some("FOTS"));
+        assert_eq!(fresh.business_module, None);
+
+        svc.update(
+            me.clone(),
+            update_req(
+                row.id,
+                Api {
+                    business_module: crate::admin::mapping::menu_module_of("LOG"),
+                    ..Default::default()
+                },
+                &["business_module"],
+            ),
+        )
+        .await
+        .unwrap();
+        let fresh = row_by_id(db, row.id).await;
+        assert_eq!(fresh.business_module_code.as_deref(), Some("LOG"));
+        assert_eq!(fresh.business_module.as_deref(), Some("LOG"));
     }
 }

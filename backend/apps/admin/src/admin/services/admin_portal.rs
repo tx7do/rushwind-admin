@@ -60,7 +60,7 @@ impl AdminPortalService {
                     .collect();
             }
         }
-        let mut query = crate::admin::data::sys_menus::Entity::find()
+        let query = crate::admin::data::sys_menus::Entity::find()
             .filter(crate::admin::data::sys_menus::Column::Status.eq("ON"));
         // Platform operators see everything; tenant scope narrows to the
         // permitted set (empty set for tenant users → empty routes).

@@ -14,7 +14,7 @@ use crate::admin::data;
 
 pub struct Migrator;
 
-/// Nine entity-derived migrations (table list = the entity catalog),
+/// Twelve entity-derived migrations (table list = the entity catalog),
 /// backend-parameterized in dependency order. `Migrator` interleaves them
 /// with the handwritten DDL migrations on Postgres in the original order;
 /// the sqlite test face runs this list alone — entity tables already carry
@@ -31,6 +31,7 @@ struct EntityMigrations {
     ai_agent_revisions: EntityTablesMigration,
     user_relations: EntityTablesMigration,
     workflow: EntityTablesMigration,
+    business_modules: EntityTablesMigration,
 }
 
 impl EntityMigrations {
@@ -135,6 +136,11 @@ impl EntityMigrations {
             .table::<data::workflow_delegations::Entity>()
             .table::<data::sys_leave_requests::Entity>()
             .build();
+        // The business-module registry (issue #29): the built-in enum modules
+        // and custom business modules register by code here.
+        let business_modules = EntityTables::new("m20261230_000002_business_modules", backend)
+            .table::<data::sys_business_modules::Entity>()
+            .build();
         Self {
             init,
             notification,
@@ -147,6 +153,7 @@ impl EntityMigrations {
             ai_agent_revisions,
             user_relations,
             workflow,
+            business_modules,
         }
     }
 
@@ -165,6 +172,7 @@ impl EntityMigrations {
             self.ai_agent_revisions,
             self.user_relations,
             self.workflow,
+            self.business_modules,
         ]
     }
 }
@@ -183,6 +191,7 @@ impl MigratorTrait for Migrator {
             ai_agent_revisions,
             user_relations,
             workflow,
+            business_modules,
         } = EntityMigrations::new(DatabaseBackend::Postgres);
         vec![
             Box::new(init),
@@ -210,6 +219,7 @@ impl MigratorTrait for Migrator {
             Box::new(AiSearchIndexUtcTime),
             Box::new(user_relations),
             Box::new(workflow),
+            Box::new(business_modules),
             Box::new(NotificationSubscriptionTable),
             Box::new(DeliveryReceiptColumns),
             Box::new(ChannelTenantIdColumn),
@@ -218,6 +228,7 @@ impl MigratorTrait for Migrator {
             Box::new(ColumnComments),
             Box::new(SeedOwnershipColumns),
             Box::new(TaskNameColumn),
+            Box::new(ModuleCodeColumns),
         ]
     }
 }
@@ -1630,6 +1641,36 @@ impl MigrationTrait for TaskNameColumn {
     }
 }
 
+/// The string module-code columns (issue #29): custom business module codes
+/// live beside the legacy built-in enum columns (module_code wins; legacy
+/// rows fall back to the enum name).
+struct ModuleCodeColumns;
+
+impl MigrationName for ModuleCodeColumns {
+    fn name(&self) -> &str {
+        "m20261230_000001_module_code_columns"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for ModuleCodeColumns {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        manager
+            .get_connection()
+            .execute_unprepared(
+                "ALTER TABLE sys_plan_modules ADD COLUMN IF NOT EXISTS module_code varchar; \
+                 ALTER TABLE sys_menus ADD COLUMN IF NOT EXISTS module_code varchar; \
+                 ALTER TABLE sys_apis ADD COLUMN IF NOT EXISTS business_module_code varchar",
+            )
+            .await
+            .map(|_| ())
+    }
+
+    async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1646,7 +1687,7 @@ mod tests {
         let applied = <SqliteTestMigrator as MigratorTrait>::get_applied_migrations(&db)
             .await
             .expect("applied list");
-        assert_eq!(applied.len(), 11);
+        assert_eq!(applied.len(), 12);
         assert_eq!(
             applied[0].name(),
             "m20250915_000001_init",
@@ -1667,6 +1708,7 @@ mod tests {
             "sys_ai_agent_revisions",
             "sys_user_org_units",
             "sys_user_positions",
+            "sys_business_modules",
         ] {
             let hit = db
                 .query_one_raw(sea_orm::Statement::from_string(
@@ -1690,7 +1732,7 @@ mod tests {
         let applied = <SqliteTestMigrator as MigratorTrait>::get_applied_migrations(&db)
             .await
             .expect("applied list");
-        assert_eq!(applied.len(), 11, "re-up must not duplicate tracker rows");
+        assert_eq!(applied.len(), 12, "re-up must not duplicate tracker rows");
     }
 
     /// The comment migration re-emits the entity comments (issue #17): the

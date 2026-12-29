@@ -30,15 +30,16 @@ PostgreSQL
 | 2 | 状态 = ON | `tenant is not active` | `status.as_deref() != Some("ON")` |
 | 3 | 到期且套餐为只读策略 → **写方法拒绝**（GET/HEAD/OPTIONS 放行） | `tenant is read-only due to expiry` | `expired && expiry_policy == "READONLY" && !matches!(method, "GET" \| "HEAD" \| "OPTIONS")` |
 | 4 | (路径模板, method) 在 Api 表注册（**fail-closed**：未注册即拒） | `access denied` | `sys_apis` 按 `path + method.to_uppercase()` 查，落空即拒 |
-| 5 | 路由所属业务模块 ≠ UNSPECIFIED | `module not allowed` | `business_module` 空 / `MODULE_UNSPECIFIED` 即拒 |
+| 5 | 路由有生效业务模块 code（`business_module_code` 优先，回退枚举列） | `module not allowed` | 生效 code 为空 / `MODULE_UNSPECIFIED` 即拒 |
 | 6 | 租户有套餐 | `no subscription plan` | `plan_id == 0` |
-| 7 | 套餐模块白名单包含该模块 | `module not allowed` | `sys_plan_modules` 按 `(plan_id, module)` 查 |
+| 7 | 套餐模块白名单包含该生效 code | `module not allowed` | `sys_plan_modules` 按 `plan_id` 取全部行，比较生效 code（`module_code` 优先，回退枚举列） |
 
 三个要点：
 
 - **fail-closed 是基调**：第 4 步意味着新接口忘了注册 Api 表，租户侧一律 403——宁可拒不可漏。配套机制在启动种子：`sync_apis` 把打进二进制的 OpenAPI 端点清单按 (path, method) MERGE 进 `sys_apis`（失败不阻断启动，fail-open 留痕，重跑 SyncApis RPC 即自愈）——新契约部署后若不同步，租户侧全端点 403；
 - **到期只读是"写拒读通"**：过期租户还能登录看数据，但任何写方法被第 3 步拦下。第 3 步的判定是 `expired_at < now` **直接算**，不依赖租户状态列——所以它在 cron 落状态之前也生效；
 - 第 7 步还有一个前置分支：套餐**一条白名单都没有**时返回专属文案 `tenant plan has no whitelisted modules`——"module not allowed" 会让租户管理员去追一个任何配置都满足不了的模块名，这条文案告诉他问题在套餐本身；
+- 第 5/7 步的模块标识是**开放字符串 code**（自定义业务模块如 `MALL`/`ERP` 无需改平台枚举）；内置模块码与旧枚举列自动兼容，注册表与接入步骤见 [业务模块注册与套餐白名单接入](../business-module-onboarding.md)；
 - 平台管理员（`tid = 0`）整段跳过——平台域不受租户闸门约束（`auth_gate` 里 `if tenant_id > 0` 才进这段）。
 
 **到期与 cron 的一小时窗**：系统 cron `tenant_expiry_scan`（每小时整点）把 `status = ON && expired_at <= now` 的租户行置为 `EXPIRED`。cron 跑过之后，租户在第 2 步就吃到 `tenant is not active`（全方法拒，含 GET）；cron 还没跑到的窗口里，租户走第 3 步的"写拒读通"。两个阶段之间是扫描周期，不是矛盾——判定链对两种状态都安全。
@@ -256,8 +257,8 @@ let tenant_id = impersonated.unwrap_or(token_tenant_id);
 
 1. 实体带 `tenant_id` 列（全局表除外），注册进 `migration.rs`；
 2. 仓储经 Viewer 派生谓词（用既有仓储骨架，不自写裸查询；租户表的 get/delete 在手写 impl 里带谓词）；
-3. 路由的 (path 模板, method) 注册进 Api 表并归类业务模块（启动 `sync_apis` 自动 MERGE，人工兜底走 SyncApis）；
-4. 套餐若需管控该模块 → 模块进套餐白名单语义；
+3. 路由的 (path 模板, method) 注册进 Api 表并归类业务模块 code（`business_module_code`；启动 `sync_apis` 自动 MERGE，人工兜底走 SyncApis）；
+4. 套餐若需管控该模块 → 模块 code 注册进业务模块注册表，并把 code 加进套餐白名单语义（见 [业务模块接入](../business-module-onboarding.md)）；
 5. 台架/探针里加一条**跨租户访问用例**（A 租户令牌摸 B 租户行 → 应 404/403）。
 
 ### 10.2 跨租户陷阱清单

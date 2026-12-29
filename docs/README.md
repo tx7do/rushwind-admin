@@ -46,6 +46,7 @@
 | [operator-matrix.md](./operator-matrix.md) | **列表查询协议算子矩阵**：前端别名 × 过滤语法的映射、丢弃与拒绝三集，服务层 `query` 参数处理的输入契约 | 写列表查询、动过滤算子、定差分豁免前 |
 | [logging.md](./logging.md) | **进程日志与可观测边界**：框架 `rushwind-logging` 插件架构与 `logging-*` features、`logger.yaml` 多路输出（stdout/stderr/file/database/fluent/http/syslog/loki/otlp/journald/redis/discard/memory/archive/nats/sampling/rate_limit）、database 插件自动建表、框架/应用/sqlx 事件面、`RUST_LOG` 语义、关联 ID 差异、生产收集与告警锚点 | 接日志采集、排障、加日志点、评估 metrics/OTLP 前 |
 | [workflow.md](./workflow.md) | **审批流与请假单**：引擎归属与为什么放框架仓、windjson 定义形状与审批人类型、定义发布门禁、提交的配额闸门、办理三分支、撤回、终结回调与业务 hook（含自审窗口的对账）、委托、超时巡检、持久化事务模型、请假单语义 | 动 workflow / leave 服务、给新业务接审批流、排查卡单前 |
+| [business-module-onboarding.md](./business-module-onboarding.md) | **业务模块注册与套餐白名单接入**：字符串 `module_code` 契约与旧枚举兼容规则、`sys_business_modules` 注册表与 `ListBusinessModules` 发现接口、新增业务模块四步接入（注册 code / 种子登记路由菜单 / 配置套餐白名单 / 验证） | 新增业务模块、动套餐白名单或租户模块闸门、排查 `module not allowed` 前 |
 | [architecture-decisions.md](./architecture-decisions.md) | **架构决策与演进路线**：单应用形态的定稿依据与已否决替代、契约双区制与 BFF 投影层（i_* 规则）、业务域按需打包的分级路线（部署级 feature 门 / 分发级三 crate）与触发条件 | 动仓库布局前、评估"业务域要不要拆独立 lib"前、全量上游同步前 |
 | [services-evolution.md](./services-evolution.md) | **服务演进路线**：从单体模块到多服务的五级阶梯（触发信号与反信号）、rushwind-cms 参考形态解剖（core 纯域 + BFF 生成代理 + 契约双面）、单体产物到服务的迁移映射 | 某个域长出单体边界（独立伸缩/部署/团队）时；规划多服务拓扑时 |
 | [development-plan.md](./development-plan.md) | 开发评估与分阶段计划：硬约束、能力映射、差距决策、里程碑与风险登记册、各会话回填 | 了解项目路线与既有决策前 |

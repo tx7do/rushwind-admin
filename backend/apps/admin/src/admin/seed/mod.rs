@@ -36,6 +36,7 @@ pub async fn run(state: &Arc<AppState>) -> Result<(), String> {
     seed_permissions(state).await?;
     seed_notification_rules(state).await?;
     seed_bi_dashboards(state).await?;
+    seed_business_modules(state).await?;
     seed_admin_user(state).await?;
     // Sequence alignment: legacy explicit-id seeding did not advance the
     // serial; realign so the boot convergence syncs never collide on pkey.
@@ -155,6 +156,52 @@ async fn seed_bi_dashboards(state: &Arc<AppState>) -> Result<(), String> {
             ..Default::default()
         }
     );
+    Ok(())
+}
+
+/// Built-in business-module registry rows (issue #29): fill-missing by code
+/// — the plan whitelist dropdown and the tenant gate compare these codes.
+/// Custom business modules seed into the same table (appending their rows).
+async fn seed_business_modules(state: &Arc<AppState>) -> Result<(), String> {
+    use crate::admin::data::sys_business_modules as bm;
+    let rows = [
+        ("DASHBOARD", "仪表盘", 1u32),
+        ("OPM", "组织人员", 2),
+        ("SYSTEM", "系统管理", 3),
+        ("DICT", "数据字典", 4),
+        ("TENANT", "租户管理", 5),
+        ("PERMISSION", "权限管理", 6),
+        ("LOG", "日志审计", 7),
+        ("INTERNAL_MESSAGE", "站内消息", 8),
+        ("FILE", "文件管理", 9),
+        ("TASK", "任务管理", 10),
+        ("AI", "AI 助手", 11),
+        ("PRINT", "打印模板", 12),
+        ("WORKFLOW", "工作流", 13),
+    ];
+    for (code, name, sort) in rows {
+        let exists = bm::Entity::find()
+            .filter(bm::Column::Code.eq(code))
+            .one(&state.db)
+            .await
+            .map_err(|e| e.to_string())?
+            .is_some();
+        if exists {
+            continue;
+        }
+        insert_seed!(
+            &state.db,
+            bm::ActiveModel {
+                code: Set(Some(code.into())),
+                name: Set(Some(name.into())),
+                status: Set(Some("ON".into())),
+                sort_order: Set(Some(sort)),
+                created_at: Set(Some(crate::admin::data::now())),
+                updated_at: Set(Some(crate::admin::data::now())),
+                ..Default::default()
+            }
+        );
+    }
     Ok(())
 }
 
@@ -658,6 +705,7 @@ mod tests {
         let menus = rows_of!(sys_menus);
         let users = rows_of!(sys_users);
         let apis = rows_of!(sys_apis);
+        let business_modules = rows_of!(sys_business_modules);
 
         assert_eq!(languages, 7, "the language catalog seeds in full");
         assert_eq!(configs, 3, "the three password config keys");
@@ -666,6 +714,26 @@ mod tests {
         assert_eq!(users, 1, "exactly the platform admin");
         assert!(permissions >= 5, "sys permissions + derived permissions");
         assert!(apis > 0, "the contract route table syncs into sys_apis");
+        assert_eq!(
+            business_modules, 14,
+            "the 13 built-in business modules plus the template module register"
+        );
+        {
+            use sea_orm::EntityTrait as _;
+            let codes: std::collections::HashSet<String> =
+                crate::data::sys_business_modules::Entity::find()
+                    .all(&state.db)
+                    .await
+                    .expect("business modules after seed")
+                    .into_iter()
+                    .filter_map(|m| m.code)
+                    .collect();
+            assert!(
+                codes.contains("DASHBOARD")
+                    && codes.contains("WORKFLOW")
+                    && codes.contains("PRINT")
+            );
+        }
 
         // No duplicate full paths in the converged menu tree.
         let rows = crate::data::sys_menus::Entity::find()
@@ -819,6 +887,11 @@ mod tests {
             rows_of!(sys_apis),
             apis,
             "sync_apis MERGE adds no duplicates"
+        );
+        assert_eq!(
+            rows_of!(sys_business_modules),
+            business_modules,
+            "business-module seed adds no duplicates"
         );
     }
 

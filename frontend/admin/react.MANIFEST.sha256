@@ -44,7 +44,7 @@ a04582083d0fbf142c0ad39587d4ab7cb5737f8b6b71f4c13ceec80c41e3b686  public/logo.pn
 00782d5123a0ff01f47b4726df3d2937fbacf59cd49349d84fa67857f51c4b57  scripts/deploy/nginx.conf
 2c1680da7fce193341b51c64daf4d401559a4bfce7ac474cff1206c5e36a9338  src/api/README.md
 4d9bce457ff86700c2d7d28e319a15edc39622a48eb5ef9f3d847ae5e80b8725  src/api/client.ts
-5548a1c5a81c5c129423881a30c8f05010387efabfba8db911f5a4f06e3857d5  src/api/generated/admin/service/v1/index.ts
+a83a3289ccd85ac670c76cfc7eeb57192a68945953581bf435f16f3120d566a0  src/api/generated/admin/service/v1/index.ts
 f832ed7456204dd45f924fc67d9974572f62bc905134b84a5e6ea69756357402  src/api/hooks/access-key.ts
 ac754b27be8f44a84e59275f7af61cd068daf2072b4b675d8af7e13b88ba4fda  src/api/hooks/admin-portal.ts
 4b162e6ca28d84c6b486dd9d8b7f865046bdd68907c0cc338660b9cd643f88bb  src/api/hooks/ai-agent-run.ts
@@ -86,7 +86,7 @@ b2281895f409e6441167883b4b7d04b7d7f5385cbec55a481bc99acd95b3e68e  src/api/hooks/
 12c257d4ea9221dc8d559a52d1260066454b601a496853d40eacefd91b3e5b4a  src/api/hooks/permission-audit-log.ts
 f01027d281d6ce6f0a5ae15cc2eaeea08da26cb1cd3c1a2f02cc1432069fbd7b  src/api/hooks/permission-group.ts
 33c502c30a7dc6ba09ec59e15f8443fecdcacbbebd2c983c16d2deb448e6b1ad  src/api/hooks/permission.ts
-f70d38ed4122fd18f33266ce5433d2b803b287751981786349fc7342edc79e2c  src/api/hooks/plan.ts
+be8ac3cd3d768ff1c5960c4ba18db8d47ae51838a30c160568fda0c4f80d8849  src/api/hooks/plan.ts
 d87d3d2384ee7cc9743541b68deae09456b9206ff95a58b3f1a40b4bbbddaea0  src/api/hooks/policy-evaluation-log.ts
 39464994fc2b65a19aa4eeaa692aeb9b12abab2378c7c45784c71ed3399ffb30  src/api/hooks/position.ts
 7988fc442040701e457dccd71e7bdeb6b8028a82f95c0804bd5fe800ec3e7134  src/api/hooks/print-template.ts
@@ -449,9 +449,9 @@ f8a6c3b25f8182bb0c5454dabbb77ea7bbf7ae140dd2978d2248a16e580b587f  src/pages/app/
 7bccb689c73733314f4f8d94462b598222e634c0e091fee411ef7d4db65d47f7  src/pages/app/system/task/index.tsx
 dd96b4f250512e5d25b3d9f39611af7b111da6200f280099571611ee413afe06  src/pages/app/tenant/plan/PlanList.tsx
 af8dcf614eac7c4d5b037794110655cb274dd01bb0830056d05b6e50bab9757a  src/pages/app/tenant/plan/PlanQuotaList.tsx
-52072159530fe34319109da3f8578d048a2d58b1d06834f0413df4145e94a612  src/pages/app/tenant/plan/components/PlanDrawer.tsx
+c80a54d9cf90b5379561ce81fa1079287df9d9f271bc3f2328c3efb8085e6618  src/pages/app/tenant/plan/components/PlanDrawer.tsx
 a812246ac36ea5ee75a74e88d57dc338a9d041347a00cdba3684efc76610e7f2  src/pages/app/tenant/plan/components/PlanQuotaDrawer.tsx
-96a9fbe76241b0d28953396ce8d624439b2819733592d11be93787760ebd9a30  src/pages/app/tenant/plan/constants.ts
+0d141e5768f835e09111368bb01a75e3f605d6740153dd2051e8f1512722bf93  src/pages/app/tenant/plan/constants.ts
 1af81fbdfc16a357f15af2c3fd55a9689429425ee84aa6ce51ef08dceabf7e32  src/pages/app/tenant/plan/index.tsx
 732cec67f19c7e2c09dcdd614ca487d1e8b2d0111c6ce09a121bdf4431c7b9a2  src/pages/app/tenant/tenant/components/TenantDrawer.tsx
 95f19d83b10cce4d435592367d5a08a4d658bdce0419ca415880a0e7d1db6a17  src/pages/app/tenant/tenant/constants.ts

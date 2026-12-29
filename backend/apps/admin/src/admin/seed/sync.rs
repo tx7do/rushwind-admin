@@ -346,6 +346,7 @@ async fn sync_menu_manifest_in_txn(
             a.component = Set(menu.component.clone());
             a.meta = Set(Some(menu.meta.clone()));
             a.module = Set(menu.module.clone());
+            a.module_code = Set(menu.module.clone());
             a.origin = Set(Some("ADMIN".into()));
             a.updated_at = Set(Some(now));
             a.update(txn).await.map_err(|e| e.to_string())?;
@@ -360,6 +361,7 @@ async fn sync_menu_manifest_in_txn(
                 component: Set(menu.component.clone()),
                 meta: Set(Some(menu.meta.clone())),
                 module: Set(menu.module.clone()),
+                module_code: Set(menu.module.clone()),
                 status: Set(Some("ON".into())),
                 origin: Set(Some("ADMIN".into())),
                 created_at: Set(Some(now)),

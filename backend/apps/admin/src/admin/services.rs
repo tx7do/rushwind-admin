@@ -32,6 +32,7 @@ mod internal_message;
 mod internal_message_category;
 mod internal_message_recipient;
 mod language;
+pub(crate) mod module_code;
 pub use leave_request::LeaveRequestService;
 pub mod leave_request;
 mod llm;

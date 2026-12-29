@@ -309,6 +309,7 @@ mod tests {
             component: None,
             meta,
             module: None,
+            module_code: None,
             remark: None,
             status: None,
             origin: None,

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 
 use crate::admin::mapping;
 use crate::admin::state::{
@@ -38,11 +38,6 @@ fn expiry_policy_to_str(v: i32) -> String {
         .into()
 }
 
-/// Unknown rows read as SYSTEM.
-fn module_to_str(v: i32) -> String {
-    mapping::menu_module_str(v).unwrap_or("SYSTEM").into()
-}
-
 /// Unknown rows read as USER_LIMIT.
 fn quota_type_to_str(v: i32) -> String {
     mapping::plan_quota_type_str(v)
@@ -69,13 +64,19 @@ fn plan_proto(r: crate::admin::data::sys_plans::Model) -> Plan {
 }
 
 fn plan_module_proto(r: crate::admin::data::sys_plan_modules::Model) -> PlanModule {
+    let code = crate::admin::services::module_code::effective(
+        r.module_code.as_deref(),
+        r.module.as_deref(),
+    );
     PlanModule {
         id: Some(r.id),
         plan_id: Some(r.plan_id),
-        module: r
-            .module
-            .as_deref()
-            .map(|s| mapping::menu_module_of(s).unwrap_or(0)),
+        module: if code.is_empty() {
+            None
+        } else {
+            crate::admin::services::module_code::enum_value(&code)
+        },
+        module_code: (!code.is_empty()).then_some(code),
         created_by: r.created_by,
         updated_by: r.updated_by,
         deleted_by: r.deleted_by,
@@ -286,17 +287,21 @@ impl crate::proto::gen::services::PlanModuleServiceHandlers for PlanModuleServic
         // gate).
         require_platform_admin(&payload, "plan management")?;
         let data = crate::admin::state::require_data(req.data)?;
-        // The proto zero (MODULE_UNSPECIFIED) is not a whitelist code: the
-        // reference's ent validator rejects the write outright (issue #29 —
-        // a stored "MODULE_UNSPECIFIED" row matches nothing and only serves
-        // as a wipe vector for custom business-module codes).
-        let module = data.module.unwrap_or(0);
-        if module == 0 {
+        // Effective module code: an explicit module_code wins (custom business
+        // module codes pass through as-is); a built-in enum is the fallback;
+        // an empty result is rejected (issue #29).
+        let code = crate::admin::services::module_code::requested(
+            data.module_code.as_deref(),
+            data.module,
+        );
+        if code.is_empty() {
             return Err(status_error("BAD_REQUEST", "module is required"));
         }
+        let legacy = crate::admin::services::module_code::is_builtin(&code).then(|| code.clone());
         crate::admin::data::sys_plan_modules::ActiveModel {
             plan_id: Set(data.plan_id.unwrap_or(0)),
-            module: Set(Some(module_to_str(module))),
+            module: Set(legacy),
+            module_code: Set(Some(code)),
             created_by: Set(Some(payload.user_id)),
             created_at: Set(Some(crate::admin::data::now())),
             updated_at: Set(Some(crate::admin::data::now())),
@@ -332,15 +337,44 @@ impl crate::proto::gen::services::PlanModuleServiceHandlers for PlanModuleServic
             // value, and writing it here would wipe a stored custom
             // business-module code on a drawer re-save (issue #29).
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
-            if mask.touches("module") {
-                if let Some(v) = data.module.filter(|v| *v != 0) {
-                    a.module = Set(Some(module_to_str(v)));
+            if mask.touches("module_code") || mask.touches("module") {
+                let code = crate::admin::services::module_code::requested(
+                    data.module_code.as_deref(),
+                    data.module.filter(|v| *v != 0),
+                );
+                if !code.is_empty() {
+                    a.module_code = Set(Some(code.clone()));
+                    a.module =
+                        Set(crate::admin::services::module_code::is_builtin(&code).then_some(code));
                 }
             }
         }
         crate::stamp_update!(a, payload.user_id);
         a.update(&self.state.db).await.map_err(db_err)?;
         Ok(Empty {})
+    }
+
+    async fn list_business_modules(
+        &self,
+        _ctx: rushwind_http_binding::ctx::RequestContext,
+        _req: Empty,
+    ) -> Result<crate::proto::identity::service::v1::ListBusinessModulesResponse, StatusError> {
+        let rows = crate::admin::data::sys_business_modules::Entity::find()
+            .order_by_asc(crate::admin::data::sys_business_modules::Column::SortOrder)
+            .order_by_asc(crate::admin::data::sys_business_modules::Column::Id)
+            .all(&self.state.db)
+            .await
+            .map_err(db_err)?;
+        let items = rows
+            .into_iter()
+            .map(|r| crate::proto::identity::service::v1::BusinessModule {
+                code: r.code,
+                name: r.name,
+                status: r.status,
+                sort: r.sort_order.map(|v| v as i32),
+            })
+            .collect();
+        Ok(crate::proto::identity::service::v1::ListBusinessModulesResponse { items })
     }
 
     async fn delete(
@@ -716,9 +750,9 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // module selected with the proto zero: the write SKIPS (the
-        // reference repo's "未指定即不更新" semantics — writing the zero would
-        // wipe a stored custom business-module code, issue #29).
+        // module selected with the proto zero: the write SKIPS (unset means
+        // no update — writing the zero would wipe a stored custom
+        // business-module code, issue #29).
         svc.update(
             ctx_admin(0, 1, true),
             UpdatePlanModuleRequest {
@@ -886,5 +920,149 @@ mod tests {
             fresh.quota_value.is_none(),
             "masked None explicitly clears the column"
         );
+    }
+
+    /// A custom business-module code round-trips through the plan-module RPC
+    /// face (issue #29): create/read/list keep the string code, the legacy
+    /// enum column stays empty, and built-in enum writes still dual-write.
+    #[tokio::test]
+    async fn plan_module_custom_code_round_trips_through_rpc() {
+        let state = test_state().await;
+        let svc = PlanModuleService {
+            state: state.clone(),
+        };
+        let db = &state.db;
+
+        svc.create(
+            ctx_admin(0, 1, true),
+            CreatePlanModuleRequest {
+                data: Some(PlanModule {
+                    plan_id: Some(1),
+                    module_code: Some("ERP".into()),
+                    ..Default::default()
+                }),
+            },
+        )
+        .await
+        .unwrap();
+
+        let row = sys_plan_modules::Entity::find()
+            .one(db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.module_code.as_deref(), Some("ERP"));
+        assert!(
+            row.module.is_none(),
+            "custom business-module codes leave the legacy enum column empty"
+        );
+
+        let got = svc
+            .get(
+                ctx_admin(0, 1, true),
+                GetPlanModuleRequest {
+                    query_by: Some(
+                        crate::proto::identity::service::v1::get_plan_module_request::QueryBy::Id(
+                            row.id,
+                        ),
+                    ),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(got.module_code.as_deref(), Some("ERP"));
+        assert_eq!(
+            got.module, None,
+            "a custom code does not collapse to a wire enum value"
+        );
+
+        let listed = svc
+            .list(ctx_admin(0, 1, true), PagingRequest::default())
+            .await
+            .unwrap();
+        assert_eq!(listed.items.len(), 1);
+        assert_eq!(listed.items[0].module_code.as_deref(), Some("ERP"));
+        assert_eq!(listed.items[0].module, None);
+
+        // Re-saving with another custom code updates module_code.
+        svc.update(
+            ctx_admin(0, 1, true),
+            UpdatePlanModuleRequest {
+                id: row.id,
+                data: Some(PlanModule {
+                    module_code: Some("FOTS".into()),
+                    ..Default::default()
+                }),
+                update_mask: field_mask(&["module_code"]),
+                allow_missing: None,
+            },
+        )
+        .await
+        .unwrap();
+        let fresh = module_by_id(db, row.id).await;
+        assert_eq!(fresh.module_code.as_deref(), Some("FOTS"));
+        assert!(fresh.module.is_none());
+
+        // A built-in enum write falls back to its name and dual-writes the
+        // legacy enum column.
+        svc.update(
+            ctx_admin(0, 1, true),
+            UpdatePlanModuleRequest {
+                id: row.id,
+                data: Some(PlanModule {
+                    module: mapping::menu_module_of("DICT"),
+                    ..Default::default()
+                }),
+                update_mask: field_mask(&["module"]),
+                allow_missing: None,
+            },
+        )
+        .await
+        .unwrap();
+        let fresh = module_by_id(db, row.id).await;
+        assert_eq!(fresh.module_code.as_deref(), Some("DICT"));
+        assert_eq!(fresh.module.as_deref(), Some("DICT"));
+    }
+
+    /// The business-module registry RPC lists rows ordered by sort_order then
+    /// id, passing code/name/status/sort through.
+    #[tokio::test]
+    async fn list_business_modules_orders_the_registry() {
+        use crate::data::sys_business_modules as bm;
+        let state = test_state().await;
+        let svc = PlanModuleService {
+            state: state.clone(),
+        };
+        for (code, name, status, sort) in [
+            ("ERP", "企业资源计划", "ON", 20u32),
+            ("DASHBOARD", "仪表盘", "ON", 1u32),
+            ("LEGACY", "已停用模块", "OFF", 5u32),
+        ] {
+            bm::ActiveModel {
+                code: Set(Some(code.into())),
+                name: Set(Some(name.into())),
+                status: Set(Some(status.into())),
+                sort_order: Set(Some(sort)),
+                ..Default::default()
+            }
+            .insert(&state.db)
+            .await
+            .unwrap();
+        }
+
+        let resp = svc
+            .list_business_modules(ctx_admin(0, 1, true), Empty {})
+            .await
+            .unwrap();
+        let codes: Vec<&str> = resp
+            .items
+            .iter()
+            .filter_map(|m| m.code.as_deref())
+            .collect();
+        assert_eq!(codes, vec!["DASHBOARD", "LEGACY", "ERP"]);
+        assert_eq!(resp.items[0].name.as_deref(), Some("仪表盘"));
+        assert_eq!(resp.items[0].sort, Some(1));
+        assert_eq!(resp.items[1].status.as_deref(), Some("OFF"));
     }
 }

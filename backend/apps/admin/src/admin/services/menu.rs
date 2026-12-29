@@ -26,11 +26,6 @@ fn type_to_str(v: i32) -> String {
     mapping::menu_type_str(v).unwrap_or("MENU").into()
 }
 
-/// Unknown rows read as the zero module.
-fn module_to_proto(s: &str) -> i32 {
-    mapping::menu_module_of(s).unwrap_or(0)
-}
-
 /// Unknown rows read as SYSTEM.
 fn module_to_str(v: i32) -> String {
     mapping::menu_module_str(v).unwrap_or("SYSTEM").into()
@@ -68,7 +63,30 @@ fn module_for_component(component: &str) -> Option<String> {
     None
 }
 
+/// The synced menu's module columns: an explicit module_code wins over the
+/// component-derived built-in module. Returns (module_code, legacy module).
+fn sync_menu_module(data: &Menu) -> (Option<String>, Option<String>) {
+    let code = match data
+        .module_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(code) => code.to_string(),
+        None => module_for_component(data.component.as_deref().unwrap_or("")).unwrap_or_default(),
+    };
+    if code.is_empty() {
+        return (None, None);
+    }
+    let legacy = crate::admin::services::module_code::is_builtin(&code).then(|| code.clone());
+    (Some(code), legacy)
+}
+
 fn menu_proto(r: crate::admin::data::sys_menus::Model) -> Menu {
+    let code = crate::admin::services::module_code::effective(
+        r.module_code.as_deref(),
+        r.module.as_deref(),
+    );
     Menu {
         id: Some(r.id),
         status: r
@@ -82,7 +100,12 @@ fn menu_proto(r: crate::admin::data::sys_menus::Model) -> Menu {
         name: Some(r.name),
         component: r.component,
         meta: r.meta.as_ref().and_then(menu_meta_from_json),
-        module: r.module.as_deref().map(module_to_proto),
+        module: if code.is_empty() {
+            None
+        } else {
+            crate::admin::services::module_code::enum_value(&code)
+        },
+        module_code: (!code.is_empty()).then_some(code),
         parent_id: r.parent_id,
         children: Vec::new(),
         created_by: r.created_by,
@@ -136,9 +159,20 @@ impl MenuService {
         } else {
             "ON".into()
         }));
-        crate::set_masked!(opt mask, a, module, data.module, |v: &i32| Some(
-            module_to_str(*v)
-        ));
+        // An explicit module_code wins; otherwise a built-in enum maps to its
+        // enum name. Built-in codes also write the legacy enum column; custom
+        // codes only land in module_code (issue #29).
+        if mask.touches("module_code") || mask.touches("module") {
+            let code = crate::admin::services::module_code::requested(
+                data.module_code.as_deref(),
+                data.module.filter(|v| *v != 0),
+            );
+            if !code.is_empty() {
+                a.module_code = Set(Some(code.clone()));
+                a.module =
+                    Set(crate::admin::services::module_code::is_builtin(&code).then_some(code));
+            }
+        }
         crate::set_masked!(opt mask, a, parent_id, data.parent_id, |v: &i64| if *v == 0 {
             None
         } else {
@@ -480,9 +514,6 @@ where
         let mut a = crate::admin::data::sys_menus::ActiveModel {
             name: Set(data.name.clone().unwrap_or_default()),
             parent_id: Set(parent_id),
-            module: Set(module_for_component(
-                data.component.as_deref().unwrap_or(""),
-            )),
             origin: Set(Some("ADMIN".into())),
             created_by: Set(Some(operator_id)),
             created_at: Set(Some(crate::admin::data::now())),
@@ -491,9 +522,9 @@ where
         };
         MenuService::apply_fields(&mut a, data, &crate::fieldmask::FieldMask::unmasked());
         a.parent_id = Set(parent_id); // apply_fields only writes on Some; the tree parent follows the recursion chain
-        a.module = Set(module_for_component(
-            data.component.as_deref().unwrap_or(""),
-        ));
+        let (mc, legacy) = sync_menu_module(data);
+        a.module_code = Set(mc);
+        a.module = Set(legacy);
         if data.status.is_none() {
             a.status = Set(Some("ON".into()));
         }
@@ -535,9 +566,9 @@ where
                 let mut a: crate::admin::data::sys_menus::ActiveModel = row.clone().into();
                 MenuService::apply_fields(&mut a, data, &crate::fieldmask::FieldMask::unmasked());
                 a.parent_id = Set(parent_id);
-                a.module = Set(module_for_component(
-                    data.component.as_deref().unwrap_or(""),
-                ));
+                let (mc, legacy) = sync_menu_module(data);
+                a.module_code = Set(mc);
+                a.module = Set(legacy);
                 crate::stamp_update!(a, operator_id);
                 a.update(db).await.map_err(db_err)?;
                 row.id
@@ -546,9 +577,6 @@ where
                 let mut a = crate::admin::data::sys_menus::ActiveModel {
                     name: Set(data.name.clone().unwrap_or_default()),
                     parent_id: Set(parent_id),
-                    module: Set(module_for_component(
-                        data.component.as_deref().unwrap_or(""),
-                    )),
                     origin: Set(Some("ADMIN".into())),
                     created_by: Set(Some(operator_id)),
                     created_at: Set(Some(crate::admin::data::now())),
@@ -557,9 +585,9 @@ where
                 };
                 MenuService::apply_fields(&mut a, data, &crate::fieldmask::FieldMask::unmasked());
                 a.parent_id = Set(parent_id);
-                a.module = Set(module_for_component(
-                    data.component.as_deref().unwrap_or(""),
-                ));
+                let (mc, legacy) = sync_menu_module(data);
+                a.module_code = Set(mc);
+                a.module = Set(legacy);
                 if data.status.is_none() {
                     a.status = Set(Some("ON".into()));
                 }
@@ -744,7 +772,7 @@ mod tests {
     use super::*;
     use crate::admin::data::sys_menus as menus;
     use crate::proto::gen::services::MenuServiceHandlers as _;
-    use crate::testsupport::{ctx, test_state};
+    use crate::testsupport::{ctx, ctx_admin, test_state};
     use sea_orm::{EntityTrait, PaginatorTrait};
 
     fn menu(name: &str, path: &str, catalog: bool, children: Vec<Menu>) -> Menu {
@@ -1332,5 +1360,106 @@ mod tests {
             fresh.alias.is_none(),
             "masked None explicitly clears the column"
         );
+    }
+
+    /// A custom business-module code round-trips through the menu RPC face
+    /// (issue #29): module_code passes through verbatim, the legacy enum
+    /// column stays empty, built-in codes dual-write, and legacy rows fall
+    /// back to the enum column on read.
+    #[tokio::test]
+    async fn module_code_custom_round_trips_through_rpc() {
+        let state = test_state().await;
+        let svc = MenuService {
+            state: state.clone(),
+        };
+        let db = &state.db;
+
+        svc.create(
+            ctx_admin(0, 1, true),
+            CreateMenuRequest {
+                data: Some(Menu {
+                    name: Some("erpOrders".into()),
+                    path: Some("/erp/orders".into()),
+                    r#type: Some(mapping::menu_type_of("MENU").unwrap()),
+                    module_code: Some("ERP".into()),
+                    ..Default::default()
+                }),
+            },
+        )
+        .await
+        .unwrap();
+
+        let row = row_by_path(db, "/erp/orders").await.unwrap();
+        assert_eq!(row.module_code.as_deref(), Some("ERP"));
+        assert!(
+            row.module.is_none(),
+            "custom code leaves the legacy enum column empty"
+        );
+
+        let got = svc
+            .get(
+                ctx_admin(0, 1, true),
+                GetMenuRequest {
+                    query_by: Some(
+                        crate::proto::permission::service::v1::get_menu_request::QueryBy::Id(
+                            row.id,
+                        ),
+                    ),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(got.module_code.as_deref(), Some("ERP"));
+        assert_eq!(
+            got.module, None,
+            "a custom code is not collapsed to an enum value"
+        );
+
+        // A built-in code dual-writes the legacy enum column.
+        svc.update(
+            ctx_admin(0, 1, true),
+            update_req(
+                row.id,
+                Menu {
+                    module_code: Some("OPM".into()),
+                    ..Default::default()
+                },
+                &["module_code"],
+            ),
+        )
+        .await
+        .unwrap();
+        let fresh = row_by_id(db, row.id).await;
+        assert_eq!(fresh.module_code.as_deref(), Some("OPM"));
+        assert_eq!(fresh.module.as_deref(), Some("OPM"));
+
+        // A legacy row (enum column only) reads back through module_code.
+        let legacy = menus::ActiveModel {
+            name: Set("legacy".into()),
+            path: Set(Some("/legacy".into())),
+            module: Set(Some("DICT".into())),
+            status: Set(Some("ON".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        let legacy_proto = svc
+            .get(
+                ctx_admin(0, 1, true),
+                GetMenuRequest {
+                    query_by: Some(
+                        crate::proto::permission::service::v1::get_menu_request::QueryBy::Id(
+                            legacy.id,
+                        ),
+                    ),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(legacy_proto.module_code.as_deref(), Some("DICT"));
+        assert_eq!(legacy_proto.module, mapping::menu_module_of("DICT"));
     }
 }

@@ -119,7 +119,7 @@ Arc::new(crate::modules::mall::services::MallService { … })
 
 `docs.rs`：`include_str!` 路径 `../../../assets/fork/notice.openapi.yaml` → `../../../assets/fork/mall.openapi.yaml`；HTML 标题、Swagger/Redoc 的 spec URL 与路由前缀 `/template/…` → `/mall/…`；`pub mod docs;` 一行跟着 `mod.rs` 的模块列表走。
 
-`seed.rs`：`BUSINESS_MODULE: &str = "TEMPLATE"` → `"MALL"`（`sys_apis.business_module` 与套餐白名单都读这个值）；权限码 `template:manage_notice` → `mall:manage_goods`；绑定角色 `["platform:admin", "template:tenant:manager"]` → 你的角色码（第二个是 admin 种子的**租户管理员模板角色**：新租户开台时它被复制为各租户的 `tenant:manager`——绑定它等于把权限发到每个租户的管理员手里，角色码按你的域改）；菜单 `path: "/notice"` → `"/mall"`、组件 `notice/notices/index` → 你的前端视图路径；路由登记循环里的 `crate::proto::gen::template::routes::ROUTES` → `gen::mall`。
+`seed.rs`：`BUSINESS_MODULE: &str = "TEMPLATE"` → `"MALL"`（`seed_business_module` 把它登记进 `sys_business_modules` 注册表；`sys_apis.business_module_code`、菜单 `module_code` 与套餐白名单都读这个 code）；权限码 `template:manage_notice` → `mall:manage_goods`；绑定角色 `["platform:admin", "template:tenant:manager"]` → 你的角色码（第二个是 admin 种子的**租户管理员模板角色**：新租户开台时它被复制为各租户的 `tenant:manager`——绑定它等于把权限发到每个租户的管理员手里，角色码按你的域改）；菜单 `path: "/notice"` → `"/mall"`、组件 `notice/notices/index` → 你的前端视图路径；路由登记循环里的 `crate::proto::gen::template::routes::ROUTES` → `gen::mall`。
 
 `migration.rs`：两处**必须**改——迁移名 `"m20251110_000001_module_template_init"` → `"m<日期>_<序号>_module_mall_init"`（**保持 `module_` 命名空间前缀**，与 admin 链的版本号零交集）；账本表 `"seaql_migrations_module_template"` → `"seaql_migrations_module_mall"`（每条链记自己的账本，这是真启动事故换来的回归钉）。`EntityTables` 的表引用随 data.rs 改。
 
@@ -255,10 +255,13 @@ cargo test --workspace           # 再跑守卫面（见下节清单）
 
 与 admin 路由唯一的差别在第 2、3、5 步的**数据来源**：路由登记、审计行都是模块自己的契约产物——栈本身逐字节相同，连描述符池都是同一个。
 
-## 放行给租户（运营两步）
+## 放行给租户（三步：两步自动 + 一步运营）
 
-1. **路由登记（自动）**：模块种子每次启动把路由表按 (path, method) upsert 进 `sys_apis`，`business_module = MALL`（`seed.rs::sync_apis`——跳过 shadowed 行、stale 的 business_module 下次启动自愈）。租户闸对未登记路由 fail-closed，这一步就是登记。
-2. **套餐白名单（手动）**：管理台 → 套餐管理，给目标套餐勾上 `MALL`。平台用户（tenant 0）不受此限；租户用户未勾时 403。这是**刻意不种子化**的一步：哪个套餐能开哪个域是业务决定，不是代码决定。
+1. **模块 code 注册（自动）**：模块种子按 code fill-missing 往业务模块注册表 `sys_business_modules` 写一行（`code = "MALL"`、展示名、`status = "ON"`、`sort_order`）——套餐管理页的白名单下拉由 `GET /admin/v1/business-modules` 驱动，自定义 code 自动出现（`status = OFF` 隐藏、缺展示名回退显示 code）。
+2. **路由与菜单登记（自动）**：模块种子每次启动把路由表按 (path, method) upsert 进 `sys_apis`，写 `business_module_code = "MALL"`；菜单行写 `module_code = "MALL"`（`seed.rs::sync_apis`——跳过 shadowed 行、stale 归类下次启动自愈）。租户闸对未登记路由 fail-closed，这一步就是登记。
+3. **套餐白名单（手动）**：管理台 → 套餐管理 → 给目标套餐的模块白名单勾上 `MALL`（提交 `module_code = "MALL"`，`sys_plan_modules` 行生效 code 即 `MALL`）。平台用户（tenant 0）不受此限；租户用户未勾时 403 `module not allowed`。这是**刻意不种子化**的一步：哪个套餐能开哪个域是业务决定，不是代码决定。
+
+完整契约（字符串 `module_code` 与旧枚举列兼容规则、注册表字段、发现接口、验证清单）见 [业务模块注册与套餐白名单接入](../business-module-onboarding.md)。
 
 ## 跟进上游的完整 SOP
 
@@ -283,7 +286,7 @@ cargo test --workspace           # 再跑守卫面（见下节清单）
 
 ## 已知限制（诚实清单）
 
-- 菜单的 `module` 列在管理台 UI 侧是封闭枚举：业务模块值（如 `MALL`）在菜单筛选器显示为 UNSPECIFIED，运行时字符串开放，只影响展示；
+- 菜单管理界面的模块筛选/展示仍按内置枚举呈现（后端已按字符串 `module_code` 存储与返回，闸门与套餐白名单完全按字符串 code 判定，不影响放行）；
 - 业务 pack 自带模块文档面：`docs.rs` 把生成的 fork OpenAPI 挂在 `/template/*`（`business-surface` 的 settings 开关），与 admin 的 `/q/*` 分开；资产是 docs-only，`sys_apis` 仍从模块 ROUTES 种子登记；
 - `assets/fork/<root>.openapi.yaml` 与 `frontend/admin/fork/generated/**` 是 `gen-artifacts.sh` 产物，不手改；改契约后重跑脚本（CI codegen job 会查漂移）。
 - `rushwind-gen-http` 对路由是 first-match 语义：模块内新增 rpc 时跑一遍守卫测试（`shadowed` 断言）确认无遮蔽——种子路由登记同样跳过 shadowed 行，被遮蔽的 rpc 不会进 `sys_apis`。
@@ -296,3 +299,4 @@ cargo test --workspace           # 再跑守卫面（见下节清单）
 - 架构的定稿依据与演进路线（为什么单应用、业务域按需打包的两级路线、BFF 投影层规则）：[架构决策与演进路线](../architecture-decisions.md)
 - 域长出进程边界之后（多服务的触发信号、rushwind-cms 参考形态、迁移映射）：[服务演进路线](../services-evolution.md)
 - 审批流宿主怎么接（定义格式、发布门禁、终结回调、业务单据回写）：[审批流与请假单](../workflow.md)
+- 业务模块 code 注册与套餐白名单接入：[业务模块注册与套餐白名单接入](../business-module-onboarding.md)

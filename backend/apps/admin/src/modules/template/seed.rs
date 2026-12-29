@@ -28,9 +28,40 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryF
 pub const BUSINESS_MODULE: &str = "TEMPLATE";
 
 pub async fn run(state: &Arc<AppState>) -> Result<(), String> {
+    seed_business_module(state).await?;
     seed_menu(state).await?;
     seed_permission(state).await?;
     sync_apis(state).await?;
+    Ok(())
+}
+
+/// Registers the module code in the business-module registry (issue #29):
+/// plan whitelists and the discovery RPC (`ListBusinessModules`) read this
+/// table, so a custom module code appears in the plan-whitelist dropdown
+/// without touching any platform enum. Idempotent by code (fill-missing).
+async fn seed_business_module(state: &Arc<AppState>) -> Result<(), String> {
+    use crate::admin::data::sys_business_modules as bm;
+    let exists = bm::Entity::find()
+        .filter(bm::Column::Code.eq(BUSINESS_MODULE))
+        .one(&state.db)
+        .await
+        .map_err(|e| e.to_string())?
+        .is_some();
+    if exists {
+        return Ok(());
+    }
+    bm::ActiveModel {
+        code: Set(Some(BUSINESS_MODULE.into())),
+        name: Set(Some("公告".into())),
+        status: Set(Some("ON".into())),
+        sort_order: Set(Some(100)),
+        created_at: Set(Some(crate::admin::data::now())),
+        updated_at: Set(Some(crate::admin::data::now())),
+        ..Default::default()
+    }
+    .insert(&state.db)
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -60,6 +91,8 @@ async fn seed_menu(state: &Arc<AppState>) -> Result<(), String> {
             a.name = Set("Notice".into());
             a.component = Set(Some("".into()));
             a.meta = Set(Some(meta("公告", 200)));
+            a.module = Set(Some(BUSINESS_MODULE.into()));
+            a.module_code = Set(Some(BUSINESS_MODULE.into()));
             a.origin = Set(Some(origin.clone()));
             a.updated_at = Set(Some(crate::admin::data::now()));
             a.update(&state.db).await.map_err(|e| e.to_string())?
@@ -71,6 +104,7 @@ async fn seed_menu(state: &Arc<AppState>) -> Result<(), String> {
             name: Set("Notice".into()),
             component: Set(Some("".into())),
             module: Set(Some(BUSINESS_MODULE.into())),
+            module_code: Set(Some(BUSINESS_MODULE.into())),
             meta: Set(Some(meta("公告", 200))),
             status: Set(Some("ON".into())),
             origin: Set(Some(origin.clone())),
@@ -96,6 +130,8 @@ async fn seed_menu(state: &Arc<AppState>) -> Result<(), String> {
             a.name = Set("NoticeList".into());
             a.component = Set(Some("notice/notices/index".into()));
             a.meta = Set(Some(meta("公告管理", 1)));
+            a.module = Set(Some(BUSINESS_MODULE.into()));
+            a.module_code = Set(Some(BUSINESS_MODULE.into()));
             a.origin = Set(Some(origin));
             a.updated_at = Set(Some(crate::admin::data::now()));
             a.update(&state.db).await.map_err(|e| e.to_string())?;
@@ -108,6 +144,7 @@ async fn seed_menu(state: &Arc<AppState>) -> Result<(), String> {
                 name: Set("NoticeList".into()),
                 component: Set(Some("notice/notices/index".into())),
                 module: Set(Some(BUSINESS_MODULE.into())),
+                module_code: Set(Some(BUSINESS_MODULE.into())),
                 meta: Set(Some(meta("公告管理", 1))),
                 status: Set(Some("ON".into())),
                 origin: Set(Some(origin)),
@@ -270,6 +307,7 @@ async fn sync_apis(state: &Arc<AppState>) -> Result<(), String> {
             operation: Set(Some(spec.operation_id.to_string())),
             module: Set(Some(BUSINESS_MODULE.into())),
             business_module: Set(Some(BUSINESS_MODULE.into())),
+            business_module_code: Set(Some(BUSINESS_MODULE.into())),
             scope: Set(Some("ADMIN".into())),
             status: Set(Some("ON".into())),
             created_at: Set(Some(crate::admin::data::now())),
@@ -282,6 +320,7 @@ async fn sync_apis(state: &Arc<AppState>) -> Result<(), String> {
                 a.operation = payload.operation;
                 a.module = payload.module;
                 a.business_module = payload.business_module;
+                a.business_module_code = payload.business_module_code;
                 a.scope = payload.scope;
                 a.status = payload.status;
                 a.updated_at = payload.updated_at;
@@ -423,6 +462,22 @@ mod tests {
             );
         }
         assert_eq!(seen, expected, "the registered set is the route table");
+        for row in &rows {
+            assert_eq!(
+                row.business_module_code.as_deref(),
+                Some(BUSINESS_MODULE),
+                "the module code column mirrors the legacy enum column"
+            );
+        }
+        let registry = crate::admin::data::sys_business_modules::Entity::find()
+            .filter(crate::admin::data::sys_business_modules::Column::Code.eq(BUSINESS_MODULE))
+            .one(&state.db)
+            .await
+            .unwrap();
+        assert!(
+            registry.is_some(),
+            "the module registers itself in sys_business_modules"
+        );
     }
 
     /// The purge sweeps the pre-fix legacy rows (NULL identity) together

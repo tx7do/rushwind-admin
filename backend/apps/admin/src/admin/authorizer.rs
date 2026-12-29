@@ -91,7 +91,10 @@ impl auth::TenantAccessChecker for TenantAccessChecker {
             .await
             .map_err(|_| denied())?
             .ok_or_else(denied)?;
-        let module = api.business_module.clone().unwrap_or_default();
+        let module = crate::admin::services::module_code::effective(
+            api.business_module_code.as_deref(),
+            api.business_module.as_deref(),
+        );
         if module.is_empty() || module == "MODULE_UNSPECIFIED" {
             return Err("module not allowed".to_string());
         }
@@ -103,24 +106,20 @@ impl auth::TenantAccessChecker for TenantAccessChecker {
         if plan_id == 0 {
             return Err("no subscription plan".to_string());
         }
-        let whitelisted = sys_plan_modules::Entity::find()
+        let plan_modules = sys_plan_modules::Entity::find()
             .filter(sys_plan_modules::Column::PlanId.eq(plan_id))
-            .one(db)
+            .all(db)
             .await
             .map_err(|_| denied())?;
-        if whitelisted.is_none() {
+        if plan_modules.is_empty() {
             return Err("tenant plan has no whitelisted modules".to_string());
         }
-        let allowed = sys_plan_modules::Entity::find()
-            .filter(
-                Condition::all()
-                    .add(sys_plan_modules::Column::PlanId.eq(plan_id))
-                    .add(sys_plan_modules::Column::Module.eq(&module)),
-            )
-            .one(db)
-            .await
-            .map_err(|_| denied())?
-            .is_some();
+        let allowed = plan_modules.iter().any(|m| {
+            crate::admin::services::module_code::effective(
+                m.module_code.as_deref(),
+                m.module.as_deref(),
+            ) == module
+        });
         if !allowed {
             return Err("module not allowed".to_string());
         }
@@ -894,6 +893,115 @@ mod tests {
         assert_eq!(
             PolicyAuthorizer::new(Some(AuthzKind::Noop)).evaluate("anyone", "GET", "/x"),
             Ok(true)
+        );
+    }
+
+    /// Inserts a plan, an ON tenant on that plan, one GET /erp/v1/orders API
+    /// row (code/module columns as given), and the plan's whitelist rows.
+    async fn seed_gate_state(
+        api_code: Option<&str>,
+        api_module: Option<&str>,
+        whitelist: &[(Option<&str>, Option<&str>)],
+    ) -> (Arc<AppState>, i64) {
+        use crate::admin::data::{sys_apis, sys_plan_modules, sys_plans, sys_tenants};
+        use sea_orm::ActiveModelTrait as _;
+        let state = crate::testsupport::test_state().await;
+        let db = &state.db;
+        let plan = sys_plans::ActiveModel {
+            name: Set("gate-plan".into()),
+            expiry_policy: Set(Some("READONLY".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        let tenant = sys_tenants::ActiveModel {
+            name: Set("gate-tenant".into()),
+            code: Set("gate-tenant".into()),
+            status: Set(Some("ON".into())),
+            plan_id: Set(Some(plan.id)),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        sys_apis::ActiveModel {
+            path: Set(Some("/erp/v1/orders".into())),
+            method: Set(Some("GET".into())),
+            business_module_code: Set(api_code.map(str::to_string)),
+            business_module: Set(api_module.map(str::to_string)),
+            status: Set(Some("ON".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        for (code, module) in whitelist {
+            sys_plan_modules::ActiveModel {
+                plan_id: Set(plan.id),
+                module_code: Set(code.map(|s| s.to_string())),
+                module: Set(module.map(|s| s.to_string())),
+                ..Default::default()
+            }
+            .insert(db)
+            .await
+            .unwrap();
+        }
+        (state, tenant.id)
+    }
+
+    /// A custom business module whitelisted on the tenant's plan passes the
+    /// tenant access gate (issue #29).
+    #[tokio::test]
+    async fn tenant_gate_permits_a_whitelisted_custom_module() {
+        use auth::TenantAccessChecker as _;
+        let (state, tenant_id) = seed_gate_state(Some("ERP"), None, &[(Some("ERP"), None)]).await;
+        let checker = TenantAccessChecker(state);
+        assert_eq!(
+            checker
+                .check_tenant_access(tenant_id, "/erp/v1/orders", "GET")
+                .await,
+            Ok(())
+        );
+    }
+
+    /// A custom business module outside the whitelist is rejected with
+    /// "module not allowed" (the same-coded other custom module does not
+    /// match either).
+    #[tokio::test]
+    async fn tenant_gate_denies_a_custom_module_outside_the_whitelist() {
+        use auth::TenantAccessChecker as _;
+        let (state, tenant_id) = seed_gate_state(Some("ERP"), None, &[(Some("FOTS"), None)]).await;
+        let checker = TenantAccessChecker(state);
+        assert_eq!(
+            checker
+                .check_tenant_access(tenant_id, "/erp/v1/orders", "GET")
+                .await,
+            Err("module not allowed".to_string())
+        );
+    }
+
+    /// Legacy enum-only rows keep working: api enum column + whitelist enum
+    /// column, and legacy api enum column + whitelist module_code.
+    #[tokio::test]
+    async fn tenant_gate_keeps_legacy_enum_rows_working() {
+        use auth::TenantAccessChecker as _;
+        let (state, tenant_id) = seed_gate_state(None, Some("DICT"), &[(None, Some("DICT"))]).await;
+        let checker = TenantAccessChecker(state);
+        assert_eq!(
+            checker
+                .check_tenant_access(tenant_id, "/erp/v1/orders", "GET")
+                .await,
+            Ok(())
+        );
+
+        let (state, tenant_id) = seed_gate_state(None, Some("DICT"), &[(Some("DICT"), None)]).await;
+        let checker = TenantAccessChecker(state);
+        assert_eq!(
+            checker
+                .check_tenant_access(tenant_id, "/erp/v1/orders", "GET")
+                .await,
+            Ok(())
         );
     }
 }

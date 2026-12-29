@@ -409,6 +409,37 @@ pub mod sys_plan_modules {
             comment = "enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK)."
         )]
         pub module: Option<String>,
+        pub module_code: Option<String>,
+        pub created_by: Option<i64>,
+        pub updated_by: Option<i64>,
+        pub deleted_by: Option<i64>,
+        pub created_at: Option<DateTimeWithTimeZone>,
+        pub updated_at: Option<DateTimeWithTimeZone>,
+        pub deleted_at: Option<DateTimeWithTimeZone>,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+pub mod sys_business_modules {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+    #[sea_orm(table_name = "sys_business_modules")]
+    pub struct Model {
+        #[sea_orm(primary_key)]
+        pub id: i64,
+        #[sea_orm(comment = "模块编码（内置模块枚举名或自定义业务模块 code）")]
+        pub code: Option<String>,
+        #[sea_orm(comment = "模块展示名")]
+        pub name: Option<String>,
+        #[sea_orm(comment = "enum(OFF,ON) default ON.")]
+        pub status: Option<String>,
+        #[sea_orm(default_value = 0)]
+        pub sort_order: Option<u32>,
+        pub remark: Option<String>,
         pub created_by: Option<i64>,
         pub updated_by: Option<i64>,
         pub deleted_by: Option<i64>,

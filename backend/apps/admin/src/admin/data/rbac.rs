@@ -256,6 +256,7 @@ pub mod sys_menus {
             comment = "enum(DASHBOARD,OPM,SYSTEM,DICT,TENANT,PERMISSION,LOG,INTERNAL_MESSAGE,FILE,TASK)."
         )]
         pub module: Option<String>,
+        pub module_code: Option<String>,
         pub remark: Option<String>,
         #[sea_orm(comment = "enum(OFF,ON) default ON.")]
         pub status: Option<String>,
@@ -289,6 +290,7 @@ pub mod sys_apis {
         pub module: Option<String>,
         pub module_description: Option<String>,
         pub business_module: Option<String>,
+        pub business_module_code: Option<String>,
         pub operation: Option<String>,
         pub path: Option<String>,
         pub method: Option<String>,
