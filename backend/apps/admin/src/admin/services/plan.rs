@@ -6,7 +6,9 @@ use std::sync::Arc;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
 use crate::admin::mapping;
-use crate::admin::state::{db_err, not_found, operator_of, AppState, StatusError};
+use crate::admin::state::{
+    db_err, not_found, operator_of, require_platform_admin, status_error, AppState, StatusError,
+};
 use crate::proto::identity::service::v1::{
     CreatePlanModuleRequest, CreatePlanQuotaRequest, CreatePlanRequest, DeletePlanModuleRequest,
     DeletePlanQuotaRequest, DeletePlanRequest, GetPlanModuleRequest, GetPlanRequest,
@@ -143,6 +145,9 @@ impl crate::proto::gen::services::PlanServiceHandlers for PlanService {
         req: CreatePlanRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        // The plan definitions are the billing/tenant-gate source data:
+        // platform admin only (the reference "plan management" gate).
+        require_platform_admin(&payload, "plan management")?;
         let data = crate::admin::state::require_data(req.data)?;
         crate::admin::data::sys_plans::ActiveModel {
             name: Set(data.name.unwrap_or_default()),
@@ -168,6 +173,9 @@ impl crate::proto::gen::services::PlanServiceHandlers for PlanService {
         req: UpdatePlanRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        // The plan definitions are the billing/tenant-gate source data:
+        // platform admin only (the reference "plan management" gate).
+        require_platform_admin(&payload, "plan management")?;
         let row = crate::admin::data::sys_plans::Entity::find_by_id(req.id)
             .one(&self.state.db)
             .await
@@ -202,9 +210,12 @@ impl crate::proto::gen::services::PlanServiceHandlers for PlanService {
 
     async fn delete(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeletePlanRequest,
     ) -> Result<Empty, StatusError> {
+        // The plan definitions are the billing/tenant-gate source data:
+        // platform admin only (the reference "plan management" gate).
+        require_platform_admin(&operator_of(&ctx)?, "plan management")?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::identity::service::v1::delete_plan_request::QueryBy
@@ -270,10 +281,22 @@ impl crate::proto::gen::services::PlanModuleServiceHandlers for PlanModuleServic
         req: CreatePlanModuleRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        // The plan/quota/whitelist definitions are the billing/tenant-gate
+        // source data: platform admin only (the reference "plan management"
+        // gate).
+        require_platform_admin(&payload, "plan management")?;
         let data = crate::admin::state::require_data(req.data)?;
+        // The proto zero (MODULE_UNSPECIFIED) is not a whitelist code: the
+        // reference's ent validator rejects the write outright (issue #29 —
+        // a stored "MODULE_UNSPECIFIED" row matches nothing and only serves
+        // as a wipe vector for custom business-module codes).
+        let module = data.module.unwrap_or(0);
+        if module == 0 {
+            return Err(status_error("BAD_REQUEST", "module is required"));
+        }
         crate::admin::data::sys_plan_modules::ActiveModel {
             plan_id: Set(data.plan_id.unwrap_or(0)),
-            module: Set(Some(module_to_str(data.module.unwrap_or(0)))),
+            module: Set(Some(module_to_str(module))),
             created_by: Set(Some(payload.user_id)),
             created_at: Set(Some(crate::admin::data::now())),
             updated_at: Set(Some(crate::admin::data::now())),
@@ -291,6 +314,10 @@ impl crate::proto::gen::services::PlanModuleServiceHandlers for PlanModuleServic
         req: UpdatePlanModuleRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        // The plan/quota/whitelist definitions are the billing/tenant-gate
+        // source data: platform admin only (the reference "plan management"
+        // gate).
+        require_platform_admin(&payload, "plan management")?;
         let row = crate::admin::data::sys_plan_modules::Entity::find_by_id(req.id)
             .one(&self.state.db)
             .await
@@ -300,10 +327,16 @@ impl crate::proto::gen::services::PlanModuleServiceHandlers for PlanModuleServic
         if let Some(data) = &req.data {
             // The update_mask whitelist gate (field-level update semantics): no
             // mask = the legacy full-commit; with a mask only selected fields move.
+            // The proto zero (MODULE_UNSPECIFIED) skips the write — the
+            // reference's repo explicitly does not update the field on the zero
+            // value, and writing it here would wipe a stored custom
+            // business-module code on a drawer re-save (issue #29).
             let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
-            crate::set_masked!(opt mask, a, module, data.module, |v: &i32| Some(
-                module_to_str(*v)
-            ));
+            if mask.touches("module") {
+                if let Some(v) = data.module.filter(|v| *v != 0) {
+                    a.module = Set(Some(module_to_str(v)));
+                }
+            }
         }
         crate::stamp_update!(a, payload.user_id);
         a.update(&self.state.db).await.map_err(db_err)?;
@@ -312,9 +345,12 @@ impl crate::proto::gen::services::PlanModuleServiceHandlers for PlanModuleServic
 
     async fn delete(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeletePlanModuleRequest,
     ) -> Result<Empty, StatusError> {
+        // The plan definitions are the billing/tenant-gate source data:
+        // platform admin only (the reference "plan management" gate).
+        require_platform_admin(&operator_of(&ctx)?, "plan management")?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::identity::service::v1::delete_plan_module_request::QueryBy
@@ -352,6 +388,10 @@ impl crate::proto::gen::services::PlanQuotaServiceHandlers for PlanQuotaService 
         req: CreatePlanQuotaRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        // The plan/quota/whitelist definitions are the billing/tenant-gate
+        // source data: platform admin only (the reference "plan management"
+        // gate).
+        require_platform_admin(&payload, "plan management")?;
         let data = crate::admin::state::require_data(req.data)?;
         crate::admin::data::sys_plan_quotas::ActiveModel {
             plan_id: Set(data.plan_id.unwrap_or(0)),
@@ -374,6 +414,10 @@ impl crate::proto::gen::services::PlanQuotaServiceHandlers for PlanQuotaService 
         req: UpdatePlanQuotaRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        // The plan/quota/whitelist definitions are the billing/tenant-gate
+        // source data: platform admin only (the reference "plan management"
+        // gate).
+        require_platform_admin(&payload, "plan management")?;
         let row = crate::admin::data::sys_plan_quotas::Entity::find_by_id(req.id)
             .one(&self.state.db)
             .await
@@ -395,9 +439,12 @@ impl crate::proto::gen::services::PlanQuotaServiceHandlers for PlanQuotaService 
 
     async fn delete(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeletePlanQuotaRequest,
     ) -> Result<Empty, StatusError> {
+        // The plan definitions are the billing/tenant-gate source data:
+        // platform admin only (the reference "plan management" gate).
+        require_platform_admin(&operator_of(&ctx)?, "plan management")?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::identity::service::v1::delete_plan_quota_request::QueryBy
@@ -417,7 +464,7 @@ mod tests {
     use crate::proto::gen::services::{
         PlanModuleServiceHandlers as _, PlanQuotaServiceHandlers as _, PlanServiceHandlers as _,
     };
-    use crate::testsupport::{ctx, test_state};
+    use crate::testsupport::{ctx_admin, test_state};
     use sea_orm::EntityTrait;
 
     async fn plant_plan(
@@ -508,7 +555,7 @@ mod tests {
         let svc = PlanService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant_plan(db, "基础版", "旧备注").await;
 
@@ -557,7 +604,7 @@ mod tests {
 
         // No mask: None leaves the column alone (full-commit semantics never regress).
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdatePlanRequest {
                 id: row.id,
                 data: Some(Plan {
@@ -581,7 +628,7 @@ mod tests {
         // name + remark selected, payload all None: the nullable remark clears,
         // the NOT NULL name stays.
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdatePlanRequest {
                 id: row.id,
                 data: Some(Plan::default()),
@@ -607,7 +654,7 @@ mod tests {
         let svc = PlanModuleService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant_module(db, 1, "DASHBOARD").await;
 
@@ -652,7 +699,7 @@ mod tests {
 
         // No mask: None leaves the column alone.
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdatePlanModuleRequest {
                 id: row.id,
                 data: Some(PlanModule::default()),
@@ -669,12 +716,17 @@ mod tests {
             "no mask keeps the whole-submit semantics"
         );
 
-        // module selected, payload None: the nullable module clears.
+        // module selected with the proto zero: the write SKIPS (the
+        // reference repo's "未指定即不更新" semantics — writing the zero would
+        // wipe a stored custom business-module code, issue #29).
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdatePlanModuleRequest {
                 id: row.id,
-                data: Some(PlanModule::default()),
+                data: Some(PlanModule {
+                    module: Some(0),
+                    ..Default::default()
+                }),
                 update_mask: field_mask(&["module"]),
                 allow_missing: None,
             },
@@ -682,9 +734,73 @@ mod tests {
         .await
         .unwrap();
         let fresh = module_by_id(db, row.id).await;
+        assert_eq!(
+            fresh.module.as_deref(),
+            Some("DASHBOARD"),
+            "the proto zero never overwrites the stored module code"
+        );
+    }
+
+    /// A custom business-module code survives a drawer re-save round trip:
+    /// the read collapses it to UNSPECIFIED on the wire (closed enum), and
+    /// the masked re-save must not wipe it (issue #29).
+    #[tokio::test]
+    async fn plan_module_custom_code_survives_unspecified_resave() {
+        let state = test_state().await;
+        let svc = PlanModuleService {
+            state: state.clone(),
+        };
+        let db = &state.db;
+        let row = plant_module(db, 1, "ERP").await;
+
+        svc.update(
+            ctx_admin(0, 1, true),
+            UpdatePlanModuleRequest {
+                id: row.id,
+                // What the drawer resubmits after the read collapsed ERP →
+                // MODULE_UNSPECIFIED.
+                data: Some(PlanModule {
+                    module: Some(0),
+                    ..Default::default()
+                }),
+                update_mask: None,
+                allow_missing: None,
+            },
+        )
+        .await
+        .unwrap();
+        let fresh = module_by_id(db, row.id).await;
+        assert_eq!(
+            fresh.module.as_deref(),
+            Some("ERP"),
+            "custom business-module code survives the UNSPECIFIED re-save"
+        );
+    }
+
+    /// Creating a whitelist row without a real module is rejected — a
+    /// "MODULE_UNSPECIFIED" row matches nothing and only pads the plan.
+    #[tokio::test]
+    async fn plan_module_create_rejects_unspecified_module() {
+        let state = test_state().await;
+        let svc = PlanModuleService {
+            state: state.clone(),
+        };
+        let err = svc
+            .create(
+                ctx_admin(0, 1, true),
+                CreatePlanModuleRequest {
+                    data: Some(PlanModule {
+                        plan_id: Some(1),
+                        module: Some(0),
+                        ..Default::default()
+                    }),
+                },
+            )
+            .await
+            .unwrap_err();
         assert!(
-            fresh.module.is_none(),
-            "masked None explicitly clears the column"
+            format!("{err}").contains("module is required"),
+            "unspecified module create is rejected: {err}"
         );
     }
 
@@ -696,7 +812,7 @@ mod tests {
         let svc = PlanQuotaService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant_quota(db, 1, 100).await;
 
@@ -736,7 +852,7 @@ mod tests {
 
         // No mask: None leaves the column alone.
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdatePlanQuotaRequest {
                 id: row.id,
                 data: Some(PlanQuota::default()),
@@ -755,7 +871,7 @@ mod tests {
 
         // quota_value selected, payload None: the nullable quota_value clears.
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdatePlanQuotaRequest {
                 id: row.id,
                 data: Some(PlanQuota::default()),

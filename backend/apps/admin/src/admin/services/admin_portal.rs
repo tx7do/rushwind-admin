@@ -64,15 +64,35 @@ impl AdminPortalService {
             .filter(crate::admin::data::sys_menus::Column::Status.eq("ON"));
         // Platform operators see everything; tenant scope narrows to the
         // permitted set (empty set for tenant users → empty routes).
-        query = if menu_ids.is_empty() {
+        if menu_ids.is_empty() {
             return Ok(Vec::new());
-        } else {
-            query.filter(crate::admin::data::sys_menus::Column::Id.is_in(menu_ids))
-        };
-        let mut rows = query
+        }
+        // Ancestor closure (issue #30): a role granted only a child page
+        // must still see its parent catalogs, or build_route_tree (attach
+        // from the None root) drops the orphaned child from the navigation.
+        // The closure rides the ON menu set's own parent chains.
+        let all = query
             .all(&self.state.db)
             .await
             .map_err(|e| internal_error(format!("db: {e}")))?;
+        let parents: std::collections::HashMap<i64, Option<i64>> =
+            all.iter().map(|m| (m.id, m.parent_id)).collect();
+        let permitted: std::collections::HashSet<i64> = menu_ids
+            .into_iter()
+            .filter(|id| parents.contains_key(id))
+            .collect();
+        let mut keep = permitted.clone();
+        for id in &permitted {
+            let mut cur = *id;
+            while let Some(parent) = parents.get(&cur).and_then(|p| *p) {
+                if parent == 0 || !keep.insert(parent) {
+                    break;
+                }
+                cur = parent;
+            }
+        }
+        let mut rows: Vec<crate::admin::data::sys_menus::Model> =
+            all.into_iter().filter(|m| keep.contains(&m.id)).collect();
         rows.sort_by_key(|m| m.id);
         Ok(rows)
     }
@@ -185,5 +205,111 @@ impl AdminPortalServiceHandlers for AdminPortalService {
             permissions: codes,
             hidden_fields: payload.hidden_fields,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_orm::{ActiveModelTrait, Set};
+
+    use crate::testsupport::{ctx, test_state};
+
+    async fn plant_navigation() -> (Arc<AppState>, i64) {
+        let state = test_state().await;
+        let db = &state.db;
+        // A catalog and its child page; the role binds ONLY the child.
+        let catalog = crate::admin::data::sys_menus::ActiveModel {
+            id: Set(1),
+            parent_id: Set(None),
+            type_column: Set(Some("CATALOG".into())),
+            path: Set(Some("/cat".into())),
+            name: Set("目录".into()),
+            status: Set(Some("ON".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        let child = crate::admin::data::sys_menus::ActiveModel {
+            id: Set(2),
+            parent_id: Set(Some(catalog.id)),
+            type_column: Set(Some("MENU".into())),
+            path: Set(Some("/cat/child".into())),
+            name: Set("子页".into()),
+            status: Set(Some("ON".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        let perm = crate::admin::data::sys_permissions::ActiveModel {
+            id: Set(10),
+            name: Set("子页权限".into()),
+            code: Set("cat:child:view".into()),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        crate::admin::data::sys_permission_menus::ActiveModel {
+            permission_id: Set(Some(perm.id)),
+            menu_id: Set(Some(child.id)),
+            full_path: Set(Some("/cat/child".into())),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        let role = crate::admin::data::sys_roles::ActiveModel {
+            id: Set(20),
+            name: Set("角色".into()),
+            code: Set("tenant:nav".into()),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        crate::admin::data::sys_role_permissions::ActiveModel {
+            role_id: Set(Some(role.id)),
+            permission_id: Set(Some(perm.id)),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        crate::admin::data::sys_user_roles::ActiveModel {
+            user_id: Set(Some(51)),
+            role_id: Set(Some(role.id)),
+            ..Default::default()
+        }
+        .insert(db)
+        .await
+        .unwrap();
+        (state, 51)
+    }
+
+    /// Issue #30: a role granted only a child page still sees the parent
+    /// catalog, and the child mounts under it in the route tree — the
+    /// ancestor closure runs over the ON menu set's parent chains.
+    #[tokio::test]
+    async fn navigation_includes_ancestors_of_granted_children() {
+        let (state, uid) = plant_navigation().await;
+        let svc = AdminPortalService { state };
+        let resp = svc
+            .get_navigation(ctx(1, uid), pbjson_types::Empty {})
+            .await
+            .unwrap();
+        assert_eq!(resp.items.len(), 1, "the catalog is the single root");
+        let root = &resp.items[0];
+        assert_eq!(root.name.as_deref(), Some("目录"));
+        assert_eq!(
+            root.children
+                .iter()
+                .map(|c| c.name.as_deref())
+                .collect::<Vec<_>>(),
+            vec![Some("子页")],
+            "the granted child mounts under its catalog"
+        );
     }
 }
