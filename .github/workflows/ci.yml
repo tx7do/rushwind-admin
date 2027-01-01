@@ -30,7 +30,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          # llvm-tools-preview is required by cargo-llvm-cov (Linux coverage
+          # report below); harmless to preinstall on the other leg.
+          components: clippy, rustfmt, llvm-tools-preview
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -98,13 +100,34 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Test
+      # The Linux leg gates AND measures in one run: cargo-llvm-cov executes
+      # the same workspace suite under source-based instrumentation and
+      # emits lcov for the Codecov upload below. The Windows leg stays on
+      # plain `cargo test` — a single-OS report avoids Codecov merging two
+      # profiles, and instrumented runs buy nothing on a leg that uploads
+      # nothing.
+      - name: Install cargo-llvm-cov
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Test with coverage (Linux)
+        if: runner.os == 'Linux'
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
         run: cargo test --workspace
 
       - name: Upload coverage reports to Codecov
+        if: runner.os == 'Linux'
         uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+          # Explicit file, no auto-discovery: the last open search happily
+          # "found" the uploader's own checksum signature and reported 0%.
+          files: backend/lcov.info
 
   # The fork artifacts are generated, committed, and gated here: the job
   # re-installs the pinned official plugins, regenerates every artifact
