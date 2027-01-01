@@ -101,6 +101,11 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: Upload coverage reports to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+
   # The fork artifacts are generated, committed, and gated here: the job
   # re-installs the pinned official plugins, regenerates every artifact
   # into a scratch directory, and diffs it against the repo. The admin
