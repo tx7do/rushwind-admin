@@ -350,6 +350,19 @@ impl TenantService {
         wipe!(sys_data_access_audit_logs);
         wipe!(sys_permission_audit_logs);
         wipe!(sys_policy_evaluation_logs);
+        // The workflow, leave-request and notification-rule faces were
+        // missing from the wipe list — their tenant_id dangled after a
+        // purge (the reference cleanup covers every tenant-scoped table,
+        // pinned by TestTenantCleanupCoversAllTenantTables; the
+        // tenant_privacy coverage test pins the same invariant here).
+        wipe!(workflow_definitions);
+        wipe!(workflow_instances);
+        wipe!(workflow_tasks);
+        wipe!(workflow_logs);
+        wipe!(workflow_delegations);
+        wipe!(sys_leave_requests);
+        wipe!(sys_notification_channels);
+        wipe!(sys_notification_rules);
         Ok(())
     }
 }

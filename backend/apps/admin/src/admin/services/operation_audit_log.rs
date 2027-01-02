@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use sea_orm::EntityTrait;
-
 use crate::admin::mapping;
 use crate::admin::state::{db_err, not_found, AppState, StatusError};
 use crate::proto::audit::service::v1::{
@@ -50,10 +48,11 @@ pub struct OperationAuditLogService {
 impl crate::proto::gen::services::OperationAuditLogServiceHandlers for OperationAuditLogService {
     async fn list(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListOperationAuditLogResponse, StatusError> {
-        let repo = crate::admin::data::repos::AuditRepo::new(&self.state.db);
+        let repo =
+            crate::admin::data::repos::AuditRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let (rows, total) = repo.paged_operation(&req).await?;
         Ok(ListOperationAuditLogResponse {
             items: rows.into_iter().map(log_proto).collect(),
@@ -63,18 +62,21 @@ impl crate::proto::gen::services::OperationAuditLogServiceHandlers for Operation
 
     async fn get(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetOperationAuditLogRequest,
     ) -> Result<OperationAuditLog, StatusError> {
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::audit::service::v1::get_operation_audit_log_request::QueryBy
         );
-        let row = crate::admin::data::sys_operation_audit_logs::Entity::find_by_id(id)
-            .one(&self.state.db)
-            .await
-            .map_err(db_err)?
-            .ok_or_else(|| not_found("operation audit log"))?;
+        let viewer = crate::data::from_ctx(&ctx);
+        let row = crate::privacy::find_by_id_scoped::<
+            crate::admin::data::sys_operation_audit_logs::Entity,
+        >(&viewer, id)?
+        .one(&self.state.db)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| not_found("operation audit log"))?;
         Ok(log_proto(row))
     }
 }

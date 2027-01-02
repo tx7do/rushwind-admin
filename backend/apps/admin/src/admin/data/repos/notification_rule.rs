@@ -29,15 +29,20 @@ impl<'a> NotificationRuleRepo<'a> {
 
     /// Tenant viewers see their own rows plus the platform's; platform
     /// (tid 0) and system viewers see everything.
-    fn condition(&self) -> sea_orm::Condition {
-        match self.viewer.tenant_scope() {
-            Some(tid) => sea_orm::Condition::all().add(
+    fn condition(&self) -> Result<sea_orm::Condition, StatusError> {
+        let mut cond = sea_orm::Condition::all();
+        // Tenant viewers also see the platform's rows (tenant 0 / NULL) —
+        // the rule registry shares platform rules downward; the raw id
+        // is the tenant_id_of shape because the strict guard conjunction
+        // cannot express the OR.
+        if let Some(tid) = crate::privacy::tenant_id_of(&self.viewer) {
+            cond = cond.add(
                 SimpleExpr::from(entity::Column::TenantId.eq(tid))
                     .or(entity::Column::TenantId.is_null())
                     .or(entity::Column::TenantId.eq(0)),
-            ),
-            None => sea_orm::Condition::all(),
+            );
         }
+        Ok(cond)
     }
 
     /// Paged listing over the PagingRequest contract: returns (rows, total).
@@ -47,7 +52,7 @@ impl<'a> NotificationRuleRepo<'a> {
     ) -> Result<(Vec<entity::Model>, u64), StatusError> {
         crate::paging::fetch_paged(
             self.db,
-            entity::Entity::find().filter(self.condition()),
+            entity::Entity::find().filter(self.condition()?),
             req,
         )
         .await
@@ -56,7 +61,7 @@ impl<'a> NotificationRuleRepo<'a> {
     /// The row by id under the viewer scope: 404 when absent or foreign.
     pub async fn get_scoped(&self, id: i64) -> Result<entity::Model, StatusError> {
         entity::Entity::find_by_id(id)
-            .filter(self.condition())
+            .filter(self.condition()?)
             .one(self.db)
             .await
             .map_err(db_err)?
@@ -66,7 +71,7 @@ impl<'a> NotificationRuleRepo<'a> {
     /// Soft delete under the viewer scope (the table carries tombstones).
     pub async fn delete_scoped(&self, id: i64) -> Result<(), StatusError> {
         entity::Entity::delete_many()
-            .filter(self.condition().add(entity::Column::Id.eq(id)))
+            .filter(self.condition()?.add(entity::Column::Id.eq(id)))
             .exec(self.db)
             .await
             .map_err(db_err)?;

@@ -30,12 +30,12 @@ impl<'a> WorkflowDefinitionRepo<'a> {
         Self { db, viewer }
     }
 
-    fn condition(&self) -> sea_orm::Condition {
+    fn condition(&self) -> Result<sea_orm::Condition, StatusError> {
         let mut cond = sea_orm::Condition::all().add(entity::Column::DeletedAt.is_null());
-        if let Some(tid) = self.viewer.tenant_scope() {
-            cond = cond.add(entity::Column::TenantId.eq(tid));
+        if let Some(tenant) = crate::privacy::tenant_condition::<entity::Entity>(&self.viewer)? {
+            cond = cond.add(tenant);
         }
-        cond
+        Ok(cond)
     }
 
     /// Paged listing over the PagingRequest contract: returns (rows, total).
@@ -46,7 +46,7 @@ impl<'a> WorkflowDefinitionRepo<'a> {
         crate::paging::fetch_paged(
             self.db,
             entity::Entity::find()
-                .filter(self.condition())
+                .filter(self.condition()?)
                 .order_by_desc(entity::Column::Id),
             req,
         )
@@ -56,7 +56,7 @@ impl<'a> WorkflowDefinitionRepo<'a> {
     /// The row by id under the viewer scope: 404 when absent or foreign.
     pub async fn get_scoped(&self, id: i64) -> Result<entity::Model, StatusError> {
         entity::Entity::find_by_id(id)
-            .filter(self.condition())
+            .filter(self.condition()?)
             .one(self.db)
             .await
             .map_err(db_err)?
@@ -95,7 +95,7 @@ impl<'a> WorkflowDefinitionRepo<'a> {
             .definition_status
             .map_or_else(|| "DRAFT".to_owned(), status_to_db);
         let mut model = entity::ActiveModel {
-            tenant_id: Set(data.tenant_id.or_else(|| self.viewer.tenant_scope())),
+            tenant_id: Set(data.tenant_id),
             code: Set(data.code.clone()),
             version: Set(Some(version)),
             node_config: Set(data.node_config.clone()),
@@ -107,6 +107,10 @@ impl<'a> WorkflowDefinitionRepo<'a> {
             updated_at: Set(Some(now)),
             ..Default::default()
         };
+        // The tenant stamp overrides any payload value for tenant viewers
+        // (a tenant actor cannot create into another tenant by writing
+        // the column); platform/system keep the explicit address.
+        crate::privacy::stamp::<entity::Entity, _>(&self.viewer, &mut model)?;
         if let Some(id) = data.id.filter(|v| *v != 0) {
             model.id = Set(id);
         }
@@ -178,9 +182,8 @@ impl<'a> WorkflowDefinitionRepo<'a> {
         if code.is_empty() {
             return Err(status_error("BAD_REQUEST", "invalid parameter"));
         }
-        let Some(tid) = self.viewer.tenant_scope() else {
-            return Err(status_error("FORBIDDEN", "missing viewer context"));
-        };
+        let tid = crate::privacy::tenant_id_of(&self.viewer)
+            .ok_or_else(|| status_error("FORBIDDEN", "missing viewer context"))?;
 
         let mut query = entity::Entity::find().filter(
             sea_orm::Condition::all()
@@ -234,7 +237,6 @@ pub fn status_from_db(status: &str) -> proto::workflow_definition::DefinitionSta
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin::data::scope::ViewerKind;
     use crate::testsupport::{mem_db, schema};
     use sea_orm::DatabaseConnection;
 
@@ -244,11 +246,12 @@ mod tests {
         db
     }
 
+    /// The pre-privacy helper shape: 0 means the platform viewer.
     fn viewer(tenant_id: i64) -> Viewer {
-        Viewer {
-            kind: ViewerKind::User,
-            user_id: 1,
-            tenant_id,
+        if tenant_id > 0 {
+            Viewer::tenant(tenant_id)
+        } else {
+            Viewer::all()
         }
     }
 

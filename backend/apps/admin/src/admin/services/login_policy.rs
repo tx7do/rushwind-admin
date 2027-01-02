@@ -66,7 +66,7 @@ impl crate::proto::gen::services::LoginPolicyServiceHandlers for LoginPolicyServ
     ) -> Result<ListLoginPolicyResponse, StatusError> {
         let repo = crate::admin::data::repos::LoginPolicyRepo::new(
             &self.state.db,
-            crate::admin::data::Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(ListLoginPolicyResponse {

@@ -12,7 +12,7 @@ use sea_orm::{
 };
 
 use crate::admin::data::repos::UserRepo;
-use crate::admin::data::Viewer;
+use crate::admin::data::sys_users as users;
 use crate::admin::mapping;
 use crate::admin::state::{
     db_err, internal_error, not_found, operator_of, status_error, tenant_of, AppState, StatusError,
@@ -37,7 +37,7 @@ const PLATFORM_SEED_USERNAME: &str = "admin";
 impl UserService {
     /// The viewer-driven repo: tenancy predicates live in the repo, not here.
     fn repo<'a>(&'a self, ctx: &rushwind_http_binding::ctx::RequestContext) -> UserRepo<'a> {
-        UserRepo::new(&self.state.db, Viewer::from_ctx(ctx))
+        UserRepo::new(&self.state.db, crate::data::from_ctx(ctx))
     }
 
     /// The seed-account gate: true when the operator is NOT on the platform
@@ -47,6 +47,27 @@ impl UserService {
         row: &crate::admin::data::sys_users::Model,
     ) -> bool {
         payload.tenant_id != 0 && row.username == PLATFORM_SEED_USERNAME
+    }
+
+    /// The per-tenant identity uniqueness check (email/mobile): explicit
+    /// tenant because the platform admin creates into a judged tenant —
+    /// the viewer scope would be too wide for that judgement.
+    async fn identity_taken(
+        &self,
+        tenant_id: i64,
+        column: users::Column,
+        value: &str,
+    ) -> Result<bool, StatusError> {
+        Ok(crate::admin::data::sys_users::Entity::find()
+            .filter(
+                Condition::all()
+                    .add(users::Column::TenantId.eq(tenant_id))
+                    .add(column.eq(value)),
+            )
+            .one(&self.state.db)
+            .await
+            .map_err(db_err)?
+            .is_some())
     }
 
     async fn find_by_username(
@@ -481,6 +502,25 @@ impl crate::proto::gen::services::UserServiceHandlers for UserService {
             .is_some()
         {
             return Err(status_error("BAD_REQUEST", "username already exists"));
+        }
+        // Email and mobile carry the same per-tenant uniqueness the schema
+        // pins (the unique indexes are the hard net; these checks give
+        // the clean 400 instead of a raw conflict).
+        if let Some(email) = data.email.as_deref().filter(|e| !e.is_empty()) {
+            if self
+                .identity_taken(payload.tenant_id, users::Column::Email, email)
+                .await?
+            {
+                return Err(status_error("BAD_REQUEST", "email already exists"));
+            }
+        }
+        if let Some(mobile) = data.mobile.as_deref().filter(|m| !m.is_empty()) {
+            if self
+                .identity_taken(payload.tenant_id, users::Column::Mobile, mobile)
+                .await?
+            {
+                return Err(status_error("BAD_REQUEST", "mobile already exists"));
+            }
         }
         // The plan USER_LIMIT hard gate: tenant user creation refuses at
         // the cap (the platform has no plan; metering failure is

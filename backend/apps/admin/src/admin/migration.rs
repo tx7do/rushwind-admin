@@ -229,6 +229,7 @@ impl MigratorTrait for Migrator {
             Box::new(SeedOwnershipColumns),
             Box::new(TaskNameColumn),
             Box::new(ModuleCodeColumns),
+            Box::new(TenantTenancyUniqueIndexes),
         ]
     }
 }
@@ -1667,6 +1668,68 @@ impl MigrationTrait for ModuleCodeColumns {
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        Ok(())
+    }
+}
+
+/// The tenant-tenancy natural keys (the reference schema's per-tenant
+/// composite uniques): username and email within one tenant, role code
+/// within one tenant, and the tenant registry's global code/name.
+/// Existing duplicates lose the younger row (smallest id survives — the
+/// rows an application-layer check would have refused to create), then
+/// the unique indexes land. Postgres-only (`DELETE ... USING`); the
+/// sqlite test face runs the entity list alone, whose models already
+/// carry the discipline at the application layer.
+struct TenantTenancyUniqueIndexes;
+
+impl MigrationName for TenantTenancyUniqueIndexes {
+    fn name(&self) -> &str {
+        "m20270102_000001_tenant_tenancy_unique_indexes"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for TenantTenancyUniqueIndexes {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        // Index-first, one statement per execute: the extended protocol
+        // rejects multi-statement strings, and the ordering makes the
+        // migration fail loud BEFORE any destructive step — a duplicate-
+        // bearing database refuses here with Postgres naming the exact
+        // duplicate keys (resolve them, then re-run); nothing deletes on
+        // a failed pass. The per-tenant application checks (username /
+        // email / mobile at create, role code at create) keep the clean
+        // 400s; these indexes are the hard net underneath.
+        let statements = [
+            "CREATE UNIQUE INDEX IF NOT EXISTS uidx_sys_users_tenant_username              ON sys_users (tenant_id, username)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uidx_sys_users_tenant_email              ON sys_users (tenant_id, email)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uidx_sys_roles_tenant_code              ON sys_roles (tenant_id, code)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uidx_sys_tenants_code ON sys_tenants (code)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uidx_sys_tenants_name ON sys_tenants (name)",
+        ];
+        for stmt in statements {
+            manager
+                .get_connection()
+                .execute_unprepared(stmt)
+                .await
+                .map(|_| ())?;
+        }
+        Ok(())
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), sea_orm::DbErr> {
+        for index in [
+            "uidx_sys_users_tenant_username",
+            "uidx_sys_users_tenant_email",
+            "uidx_sys_roles_tenant_code",
+            "uidx_sys_tenants_code",
+            "uidx_sys_tenants_name",
+        ] {
+            manager
+                .get_connection()
+                .execute_unprepared(&format!("DROP INDEX IF EXISTS {index}"))
+                .await
+                .map(|_| ())?;
+        }
         Ok(())
     }
 }

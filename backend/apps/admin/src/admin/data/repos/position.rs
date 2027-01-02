@@ -10,13 +10,8 @@ repo_shell!(tenant PositionRepo, entity);
 
 impl<'a> PositionRepo<'a> {
     pub async fn get_by_id(&self, id: i64) -> Result<entity::Model, StatusError> {
-        let mut query = entity::Entity::find_by_id(id).filter(entity::Column::DeletedAt.is_null());
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = entity::Entity::find_by_id(id)
-                .filter(entity::Column::TenantId.eq(tid))
-                .filter(entity::Column::DeletedAt.is_null());
-        }
-        query
+        crate::privacy::find_by_id_scoped::<entity::Entity>(&self.viewer, id)?
+            .filter(entity::Column::DeletedAt.is_null())
             .one(self.db)
             .await
             .map_err(db_err)?
@@ -24,16 +19,8 @@ impl<'a> PositionRepo<'a> {
     }
 
     pub async fn delete_by_id(&self, id: i64) -> Result<(), StatusError> {
-        if self.viewer.tenant_scope().is_some() {
-            entity::Entity::delete_many()
-                .filter(entity::Column::TenantId.eq(self.viewer.tenant_scope().unwrap_or(0)))
-                .filter(entity::Column::Id.eq(id))
-                .exec(self.db)
-                .await
-                .map_err(db_err)?;
-            return Ok(());
-        }
-        entity::Entity::delete_by_id(id)
+        crate::privacy::delete_by_id_scoped::<entity::Entity>(&self.viewer, id)?
+            .filter(entity::Column::DeletedAt.is_null())
             .exec(self.db)
             .await
             .map_err(db_err)?;
@@ -44,25 +31,27 @@ impl<'a> PositionRepo<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::scope::ViewerKind;
     use crate::data::Viewer;
     use crate::proto::pagination::PagingRequest;
     use crate::testsupport::{mem_db, schema};
     use sea_orm::{ActiveModelTrait, DatabaseBackend, Set};
 
+    /// The pre-privacy helper shape: 0 means the platform viewer.
     fn viewer(tenant_id: i64) -> Viewer {
-        Viewer {
-            kind: ViewerKind::User,
-            user_id: 1,
-            tenant_id,
+        if tenant_id > 0 {
+            Viewer::tenant(tenant_id)
+        } else {
+            Viewer::all()
         }
     }
 
     fn system() -> Viewer {
         Viewer {
-            kind: ViewerKind::System,
-            user_id: 0,
-            tenant_id: 0,
+            tenancy: rushwind_storage::Tenancy::Platform,
+            range: rushwind_storage::DataRange::All,
+            actor_id: None,
+            unit_id: None,
+            subjects: Vec::new(),
         }
     }
 

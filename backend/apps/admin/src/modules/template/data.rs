@@ -53,8 +53,9 @@ impl NoticeRepo<'_> {
         &self,
         id: i64,
     ) -> Result<Option<notices::Model>, crate::admin::state::StatusError> {
+        let cond = self.condition()?;
         notices::Entity::find_by_id(id)
-            .filter(self.condition())
+            .filter(cond)
             .one(self.db)
             .await
             .map_err(crate::admin::state::db_err)

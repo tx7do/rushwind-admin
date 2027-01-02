@@ -1,0 +1,38 @@
+# Classified direct access on registered tenant tables (services/ +
+# modules/). The data layer (src/admin/data/repos + the crate::privacy
+# guards) is the sanctioned home; every entry here carries the reason it
+# stays direct. New files are not on this list — route new faces through
+# the guards.
+admin/services/admin_portal.rs — cross-table navigation/permission assembly reads, tid-scoped per request viewer
+admin/services/ai_agent.rs — app/run relation backfills by own-row ids; guard-scoped reads for the id/list faces
+admin/services/ai_chat.rs — chat chain reads (default provider via System, conversation ownership checks)
+admin/services/ai_conversation.rs — conversation/message relation backfills; explicit-scoped list faces
+admin/services/ai_knowledge.rs — kb/doc relation backfills; guard-scoped reads for id/list faces
+admin/services/ai_message.rs — message-conversation joins (pair-scoped reads)
+admin/services/ai_provider.rs — provider resolution (System default lookup + explicit-scoped list)
+admin/services/authentication/mod.rs — the login chain: pre-auth explicit tenant predicates, the Allow-channel analog
+admin/services/bi_dashboard.rs — dashboard/revision joins and restore ownership checks
+admin/services/dashboard.rs — platform-only aggregate faces (counted/trend reads behind the tid gate)
+admin/services/dict_entry.rs — entry/type join reads and i18n cascade deletes (tenant-filtered)
+admin/services/dict_type.rs — type/entry joins and cascade reads (tenant-filtered)
+admin/services/file/mod.rs — file metadata reads beside the OSS transfer faces (tenant-filtered)
+admin/services/file/transfer.rs — upload/download/transfer metadata writes (claims-stamped)
+admin/services/internal_message.rs — inbox/outbox joins with recipient scoping (tid-conditional)
+admin/services/internal_message_recipient.rs — recipient-row updates under the pair scope
+admin/services/leave_request.rs — leave/approver joins (repo-carried explicit tenant params)
+admin/services/login_policy.rs — login-chain policy evaluation reads (explicit tenant)
+admin/services/mfa.rs — MFA factor reads in the login chain (pre-auth, explicit predicates)
+admin/services/monitor_alert.rs — alert rule reads + pg_stat probes (platform face)
+admin/services/notification_dispatch.rs — dispatch engine under System viewer (rules/ledger writes)
+admin/services/notification_preference.rs — preference upsert (owner-keyed, tenant_id_of scoped)
+admin/services/org_unit.rs — org-tree reads/rebuild (explicit tenant params, in-memory traversal)
+admin/services/permission.rs — permission sync/derive engine (global tables + role bindings, platform face)
+admin/services/plan_quota_watermark.rs — quota watermark aggregates (per-tenant sums, system job)
+admin/services/position.rs — position relation backfills (explicit tenant)
+admin/services/print_template.rs — template resolution (System default lookup + scoped lists)
+admin/services/role.rs — role sync/parent-chain validations (tid-filtered + same-tenant checks)
+admin/services/task.rs — task enqueue/read faces (tenant-stamped writes, tid-filtered reads)
+admin/services/tenant.rs — tenant lifecycle + cleanup_rows wipe (platform face; global table)
+admin/services/user.rs — credential/relation backfills, post-fetch ownership gates (issue #23), identity_taken explicit-tenant dedup
+admin/services/user_profile.rs — profile reads (self + platform views)
+admin/services/workflow_service.rs — definition/instance/task orchestration (repo-carried explicit tenant params)

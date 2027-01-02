@@ -111,12 +111,59 @@ impl ApalisServer {
                     .await
                     .unwrap_or_default();
                 let count = expired.len();
+                let mut frozen = 0usize;
+                let mut expired_n = 0usize;
                 for row in expired {
-                    let mut t: crate::admin::data::sys_tenants::ActiveModel = row.into();
-                    t.status = Set(Some("EXPIRED".into()));
-                    let _ = t.update(db).await;
+                    // The plan's expiry policy decides the landing status:
+                    // READONLY stays ON (the request gate refuses writes
+                    // per request), FREEZE freezes, everything else lands
+                    // EXPIRED — login's ON check then rejects it (the
+                    // BLOCK_LOGIN shape). The reference
+                    // EnforceExpiryPolicies drives the same three-way.
+                    let policy = match row.plan_id {
+                        Some(pid) if pid > 0 => {
+                            crate::admin::data::sys_plans::Entity::find_by_id(pid)
+                                .one(db)
+                                .await
+                                .map_err(|e| e.to_string())?
+                                .and_then(|p| p.expiry_policy)
+                        }
+                        _ => None,
+                    }
+                    .unwrap_or_else(|| "BLOCK_LOGIN".to_owned());
+                    let next = match policy.as_str() {
+                        "READONLY" => None,
+                        "FREEZE" => {
+                            frozen += 1;
+                            Some("FREEZE".to_owned())
+                        }
+                        _ => {
+                            expired_n += 1;
+                            Some("EXPIRED".to_owned())
+                        }
+                    };
+                    if let Some(status) = next {
+                        let mut t: crate::admin::data::sys_tenants::ActiveModel =
+                            row.clone().into();
+                        t.status = Set(Some(status));
+                        let _ = t.update(db).await;
+                        // The expired or frozen tenancy ends immediately:
+                        // every member's live tokens revoke, so the next
+                        // request hits the gate with no credential.
+                        let members =
+                            crate::admin::data::sys_users::Entity::find()
+                                .filter(sea_orm::sea_query::Condition::all().add(
+                                    crate::admin::data::sys_users::Column::TenantId.eq(row.id),
+                                ))
+                                .all(db)
+                                .await
+                                .unwrap_or_default();
+                        for u in members {
+                            state.tokens.revoke_user_token_all_client_types(u.id).await;
+                        }
+                    }
                 }
-                tracing::info!(target: "rushwind.admin.scheduler", count, "tenant_expiry_scan finished");
+                tracing::info!(target: "rushwind.admin.scheduler", count, expired = expired_n, frozen, "tenant_expiry_scan finished");
                 Ok(())
             }
             "audit_log_archive" => {
@@ -303,20 +350,33 @@ pub fn cron_jobs(
             let queue = Arc::clone(&queue);
             Box::pin(async move {
                 use chrono::Timelike as _;
-                use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+                use sea_orm::{ColumnTrait as _, QueryFilter as _};
                 let now = crate::admin::data::now();
                 if now.second() != 0 {
                     return;
                 }
-                let rows = crate::admin::data::sys_tasks::Entity::find()
-                    .filter(
-                        sea_orm::sea_query::Condition::all()
-                            .add(crate::admin::data::sys_tasks::Column::Enable.eq(true))
-                            .add(crate::admin::data::sys_tasks::Column::TypeColumn.eq("PERIODIC")),
-                    )
-                    .all(&state.db)
-                    .await
-                    .unwrap_or_default();
+                // The registered task table resolves through the
+                // privacy registry even on the system face: the system
+                // viewer passes (cross-tenant sweep is the job), but an
+                // unidentified access would refuse outright.
+                let rows = match crate::privacy::find_all_scoped::<
+                    crate::admin::data::sys_tasks::Entity,
+                >(&crate::data::Viewer::system())
+                {
+                    Ok(q) => q
+                        .filter(
+                            sea_orm::sea_query::Condition::all()
+                                .add(crate::admin::data::sys_tasks::Column::Enable.eq(true))
+                                .add(
+                                    crate::admin::data::sys_tasks::Column::TypeColumn
+                                        .eq("PERIODIC"),
+                                ),
+                        )
+                        .all(&state.db)
+                        .await
+                        .unwrap_or_default(),
+                    Err(_) => Vec::new(),
+                };
                 let mut fired: Vec<String> = Vec::new();
                 for row in rows {
                     let Some(s) = row.cron_spec.as_deref() else {

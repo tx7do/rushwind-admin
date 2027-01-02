@@ -12,23 +12,26 @@ repo_shell!(tenant PrintTemplateRepo, entity);
 
 impl<'a> PrintTemplateRepo<'a> {
     /// The scoped row lookup — tenant viewers see own-tenant rows only,
-    /// platform/system viewers any named row.
+    /// platform/system viewers any named row; the registry resolves the
+    /// axis and refuses an unidentified viewer outright.
     pub async fn find_scoped(&self, id: i64) -> Result<Option<entity::Model>, StatusError> {
-        let mut query = entity::Entity::find_by_id(id).filter(entity::Column::DeletedAt.is_null());
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = query.filter(entity::Column::TenantId.eq(tid));
-        }
-        query.one(self.db).await.map_err(db_err)
+        crate::privacy::find_by_id_scoped::<entity::Entity>(&self.viewer, id)?
+            .filter(entity::Column::DeletedAt.is_null())
+            .one(self.db)
+            .await
+            .map_err(db_err)
     }
 
     /// Code uniqueness within the tenant (business-side lookup anchor).
     pub async fn find_by_code(&self, code: &str) -> Result<Option<entity::Model>, StatusError> {
-        let mut query = entity::Entity::find()
-            .filter(entity::Column::DeletedAt.is_null())
-            .filter(entity::Column::Code.eq(code));
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = query.filter(entity::Column::TenantId.eq(tid));
-        }
-        query.one(self.db).await.map_err(db_err)
+        crate::privacy::find_one_scoped::<entity::Entity>(
+            &self.viewer,
+            sea_orm::Condition::all()
+                .add(entity::Column::DeletedAt.is_null())
+                .add(entity::Column::Code.eq(code)),
+        )?
+        .one(self.db)
+        .await
+        .map_err(db_err)
     }
 }

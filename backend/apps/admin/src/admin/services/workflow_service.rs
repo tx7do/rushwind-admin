@@ -18,7 +18,6 @@ use crate::admin::data::repos::{
     WorkflowDefinitionRepo, WorkflowDelegationRepo, WorkflowInstanceRepo, WorkflowLogRepo,
     WorkflowResolverRepo, WorkflowTaskRepo,
 };
-use crate::admin::data::Viewer;
 use crate::admin::state::{operator_of, require_data, status_error, AppState, StatusError};
 use crate::proto::pagination::PagingRequest;
 use crate::proto::workflow::service::v1::{
@@ -133,7 +132,7 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
             .clone()
             .filter(|c| !c.trim().is_empty())
             .ok_or_else(|| status_error("BAD_REQUEST", "code is required"))?;
-        let repo = WorkflowDefinitionRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = WorkflowDefinitionRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         // The version is the server's: the instance store looks the
         // definition back up by (tenant, code, version), so a client-chosen
         // version would break every start.
@@ -152,7 +151,7 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
     ) -> Result<crate::proto::workflow::service::v1::ListWorkflowDefinitionResponse, StatusError>
     {
         let _ = caller_of(&ctx)?;
-        let repo = WorkflowDefinitionRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = WorkflowDefinitionRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(
             crate::proto::workflow::service::v1::ListWorkflowDefinitionResponse {
@@ -177,7 +176,7 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
             None => return Err(status_error("BAD_REQUEST", "id is required")),
         };
         let _ = id;
-        let repo = WorkflowDefinitionRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = WorkflowDefinitionRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         Ok(definition_proto(&repo.get_scoped(id).await?))
     }
 
@@ -216,7 +215,7 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
             ));
         }
 
-        let repo = WorkflowDefinitionRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = WorkflowDefinitionRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let row = repo.get_scoped(req.id).await?;
 
         if content_edit && row.definition_status.as_deref() != Some("DRAFT") {
@@ -282,7 +281,7 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
 
         // The definition must exist and be live; the engine only knows what
         // is stored.
-        let repo = WorkflowDefinitionRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = WorkflowDefinitionRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let def = repo.get_by_code_version(&req.code, req.version).await?;
         if def.definition_status.as_deref() != Some("ENABLED") {
             return Err(status_error("BAD_REQUEST", "definition not enabled"));
@@ -335,7 +334,7 @@ impl crate::proto::gen::services::WorkflowServiceHandlers for WorkflowService {
         if req.code.trim().is_empty() || req.version == 0 {
             return Err(status_error("BAD_REQUEST", "invalid parameter"));
         }
-        let repo = WorkflowDefinitionRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = WorkflowDefinitionRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let def = repo.get_by_code_version(&req.code, req.version).await?;
         if def.definition_status.as_deref() != Some("ENABLED") {
             return Err(status_error("BAD_REQUEST", "definition not enabled"));

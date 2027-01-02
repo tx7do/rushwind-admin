@@ -16,7 +16,6 @@ use std::sync::Arc;
 use sea_orm::{ActiveModelTrait, Set};
 
 use crate::admin::data::repos::NotificationChannelRepo;
-use crate::admin::data::Viewer;
 use crate::admin::mapping;
 use crate::admin::state::{
     db_err, not_found, operator_of, require_data, require_tenant_or_platform_admin, status_error,
@@ -341,7 +340,7 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         require_tenant_or_platform_admin(&payload, "notification rules")?;
         let repo = crate::admin::data::repos::NotificationRuleRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(ListNotificationRuleResponse {
@@ -362,7 +361,7 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         }
         let repo = crate::admin::data::repos::NotificationRuleRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         Ok(rule_proto(repo.get_scoped(req.id).await?))
     }
@@ -379,7 +378,7 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         validate_webhook_channel(&self.state, &payload, &data).await?;
         let repo = crate::admin::data::repos::NotificationRuleRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let mut a = crate::admin::data::sys_notification_rules::ActiveModel {
             // Tenant stamping: a tenant admin lands on their own tenant;
@@ -423,7 +422,7 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         let data = require_data(req.data)?;
         let repo = crate::admin::data::repos::NotificationRuleRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let row = repo.get_scoped(req.id).await?;
         let tenant_id = row.tenant_id.unwrap_or(0);
@@ -499,7 +498,7 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         require_tenant_or_platform_admin(&payload, "notification rules")?;
         let repo = crate::admin::data::repos::NotificationRuleRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         repo.get_scoped(req.id).await?;
         repo.delete_scoped(req.id).await?;
@@ -515,7 +514,7 @@ impl crate::proto::gen::services::NotificationRuleServiceHandlers for Notificati
         require_tenant_or_platform_admin(&payload, "notification rules")?;
         let repo = crate::admin::data::repos::NotificationRuleRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let rule = repo.get_scoped(req.id).await?;
         if !rule.is_enabled.unwrap_or(false) {

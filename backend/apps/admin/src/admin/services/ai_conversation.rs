@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, Set};
 
-use crate::admin::data::Viewer;
 use crate::admin::state::{db_err, not_found, operator_of, AppState, StatusError};
 use crate::proto::ai::service::v1::{
     AiConversation, DeleteAiConversationRequest, GetAiConversationRequest,
@@ -45,7 +44,7 @@ impl crate::proto::gen::services::AiConversationServiceHandlers for AiConversati
     ) -> Result<ListAiConversationResponse, StatusError> {
         let repo = crate::admin::data::repos::AiConversationRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(ListAiConversationResponse {
@@ -61,7 +60,7 @@ impl crate::proto::gen::services::AiConversationServiceHandlers for AiConversati
     ) -> Result<AiConversation, StatusError> {
         let repo = crate::admin::data::repos::AiConversationRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let id = crate::query_by_id!(
             req.query_by,
@@ -83,7 +82,7 @@ impl crate::proto::gen::services::AiConversationServiceHandlers for AiConversati
         let _payload = operator_of(&ctx)?;
         let repo = crate::admin::data::repos::AiConversationRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let row = repo
             .find_scoped(req.id)
@@ -111,7 +110,7 @@ impl crate::proto::gen::services::AiConversationServiceHandlers for AiConversati
         );
         let repo = crate::admin::data::repos::AiConversationRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         repo.find_scoped(id)
             .await?

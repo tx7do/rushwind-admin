@@ -69,7 +69,7 @@ impl AccessKeyServiceHandlers for AccessKeyService {
         let _payload = crate::admin::state::operator_of(&ctx)?;
         let repo = crate::admin::data::repos::AccessKeyRepo::new(
             &self.state.db,
-            crate::admin::data::Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(ListAccessKeyResponse {
@@ -86,7 +86,7 @@ impl AccessKeyServiceHandlers for AccessKeyService {
         let payload = crate::admin::state::operator_of(&ctx)?;
         let repo = crate::admin::data::repos::AccessKeyRepo::new(
             &self.state.db,
-            crate::admin::data::Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let row = match req.query_by {
             Some(crate::proto::access_key::service::v1::get_access_key_request::QueryBy::Id(
@@ -146,7 +146,7 @@ impl AccessKeyServiceHandlers for AccessKeyService {
         let payload = crate::admin::state::operator_of(&ctx)?;
         let repo = crate::admin::data::repos::AccessKeyRepo::new(
             &self.state.db,
-            crate::admin::data::Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let mut active: crate::admin::data::sys_access_keys::ActiveModel =
             repo.get_by_id(req.id).await?.into();
@@ -177,7 +177,7 @@ impl AccessKeyServiceHandlers for AccessKeyService {
         let _payload = crate::admin::state::operator_of(&ctx)?;
         let repo = crate::admin::data::repos::AccessKeyRepo::new(
             &self.state.db,
-            crate::admin::data::Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         repo.get_by_id(req.id).await?;
         repo.delete_by_id(req.id).await?;
@@ -192,7 +192,7 @@ impl AccessKeyServiceHandlers for AccessKeyService {
         let payload = crate::admin::state::operator_of(&ctx)?;
         let repo = crate::admin::data::repos::AccessKeyRepo::new(
             &self.state.db,
-            crate::admin::data::Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let secret = new_secret();
         let mut active: crate::admin::data::sys_access_keys::ActiveModel =
@@ -226,7 +226,7 @@ impl AccessKeyServiceHandlers for AccessKeyService {
         }
         let row = crate::admin::data::repos::AccessKeyRepo::new(
             &self.state.db,
-            crate::admin::data::Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         )
         .find_by_access_key(&req.access_key.clone())
         .await?;

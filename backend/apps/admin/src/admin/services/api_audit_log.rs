@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use sea_orm::EntityTrait;
-
 use crate::admin::state::{db_err, not_found, AppState, StatusError};
 use crate::proto::audit::service::v1::{
     ApiAuditLog, GetApiAuditLogRequest, ListApiAuditLogResponse,
@@ -52,10 +50,11 @@ pub struct ApiAuditLogService {
 impl crate::proto::gen::services::ApiAuditLogServiceHandlers for ApiAuditLogService {
     async fn list(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListApiAuditLogResponse, StatusError> {
-        let repo = crate::admin::data::repos::AuditRepo::new(&self.state.db);
+        let repo =
+            crate::admin::data::repos::AuditRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let (rows, total) = repo.paged_api(&req).await?;
         Ok(ListApiAuditLogResponse {
             items: rows.into_iter().map(log_proto).collect(),
@@ -65,18 +64,21 @@ impl crate::proto::gen::services::ApiAuditLogServiceHandlers for ApiAuditLogServ
 
     async fn get(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetApiAuditLogRequest,
     ) -> Result<ApiAuditLog, StatusError> {
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::audit::service::v1::get_api_audit_log_request::QueryBy
         );
-        let row = crate::admin::data::sys_api_audit_logs::Entity::find_by_id(id)
-            .one(&self.state.db)
-            .await
-            .map_err(db_err)?
-            .ok_or_else(|| not_found("api audit log"))?;
+        let viewer = crate::data::from_ctx(&ctx);
+        let row = crate::privacy::find_by_id_scoped::<
+            crate::admin::data::sys_api_audit_logs::Entity,
+        >(&viewer, id)?
+        .one(&self.state.db)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| not_found("api audit log"))?;
         Ok(log_proto(row))
     }
 }

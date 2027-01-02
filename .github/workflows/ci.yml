@@ -74,6 +74,13 @@ jobs:
 
       # The admin menu manifest must match the menu-visible static routes of
       # all three frontends (hidden auxiliary routes excluded).
+      # The tenant-privacy drift gate: direct statement access on the
+      # registered tenant tables stays confined to the data layer and the
+      # classified allowlist (scripts/privacy-drift-allowlist.txt) — a new
+      # face outside it fails the build.
+      - name: Tenant privacy drift gate
+        run: bash scripts/privacy-drift.sh
+
       - name: Menu manifest drift gate
         run: |
           if command -v python3 >/dev/null 2>&1; then

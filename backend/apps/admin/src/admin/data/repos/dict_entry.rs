@@ -21,11 +21,14 @@ impl<'a> DictEntryRepo<'a> {
         Self { db, viewer }
     }
 
-    fn condition(&self) -> Condition {
-        match self.viewer.tenant_scope() {
-            Some(tid) => Condition::all().add(sys_dict_entries::Column::TenantId.eq(tid)),
-            None => Condition::all(),
+    fn condition(&self) -> Result<Condition, StatusError> {
+        let mut cond = Condition::all();
+        if let Some(tenant) =
+            crate::privacy::tenant_condition::<sys_dict_entries::Entity>(&self.viewer)?
+        {
+            cond = cond.add(tenant);
         }
+        Ok(cond)
     }
 
     /// Paged listing over the PagingRequest contract: returns (rows, total).
@@ -36,7 +39,7 @@ impl<'a> DictEntryRepo<'a> {
         crate::admin::paging::fetch_paged(
             self.db,
             sys_dict_entries::Entity::find()
-                .filter(self.condition())
+                .filter(self.condition()?)
                 .order_by_asc(sys_dict_entries::Column::SortOrder),
             req,
         )

@@ -47,7 +47,7 @@ pub use rbac::{
     sys_permissions, sys_role_field_permissions, sys_role_metadata, sys_role_org_units,
     sys_role_permissions, sys_roles,
 };
-pub use scope::{Viewer, ViewerKind};
+pub use scope::{from_ctx, Viewer};
 pub use workflow::{
     sys_leave_requests, workflow_definitions, workflow_delegations, workflow_instances,
     workflow_logs, workflow_tasks, workflow_tokens,

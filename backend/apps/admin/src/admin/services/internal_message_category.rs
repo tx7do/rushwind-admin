@@ -64,7 +64,7 @@ impl crate::proto::gen::services::InternalMessageCategoryServiceHandlers
         req: GetInternalMessageCategoryRequest,
     ) -> Result<InternalMessageCategory, StatusError> {
         let id = crate::query_by_id!(req.query_by, GetQueryBy);
-        let scope = crate::admin::data::Viewer::from_ctx(&ctx).tenant_scope();
+        let scope = crate::privacy::tenant_id_of(&crate::data::from_ctx(&ctx));
         let repo = crate::admin::data::repos::InternalMessageCategoryRepo::new(&self.state.db);
         let row = repo
             .find_scoped(id, scope)
@@ -104,7 +104,7 @@ impl crate::proto::gen::services::InternalMessageCategoryServiceHandlers
         req: crate::proto::internal_message::service::v1::UpdateInternalMessageCategoryRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
-        let scope = crate::admin::data::Viewer::from_ctx(&ctx).tenant_scope();
+        let scope = crate::privacy::tenant_id_of(&crate::data::from_ctx(&ctx));
         let repo = crate::admin::data::repos::InternalMessageCategoryRepo::new(&self.state.db);
         let row = repo
             .find_scoped(req.id, scope)
@@ -141,7 +141,7 @@ impl crate::proto::gen::services::InternalMessageCategoryServiceHandlers
         req: crate::proto::internal_message::service::v1::DeleteInternalMessageCategoryRequest,
     ) -> Result<Empty, StatusError> {
         let id = crate::query_by_id!(req.query_by, DeleteQueryBy);
-        let scope = crate::admin::data::Viewer::from_ctx(&ctx).tenant_scope();
+        let scope = crate::privacy::tenant_id_of(&crate::data::from_ctx(&ctx));
         let repo = crate::admin::data::repos::InternalMessageCategoryRepo::new(&self.state.db);
         repo.delete_scoped(id, scope).await?;
         Ok(Empty {})

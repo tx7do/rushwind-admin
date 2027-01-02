@@ -121,7 +121,9 @@ pub(crate) async fn test_state_with_db(db: DatabaseConnection) -> Arc<AppState> 
         // HS256 test key: the default keyless face cannot mint — login-chain
         // tests (progressive captcha et al) need a working mint face.
         jwt: rushwind_authn_jwt::JwtAuthenticator::new(
-            rushwind_authn_jwt::JwtOptions::default().with_key(b"admin-api-test-secret"),
+            rushwind_authn_jwt::JwtOptions::default()
+                .with_key(b"admin-api-test-secret")
+                .unwrap(),
         ),
         tokens: crate::admin::token::TokenStore::new(redis, 3600, 86_400),
         hub: crate::server::sse::Hub::default(),

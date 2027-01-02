@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use sea_orm::{ActiveModelTrait, EntityTrait, Set};
 
-use crate::admin::data::Viewer;
 use crate::admin::state::{db_err, operator_of, require_data, status_error, AppState, StatusError};
 use crate::proto::bi::service::v1::{
     BiDashboard, BiDashboardRevision, CopyBiDashboardRequest, CreateBiDashboardRequest,
@@ -120,8 +119,10 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListBiDashboardResponse, StatusError> {
-        let repo =
-            crate::admin::data::repos::BiDashboardRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::BiDashboardRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(ListBiDashboardResponse {
             items: rows.into_iter().map(dash_proto).collect(),
@@ -134,8 +135,10 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetBiDashboardRequest,
     ) -> Result<BiDashboard, StatusError> {
-        let repo =
-            crate::admin::data::repos::BiDashboardRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::BiDashboardRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         let row = match req.query_by {
             Some(crate::proto::bi::service::v1::get_bi_dashboard_request::QueryBy::Id(id)) => {
                 repo.find_scoped(id).await?
@@ -153,8 +156,10 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
         let data = require_data(req.data)?;
-        let repo =
-            crate::admin::data::repos::BiDashboardRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::BiDashboardRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         if let Some(code) = data.code.as_deref().filter(|c| !c.is_empty()) {
             if repo.find_by_code(code).await?.is_some() {
                 return Err(status_error("CONFLICT", "dashboard code already exists"));
@@ -185,8 +190,10 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
         let data = require_data(req.data)?;
-        let repo =
-            crate::admin::data::repos::BiDashboardRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::BiDashboardRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         let row = repo
             .find_scoped(req.id)
             .await?
@@ -229,7 +236,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
 
         let revisions = crate::admin::data::repos::BiDashboardRevisionRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         if let Err(serr) = revisions
             .create(
@@ -262,8 +269,10 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
             req.query_by,
             crate::proto::bi::service::v1::delete_bi_dashboard_request::QueryBy
         );
-        let repo =
-            crate::admin::data::repos::BiDashboardRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::BiDashboardRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         let row = repo
             .find_scoped(id)
             .await?
@@ -282,7 +291,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
         // Snapshots cascade with the main-table delete (SeaORM has no DB-level cascade; explicit along the row)
         crate::admin::data::repos::BiDashboardRevisionRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         )
         .delete_for_dashboard(id)
         .await?;
@@ -298,8 +307,10 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
         req: CopyBiDashboardRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
-        let repo =
-            crate::admin::data::repos::BiDashboardRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::BiDashboardRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         let source = repo
             .find_scoped(req.id)
             .await?
@@ -358,7 +369,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
         }
         let repo = crate::admin::data::repos::BiDashboardRevisionRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let (rows, total) = repo
             .list_paged(
@@ -385,7 +396,7 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
         let payload = operator_of(&ctx)?;
         let revisions = crate::admin::data::repos::BiDashboardRevisionRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let revision = revisions
             .find_scoped(req.id)
@@ -396,8 +407,10 @@ impl crate::proto::gen::services::BiDashboardServiceHandlers for BiDashboardServ
             return Err(crate::admin::state::not_found("bi dashboard"));
         }
 
-        let repo =
-            crate::admin::data::repos::BiDashboardRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::BiDashboardRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         let current = repo
             .find_scoped(dashboard_id)
             .await?

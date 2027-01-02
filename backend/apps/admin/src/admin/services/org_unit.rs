@@ -282,7 +282,7 @@ impl crate::proto::gen::services::OrgUnitServiceHandlers for OrgUnitService {
             req.query_by,
             crate::proto::identity::service::v1::get_org_unit_request::QueryBy
         );
-        let scope = crate::admin::data::Viewer::from_ctx(&ctx).tenant_scope();
+        let scope = crate::privacy::tenant_id_of(&crate::data::from_ctx(&ctx));
         let repo = crate::admin::data::repos::OrgUnitRepo::new(&self.state.db);
         let row = repo
             .find_scoped(id, scope)
@@ -341,7 +341,7 @@ impl crate::proto::gen::services::OrgUnitServiceHandlers for OrgUnitService {
         req: UpdateOrgUnitRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
-        let scope = crate::admin::data::Viewer::from_ctx(&ctx).tenant_scope();
+        let scope = crate::privacy::tenant_id_of(&crate::data::from_ctx(&ctx));
         let repo = crate::admin::data::repos::OrgUnitRepo::new(&self.state.db);
         let row = repo
             .find_scoped(req.id, scope)
@@ -430,7 +430,7 @@ impl crate::proto::gen::services::OrgUnitServiceHandlers for OrgUnitService {
         req: DeleteOrgUnitRequest,
     ) -> Result<Empty, StatusError> {
         let _ = operator_of(&ctx)?;
-        let scope = crate::admin::data::Viewer::from_ctx(&ctx).tenant_scope();
+        let scope = crate::privacy::tenant_id_of(&crate::data::from_ctx(&ctx));
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::identity::service::v1::delete_org_unit_request::QueryBy

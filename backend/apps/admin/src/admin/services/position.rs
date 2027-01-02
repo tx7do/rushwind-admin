@@ -87,7 +87,7 @@ impl crate::proto::gen::services::PositionServiceHandlers for PositionService {
     ) -> Result<ListPositionResponse, StatusError> {
         let repo = crate::admin::data::repos::PositionRepo::new(
             &self.state.db,
-            crate::admin::data::Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let (rows, total) = repo.paged_list(&req).await?;
         let mut items: Vec<Position> = rows.into_iter().map(position_proto).collect();

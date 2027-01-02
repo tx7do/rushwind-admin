@@ -15,7 +15,6 @@ use std::sync::Arc;
 
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 
-use crate::admin::data::Viewer;
 use crate::admin::state::{
     db_err, not_found, operator_of, require_data, status_error, AppState, StatusError,
 };
@@ -109,11 +108,9 @@ impl AiKnowledgeBaseService {
         ctx: &rushwind_http_binding::ctx::RequestContext,
         id: i64,
     ) -> Result<crate::admin::data::sys_ai_knowledge_bases::Model, StatusError> {
-        let mut query = crate::admin::data::sys_ai_knowledge_bases::Entity::find_by_id(id);
-        if let Some(tid) = Viewer::from_ctx(ctx).tenant_scope() {
-            query =
-                query.filter(crate::admin::data::sys_ai_knowledge_bases::Column::TenantId.eq(tid));
-        }
+        let query = crate::privacy::find_by_id_scoped::<
+            crate::admin::data::sys_ai_knowledge_bases::Entity,
+        >(&crate::data::from_ctx(ctx), id)?;
         query
             .one(&self.state.db)
             .await
@@ -346,11 +343,9 @@ impl crate::proto::gen::services::AiKnowledgeBaseServiceHandlers for AiKnowledge
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListAiKnowledgeBaseResponse, StatusError> {
-        let mut query = crate::admin::data::sys_ai_knowledge_bases::Entity::find();
-        if let Some(tid) = Viewer::from_ctx(&ctx).tenant_scope() {
-            query =
-                query.filter(crate::admin::data::sys_ai_knowledge_bases::Column::TenantId.eq(tid));
-        }
+        let query = crate::privacy::find_all_scoped::<
+            crate::admin::data::sys_ai_knowledge_bases::Entity,
+        >(&crate::data::from_ctx(&ctx))?;
         let (rows, total) = crate::admin::paging::fetch_paged(&self.state.db, query, &req).await?;
         Ok(ListAiKnowledgeBaseResponse {
             items: rows.into_iter().map(base_proto).collect(),

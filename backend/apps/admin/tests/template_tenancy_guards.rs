@@ -42,8 +42,9 @@ fn repo_get_carries_the_viewer_predicate() {
         .expect("the tenant-scoped get must exist");
     let body = &get[..get.find("}").unwrap_or(get.len())];
     assert!(
-        body.contains(".filter(self.condition())"),
-        "repo get must filter by the viewer predicate, got:\n{body}"
+        body.contains("let cond = self.condition()?;") && body.contains(".filter(cond)"),
+        "repo get must resolve the condition through the privacy guard, got:
+{body}"
     );
 }
 

@@ -516,7 +516,9 @@ async fn harness_state() -> (Arc<AppState>, String) {
     // gate needs.
     let jwt = || {
         rushwind_authn_jwt::JwtAuthenticator::new(
-            rushwind_authn_jwt::JwtOptions::default().with_key(b"freeze-hunter-secret"),
+            rushwind_authn_jwt::JwtOptions::default()
+                .with_key(b"freeze-hunter-secret")
+                .unwrap(),
         )
     };
 

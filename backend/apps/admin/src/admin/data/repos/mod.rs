@@ -55,28 +55,32 @@ macro_rules! repo_shell {
                 Self { db, viewer }
             }
 
-            /// The tenancy predicate: tenant viewers are constrained,
-            /// platform/system viewers see all rows. Soft-deleted rows are
-            /// invisible on every listing face (every shell-covered table
-            /// carries `deleted_at`; restoring one is a future, explicit
-            /// recycle-bin face — see issue #3).
-            fn condition(&self) -> sea_orm::Condition {
+            /// The tenancy predicate resolves through the privacy
+            /// registry (a tenant viewer is constrained, platform/system
+            /// viewers see all rows, and a viewer with no identity is a
+            /// server fault — the guard fails closed). Soft-deleted rows
+            /// stay invisible on every listing face (every shell-covered
+            /// table carries `deleted_at`; restoring one is a future,
+            /// explicit recycle-bin face — see issue #3).
+            fn condition(&self) -> Result<sea_orm::Condition, $crate::state::StatusError> {
                 use sea_orm::ColumnTrait as _;
-                match self.viewer.tenant_scope() {
-                    Some(tid) => sea_orm::Condition::all()
-                        .add($entity::Column::TenantId.eq(tid))
-                        .add($entity::Column::DeletedAt.is_null()),
-                    None => sea_orm::Condition::all()
-                        .add($entity::Column::DeletedAt.is_null()),
+                let mut cond = sea_orm::Condition::all()
+                    .add($entity::Column::DeletedAt.is_null());
+                if let Some(tenant) =
+                    $crate::privacy::tenant_condition::<$entity::Entity>(&self.viewer)?
+                {
+                    cond = cond.add(tenant);
                 }
+                Ok(cond)
             }
 
             /// Unpaged listing.
             pub async fn list(
                 &self,
             ) -> Result<Vec<$entity::Model>, $crate::state::StatusError> {
+                let cond = self.condition()?;
                 $entity::Entity::find()
-                    .filter(self.condition())
+                    .filter(cond)
                     .all(self.db)
                     .await
                     .map_err($crate::state::db_err)
@@ -87,9 +91,10 @@ macro_rules! repo_shell {
                 &self,
                 req: &$crate::proto::pagination::PagingRequest,
             ) -> Result<(Vec<$entity::Model>, u64), $crate::state::StatusError> {
+                let cond = self.condition()?;
                 $crate::paging::fetch_paged(
                     self.db,
-                    $entity::Entity::find().filter(self.condition()),
+                    $entity::Entity::find().filter(cond),
                     req,
                 )
                 .await

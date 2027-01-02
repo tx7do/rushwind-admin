@@ -10,13 +10,8 @@ repo_shell!(tenant AccessKeyRepo, entity);
 
 impl<'a> AccessKeyRepo<'a> {
     pub async fn get_by_id(&self, id: i64) -> Result<entity::Model, StatusError> {
-        let mut query = entity::Entity::find_by_id(id).filter(entity::Column::DeletedAt.is_null());
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = entity::Entity::find_by_id(id)
-                .filter(entity::Column::TenantId.eq(tid))
-                .filter(entity::Column::DeletedAt.is_null());
-        }
-        query
+        crate::privacy::find_by_id_scoped::<entity::Entity>(&self.viewer, id)?
+            .filter(entity::Column::DeletedAt.is_null())
             .one(self.db)
             .await
             .map_err(db_err)?
@@ -24,16 +19,8 @@ impl<'a> AccessKeyRepo<'a> {
     }
 
     pub async fn delete_by_id(&self, id: i64) -> Result<(), StatusError> {
-        if self.viewer.tenant_scope().is_some() {
-            entity::Entity::delete_many()
-                .filter(entity::Column::TenantId.eq(self.viewer.tenant_scope().unwrap_or(0)))
-                .filter(entity::Column::Id.eq(id))
-                .exec(self.db)
-                .await
-                .map_err(db_err)?;
-            return Ok(());
-        }
-        entity::Entity::delete_by_id(id)
+        crate::privacy::delete_by_id_scoped::<entity::Entity>(&self.viewer, id)?
+            .filter(entity::Column::DeletedAt.is_null())
             .exec(self.db)
             .await
             .map_err(db_err)?;

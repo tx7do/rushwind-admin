@@ -108,11 +108,12 @@ impl<'a> UserRepo<'a> {
         Self { db, viewer }
     }
 
-    fn tenant_condition(&self) -> Condition {
-        match self.viewer.tenant_scope() {
-            Some(tid) => Condition::all().add(users::Column::TenantId.eq(tid)),
-            None => Condition::all(),
+    fn tenant_condition(&self) -> Result<Condition, StatusError> {
+        let mut cond = Condition::all();
+        if let Some(tenant) = crate::privacy::tenant_condition::<users::Entity>(&self.viewer)? {
+            cond = cond.add(tenant);
         }
+        Ok(cond)
     }
 
     /// Paged listing within one explicit tenant, newest first:
@@ -191,20 +192,16 @@ impl<'a> UserRepo<'a> {
             .unwrap_or_default())
     }
 
-    pub async fn count(&self) -> u64 {
-        users::Entity::find()
-            .filter(self.tenant_condition())
+    pub async fn count(&self) -> Result<u64, StatusError> {
+        Ok(users::Entity::find()
+            .filter(self.tenant_condition()?)
             .count(self.db)
             .await
-            .unwrap_or(0)
+            .unwrap_or(0))
     }
 
     pub async fn get_by_id(&self, id: i64) -> Result<users::Model, StatusError> {
-        let mut query = users::Entity::find_by_id(id);
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = users::Entity::find_by_id(id).filter(users::Column::TenantId.eq(tid));
-        }
-        query
+        crate::privacy::find_by_id_scoped::<users::Entity>(&self.viewer, id)?
             .one(self.db)
             .await
             .map_err(db_err)?
@@ -217,7 +214,7 @@ impl<'a> UserRepo<'a> {
     ) -> Result<Option<users::Model>, StatusError> {
         users::Entity::find()
             .filter(
-                self.tenant_condition()
+                self.tenant_condition()?
                     .add(users::Column::Username.eq(username)),
             )
             .one(self.db)
@@ -227,7 +224,7 @@ impl<'a> UserRepo<'a> {
 
     pub async fn get_by_email(&self, email: &str) -> Result<Option<users::Model>, StatusError> {
         users::Entity::find()
-            .filter(self.tenant_condition().add(users::Column::Email.eq(email)))
+            .filter(self.tenant_condition()?.add(users::Column::Email.eq(email)))
             .one(self.db)
             .await
             .map_err(db_err)
@@ -236,7 +233,7 @@ impl<'a> UserRepo<'a> {
     pub async fn get_by_mobile(&self, mobile: &str) -> Result<Vec<users::Model>, StatusError> {
         users::Entity::find()
             .filter(
-                self.tenant_condition()
+                self.tenant_condition()?
                     .add(users::Column::Mobile.eq(mobile)),
             )
             .all(self.db)
@@ -299,9 +296,9 @@ impl<'a> UserRepo<'a> {
         req: NewUser<'a>,
         operator_id: i64,
     ) -> Result<users::Model, StatusError> {
-        let tenant_id = self.viewer.stamp_tenant(None);
+        let tenant_id = crate::privacy::stamp_or_zero::<users::Entity>(&self.viewer)?;
         users::ActiveModel {
-            tenant_id: Set(tenant_id),
+            tenant_id: Set(Some(tenant_id)),
             username: Set(req.username.to_string()),
             nickname: Set(req.nickname.map(String::from)),
             realname: Set(req.realname.map(String::from)),

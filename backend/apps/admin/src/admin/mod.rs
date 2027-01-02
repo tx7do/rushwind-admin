@@ -20,6 +20,7 @@ pub mod menu_manifest;
 pub mod migration;
 pub mod paging;
 pub mod policy;
+pub mod privacy;
 pub mod ratelimit;
 pub mod seed;
 pub mod server;

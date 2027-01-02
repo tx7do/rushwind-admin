@@ -21,16 +21,17 @@ impl<'a> RoleRepo<'a> {
         Self { db, viewer }
     }
 
-    fn condition(&self) -> Condition {
-        match self.viewer.tenant_scope() {
-            Some(tid) => Condition::all().add(roles::Column::TenantId.eq(tid)),
-            None => Condition::all(),
+    fn condition(&self) -> Result<Condition, StatusError> {
+        let mut cond = Condition::all();
+        if let Some(tenant) = crate::privacy::tenant_condition::<roles::Entity>(&self.viewer)? {
+            cond = cond.add(tenant);
         }
+        Ok(cond)
     }
 
     pub async fn list(&self) -> Result<Vec<roles::Model>, StatusError> {
         roles::Entity::find()
-            .filter(self.condition())
+            .filter(self.condition()?)
             .order_by_asc(roles::Column::SortOrder)
             .all(self.db)
             .await
@@ -45,7 +46,7 @@ impl<'a> RoleRepo<'a> {
         crate::admin::paging::fetch_paged(
             self.db,
             roles::Entity::find()
-                .filter(self.condition())
+                .filter(self.condition()?)
                 .order_by_asc(roles::Column::SortOrder),
             req,
         )
@@ -53,11 +54,7 @@ impl<'a> RoleRepo<'a> {
     }
 
     pub async fn get_by_id(&self, id: i64) -> Result<roles::Model, StatusError> {
-        let mut query = roles::Entity::find_by_id(id);
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = roles::Entity::find_by_id(id).filter(roles::Column::TenantId.eq(tid));
-        }
-        query
+        crate::privacy::find_by_id_scoped::<roles::Entity>(&self.viewer, id)?
             .one(self.db)
             .await
             .map_err(db_err)?
@@ -66,7 +63,7 @@ impl<'a> RoleRepo<'a> {
 
     pub async fn get_by_code(&self, code: &str) -> Result<Option<roles::Model>, StatusError> {
         roles::Entity::find()
-            .filter(self.condition().add(roles::Column::Code.eq(code)))
+            .filter(self.condition()?.add(roles::Column::Code.eq(code)))
             .one(self.db)
             .await
             .map_err(db_err)
@@ -93,8 +90,9 @@ impl<'a> RoleRepo<'a> {
         role_type: &str,
         operator_id: i64,
     ) -> Result<roles::Model, StatusError> {
+        let tenant_id = crate::privacy::stamp_or_zero::<roles::Entity>(&self.viewer)?;
         roles::ActiveModel {
-            tenant_id: Set(self.viewer.stamp_tenant(None)),
+            tenant_id: Set(Some(tenant_id)),
             name: Set(name.to_string()),
             code: Set(code.to_string()),
             type_column: Set(Some(role_type.to_string())),

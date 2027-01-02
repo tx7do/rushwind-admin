@@ -4,8 +4,6 @@
 
 use std::sync::Arc;
 
-use sea_orm::EntityTrait;
-
 use crate::admin::state::{db_err, not_found, AppState, StatusError};
 use crate::proto::pagination::PagingRequest;
 use crate::proto::permission::service::v1::{
@@ -44,10 +42,11 @@ impl crate::proto::gen::services::PolicyEvaluationLogServiceHandlers
 {
     async fn list(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListPolicyEvaluationLogResponse, StatusError> {
-        let repo = crate::admin::data::repos::AuditRepo::new(&self.state.db);
+        let repo =
+            crate::admin::data::repos::AuditRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let (rows, total) = repo.paged_policy_evaluation(&req).await?;
         Ok(ListPolicyEvaluationLogResponse {
             items: rows.into_iter().map(log_proto).collect(),
@@ -57,18 +56,21 @@ impl crate::proto::gen::services::PolicyEvaluationLogServiceHandlers
 
     async fn get(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetPolicyEvaluationLogRequest,
     ) -> Result<PolicyEvaluationLog, StatusError> {
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::permission::service::v1::get_policy_evaluation_log_request::QueryBy
         );
-        let row = crate::admin::data::sys_policy_evaluation_logs::Entity::find_by_id(id)
-            .one(&self.state.db)
-            .await
-            .map_err(db_err)?
-            .ok_or_else(|| not_found("policy evaluation log"))?;
+        let viewer = crate::data::from_ctx(&ctx);
+        let row = crate::privacy::find_by_id_scoped::<
+            crate::admin::data::sys_policy_evaluation_logs::Entity,
+        >(&viewer, id)?
+        .one(&self.state.db)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| not_found("policy evaluation log"))?;
         Ok(log_proto(row))
     }
 }

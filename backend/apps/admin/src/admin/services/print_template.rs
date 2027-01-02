@@ -98,7 +98,7 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
     ) -> Result<ListPrintTemplateResponse, StatusError> {
         let repo = crate::admin::data::repos::PrintTemplateRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(ListPrintTemplateResponse {
@@ -114,7 +114,7 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
     ) -> Result<PrintTemplate, StatusError> {
         let repo = crate::admin::data::repos::PrintTemplateRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let row = match req.query_by {
             Some(crate::proto::print::service::v1::get_print_template_request::QueryBy::Id(id)) => {
@@ -135,7 +135,7 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
         let data = require_data(req.data)?;
         let repo = crate::admin::data::repos::PrintTemplateRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         if let Some(code) = data.code.as_deref().filter(|c| !c.is_empty()) {
             if repo.find_by_code(code).await?.is_some() {
@@ -167,7 +167,7 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
         let data = require_data(req.data)?;
         let repo = crate::admin::data::repos::PrintTemplateRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let row = repo
             .find_scoped(req.id)
@@ -202,7 +202,7 @@ impl crate::proto::gen::services::PrintTemplateServiceHandlers for PrintTemplate
         );
         let repo = crate::admin::data::repos::PrintTemplateRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let row = repo
             .find_scoped(id)

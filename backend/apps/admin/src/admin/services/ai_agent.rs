@@ -93,10 +93,9 @@ impl AiAgentService {
         ctx: &rushwind_http_binding::ctx::RequestContext,
         id: i64,
     ) -> Result<crate::admin::data::sys_ai_agent_apps::Model, StatusError> {
-        let mut query = crate::admin::data::sys_ai_agent_apps::Entity::find_by_id(id);
-        if let Some(tid) = Viewer::from_ctx(ctx).tenant_scope() {
-            query = query.filter(crate::admin::data::sys_ai_agent_apps::Column::TenantId.eq(tid));
-        }
+        let query = crate::privacy::find_by_id_scoped::<
+            crate::admin::data::sys_ai_agent_apps::Entity,
+        >(&crate::data::from_ctx(ctx), id)?;
         query
             .one(&self.state.db)
             .await
@@ -109,10 +108,9 @@ impl AiAgentService {
         ctx: &rushwind_http_binding::ctx::RequestContext,
         id: i64,
     ) -> Result<crate::admin::data::sys_ai_agent_runs::Model, StatusError> {
-        let mut query = crate::admin::data::sys_ai_agent_runs::Entity::find_by_id(id);
-        if let Some(tid) = Viewer::from_ctx(ctx).tenant_scope() {
-            query = query.filter(crate::admin::data::sys_ai_agent_runs::Column::TenantId.eq(tid));
-        }
+        let query = crate::privacy::find_by_id_scoped::<
+            crate::admin::data::sys_ai_agent_runs::Entity,
+        >(&crate::data::from_ctx(ctx), id)?;
         query
             .one(&self.state.db)
             .await
@@ -251,10 +249,9 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListAiAgentAppsResponse, StatusError> {
-        let mut query = crate::admin::data::sys_ai_agent_apps::Entity::find();
-        if let Some(tid) = Viewer::from_ctx(&ctx).tenant_scope() {
-            query = query.filter(crate::admin::data::sys_ai_agent_apps::Column::TenantId.eq(tid));
-        }
+        let query = crate::privacy::find_all_scoped::<crate::admin::data::sys_ai_agent_apps::Entity>(
+            &crate::data::from_ctx(&ctx),
+        )?;
         let (rows, total) = crate::admin::paging::fetch_paged(&self.state.db, query, &req).await?;
         Ok(ListAiAgentAppsResponse {
             items: rows.into_iter().map(app_proto).collect(),
@@ -317,7 +314,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         {
             let revisions = crate::data::repos::AiAgentRevisionRepo::new(
                 &self.state.db,
-                Viewer::from_ctx(&ctx),
+                crate::data::from_ctx(&ctx),
             );
             if let Err(serr) = revisions
                 .create(pre_tenant, req.id, pre_graph, "SAVE", payload.user_id)
@@ -347,9 +344,12 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
             .exec(&self.state.db)
             .await
             .map_err(db_err)?;
-        crate::admin::data::repos::AiAgentRevisionRepo::new(&self.state.db, Viewer::from_ctx(&ctx))
-            .delete_for_app(id)
-            .await?;
+        crate::admin::data::repos::AiAgentRevisionRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        )
+        .delete_for_app(id)
+        .await?;
         crate::admin::data::sys_ai_agent_apps::Entity::delete_by_id(id)
             .exec(&self.state.db)
             .await
@@ -478,10 +478,9 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListAiAgentRunsResponse, StatusError> {
-        let mut query = crate::admin::data::sys_ai_agent_runs::Entity::find();
-        if let Some(tid) = Viewer::from_ctx(&ctx).tenant_scope() {
-            query = query.filter(crate::admin::data::sys_ai_agent_runs::Column::TenantId.eq(tid));
-        }
+        let query = crate::privacy::find_all_scoped::<crate::admin::data::sys_ai_agent_runs::Entity>(
+            &crate::data::from_ctx(&ctx),
+        )?;
         let (rows, total) = crate::admin::paging::fetch_paged(&self.state.db, query, &req).await?;
         Ok(ListAiAgentRunsResponse {
             items: rows.into_iter().map(run_proto).collect(),
@@ -510,7 +509,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         }
         let repo = crate::admin::data::repos::AiAgentRevisionRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let (rows, total) = repo
             .list_paged(
@@ -537,7 +536,7 @@ impl crate::proto::gen::services::AiAgentServiceHandlers for AiAgentService {
         let payload = operator_of(&ctx)?;
         let revisions = crate::admin::data::repos::AiAgentRevisionRepo::new(
             &self.state.db,
-            Viewer::from_ctx(&ctx),
+            crate::data::from_ctx(&ctx),
         );
         let revision = revisions
             .find_scoped(req.id)

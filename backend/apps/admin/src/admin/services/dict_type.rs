@@ -6,7 +6,6 @@ use sea_orm::sea_query::Condition;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
 use crate::admin::data::repos::DictTypeRepo;
-use crate::admin::data::Viewer;
 use crate::admin::state::{
     db_err, not_found, operator_of, status_error, tenant_of, AppState, StatusError,
 };
@@ -62,7 +61,7 @@ impl crate::proto::gen::services::DictTypeServiceHandlers for DictTypeService {
         req: PagingRequest,
     ) -> Result<ListDictTypeResponse, StatusError> {
         // Listing rides the repo: tenancy predicates live in the data layer.
-        let repo = DictTypeRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = DictTypeRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(ListDictTypeResponse {
             items: rows.into_iter().map(dict_type_proto).collect(),
@@ -152,18 +151,26 @@ impl crate::proto::gen::services::DictTypeServiceHandlers for DictTypeService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeleteDictTypeRequest,
     ) -> Result<Empty, StatusError> {
-        let _ = ctx;
-        // Delete cascades the type's entries (batch delete).
-        crate::admin::data::sys_dict_entries::Entity::delete_many()
-            .filter(crate::admin::data::sys_dict_entries::Column::TypeId.is_in(req.ids.clone()))
-            .exec(&self.state.db)
-            .await
-            .map_err(db_err)?;
-        crate::admin::data::sys_dict_types::Entity::delete_many()
-            .filter(crate::admin::data::sys_dict_types::Column::Id.is_in(req.ids))
-            .exec(&self.state.db)
-            .await
-            .map_err(db_err)?;
+        let viewer = crate::data::from_ctx(&ctx);
+        // Delete cascades the type's entries (batch delete); both faces
+        // resolve through the tenant guard — another tenant's ids touch
+        // zero rows.
+        crate::privacy::delete_many_scoped::<crate::admin::data::sys_dict_entries::Entity>(
+            &viewer,
+            sea_orm::Condition::all()
+                .add(crate::admin::data::sys_dict_entries::Column::TypeId.is_in(req.ids.clone())),
+        )?
+        .exec(&self.state.db)
+        .await
+        .map_err(db_err)?;
+        crate::privacy::delete_many_scoped::<crate::admin::data::sys_dict_types::Entity>(
+            &viewer,
+            sea_orm::Condition::all()
+                .add(crate::admin::data::sys_dict_types::Column::Id.is_in(req.ids)),
+        )?
+        .exec(&self.state.db)
+        .await
+        .map_err(db_err)?;
         Ok(Empty {})
     }
 }

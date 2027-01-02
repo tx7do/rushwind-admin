@@ -9,7 +9,9 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, Set,
 };
 
-use crate::admin::state::{db_err, internal_error, not_found, operator_of, AppState, StatusError};
+use crate::admin::state::{
+    db_err, internal_error, not_found, operator_of, require_platform_admin, AppState, StatusError,
+};
 use crate::proto::pagination::PagingRequest;
 use crate::proto::permission::service::v1::{
     Api, CreateApiRequest, DeleteApiRequest, GetApiRequest, ListApiResponse, UpdateApiRequest,
@@ -310,6 +312,7 @@ impl crate::proto::gen::services::ApiServiceHandlers for ApiService {
         req: CreateApiRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "api")?;
         let data = crate::admin::state::require_data(req.data)?;
         let code = crate::admin::services::module_code::requested(
             data.business_module_code.as_deref(),
@@ -350,6 +353,7 @@ impl crate::proto::gen::services::ApiServiceHandlers for ApiService {
         req: UpdateApiRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "api")?;
         let row = crate::admin::data::sys_apis::Entity::find_by_id(req.id)
             .one(&self.state.db)
             .await
@@ -392,9 +396,11 @@ impl crate::proto::gen::services::ApiServiceHandlers for ApiService {
 
     async fn delete(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeleteApiRequest,
     ) -> Result<Empty, StatusError> {
+        let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "api")?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::permission::service::v1::delete_api_request::QueryBy
@@ -444,6 +450,7 @@ impl crate::proto::gen::services::ApiServiceHandlers for ApiService {
         _req: Empty,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "api")?;
         let rows = derived_api_rows().map_err(internal_error)?;
 
         // MERGE aligns incrementally inside one transaction on the natural key
@@ -878,7 +885,7 @@ mod update_mask_tests {
     use super::*;
     use crate::data::sys_apis as apis;
     use crate::proto::gen::services::ApiServiceHandlers as _;
-    use crate::testsupport::{ctx, ctx_admin, test_state};
+    use crate::testsupport::{ctx_admin, test_state};
 
     async fn plant(db: &sea_orm::DatabaseConnection, path: &str, method: &str) -> apis::Model {
         apis::ActiveModel {
@@ -915,7 +922,7 @@ mod update_mask_tests {
         let svc = ApiService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant(db, "/admin/v1/access-keys", "GET").await;
 
@@ -959,7 +966,7 @@ mod update_mask_tests {
 
         // No mask: None leaves the column alone (only method changes; description untouched).
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdateApiRequest {
                 id: row.id,
                 data: Some(Api {
@@ -982,7 +989,7 @@ mod update_mask_tests {
 
         // Selected: None clears the column.
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             update_req(row.id, Api::default(), &["description"]),
         )
         .await

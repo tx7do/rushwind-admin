@@ -1,76 +1,52 @@
-//! The viewer context — the standalone tenancy rule. Every repository receives a [`Viewer`] and
-//! derives its query predicates from it; there is exactly one place that
-//! decides tenancy filtering.
+//! The viewer context — the framework's [`Viewer`] carries the tenancy
+//! axis now, and the [`rushwind_storage_seaorm_privacy`] guards resolve
+//! it against the registry on every statement. This module keeps the two
+//! request-side pieces:
 //!
-//! * platform viewer (`tid == 0`): no tenant predicate (rows of all
-//!   tenants visible);
-//! * tenant viewer: every query/update/delete is constrained to
-//!   `tenant_id = tid`, creates are force-stamped, cross-tenant writes
-//!   are denied;
-//! * system viewer (startup seeds, token-cleanup jobs): bypasses all
-//!   tenant predicates.
+//! * [`from_ctx`] — the claims-to-viewer adapter every handler calls
+//!   (`Viewer::from_ctx` semantics preserved as a free function);
+//! * [`ViewerScopeExt`] — the transition shim over the pre-guard query
+//!   face (`tenant_scope`/`stamp_tenant`), so the repositories that have
+//!   not migrated to the guard builders yet keep their exact predicate
+//!   behavior. Removed as the last call site moves onto the guards.
+//!
+//! Tenancy mapping: tenant claims ride `Tenancy::Tenant`, platform
+//! (`tid == 0`) claims ride `Tenancy::Platform` (no predicate anywhere),
+//! and a request with no claims yields the default viewer — unidentified,
+//! which every tenant-scoped guard rejects and every global table passes.
 
 use rushwind_http_binding::ctx::RequestContext;
+use rushwind_storage::{DataRange, Tenancy};
 
-#[derive(Clone, Debug, Copy, PartialEq, Eq)]
-pub enum ViewerKind {
-    Noop,
-    User,
-    System,
-}
+pub use rushwind_storage::Viewer;
 
-#[derive(Clone, Debug, Copy)]
-pub struct Viewer {
-    pub kind: ViewerKind,
-    pub user_id: i64,
-    pub tenant_id: i64,
-}
-
-impl Viewer {
-    pub fn noop() -> Self {
-        Self {
-            kind: ViewerKind::Noop,
-            user_id: 0,
-            tenant_id: 0,
+/// The request's claim bag → the viewer: a tenant member sees its whole
+/// tenant (the actor id rides along for owner-scoped faces), a platform
+/// identity crosses tenants, and the absence of claims is unidentified —
+/// the fail-closed shape.
+pub fn from_ctx(ctx: &RequestContext) -> Viewer {
+    match ctx
+        .claims
+        .as_ref()
+        .and_then(crate::admin::token::UserTokenPayload::from_claims)
+    {
+        Some(payload) => {
+            let tenancy = if payload.tenant_id > 0 {
+                Tenancy::Tenant(payload.tenant_id)
+            } else {
+                Tenancy::Platform
+            };
+            Viewer {
+                tenancy,
+                range: DataRange::All,
+                actor_id: Some(payload.user_id),
+                ..Viewer::default()
+            }
         }
-    }
-
-    pub fn system() -> Self {
-        Self {
-            kind: ViewerKind::System,
-            user_id: 0,
-            tenant_id: 0,
-        }
-    }
-
-    /// From the request's claim bag; `None` claims yield the noop viewer.
-    pub fn from_ctx(ctx: &RequestContext) -> Self {
-        match ctx
-            .claims
-            .as_ref()
-            .and_then(crate::admin::token::UserTokenPayload::from_claims)
-        {
-            Some(payload) => Self {
-                kind: ViewerKind::User,
-                user_id: payload.user_id,
-                tenant_id: payload.tenant_id,
-            },
-            None => Self::noop(),
-        }
-    }
-
-    pub fn tenant_scope(&self) -> Option<i64> {
-        match self.kind {
-            ViewerKind::User if self.tenant_id > 0 => Some(self.tenant_id),
-            _ => None,
-        }
-    }
-
-    /// Create stamping: tenant viewers force their tenant onto new rows.
-    pub fn stamp_tenant(&self, requested: Option<i64>) -> Option<i64> {
-        match self.kind {
-            ViewerKind::User if self.tenant_id > 0 => Some(self.tenant_id),
-            _ => requested.or(Some(0)),
-        }
+        None => Viewer::default(),
     }
 }
+
+// The transition shim (ViewerScopeExt) is gone: every tenant-table face
+// now resolves through the privacy registry — `crate::privacy`'s guard
+// wrappers and the framework builders behind them.

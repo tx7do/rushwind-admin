@@ -14,36 +14,39 @@ workspace = true
 auth = { path = "../../crates/auth" }
 # 审批流引擎内核（rushwind 框架仓的 rushwind-flow：Token 状态机 / 图遍历 /
 # 网关 / 子流程 / 超时语义 / windjson+BPMN 定义格式；宿主侧只写 SPI 适配）。
-# 独立钉 tag（不随下面那批 38f4fb3 rev）：该 crate 晚于那波才落地，且已随
-# 框架仓 v0.1.0 首发。换版本时连 tag 一起升。
-rushwind-flow = { git = "https://github.com/tx7do/rushwind", tag = "v0.1.0" }
+# 与脚本引擎随整仓统一 rev 钉住，换版本时一并升。
+rushwind-flow = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
 # 脚本引擎（development-plan D8）：rushwind-script 契约 + Lua/JS 沙盒实现
-# （mlua 走 vendored Lua 5.4）。与 rushwind-flow 同 tag 钉住，换版本时一并升。
-rushwind-script = { git = "https://github.com/tx7do/rushwind", tag = "v0.1.0" }
-rushwind-script-lua = { git = "https://github.com/tx7do/rushwind", tag = "v0.1.0" }
-rushwind-script-javascript = { git = "https://github.com/tx7do/rushwind", tag = "v0.1.0" }
+# （mlua 走 vendored Lua 5.4）。
+rushwind-script = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-script-lua = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-script-javascript = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
 # rushwind framework stack (rev-pinned to the framework wave).
-rushwind-authn = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
-rushwind-authn-jwt = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
-rushwind-bootstrap = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3", features = ["logging-all", "health", "metrics"] }
-rushwind-http-binding = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
-rushwind-redact = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
-rushwind-storage-seaorm-support = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
-rushwind-oss-local = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
-rushwind-transport-sse = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
-rushwind-oss = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
-rushwind-oss-s3 = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
+rushwind-authn = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-authn-jwt = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-bootstrap = { git = "https://github.com/tx7do/rushwind", rev = "fca6978", features = ["logging-all", "health", "metrics"] }
+rushwind-http-binding = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-redact = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-storage-seaorm-support = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-storage = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+# 租户 privacy 层：声明式 registry + 查询守卫（缺 viewer fail-closed、
+# 读写删强制合取 tenant 谓词、创建强制盖章），见 crates/rushwind-storage-seaorm-privacy。
+rushwind-storage-seaorm-privacy = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-oss-local = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-transport-sse = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-oss = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-oss-s3 = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
 rushwind-transport-cron = { workspace = true }
-rushwind-apalis-postgres = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
+rushwind-apalis-postgres = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
 apalis-core = { workspace = true }
-rushwind-transport = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
-rushwind-transport-axum = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
+rushwind-transport = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
+rushwind-transport-axum = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "json", "matched-path"] }
 http-body-util = "0.1"
 tokio = { workspace = true }
 tracing = { workspace = true }
 sea-orm = { workspace = true }
-rushwind-storage-seaorm-migration = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
+rushwind-storage-seaorm-migration = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
 redis = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
@@ -85,7 +88,7 @@ mini-redis = "0.4"
 tower = { version = "0.5", features = ["util"] }
 # panic_500_simulation.rs 的报告捕获面：插自定义 reporter 收
 # rushwind.panic 报告（与装配默认的 TracingReporter 并存）。
-rushwind-panic = { git = "https://github.com/tx7do/rushwind", rev = "38f4fb3" }
+rushwind-panic = { git = "https://github.com/tx7do/rushwind", rev = "fca6978" }
 
 [build-dependencies]
 biz-proto-build = { path = "../../crates/biz-proto-build" }

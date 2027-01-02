@@ -136,7 +136,7 @@ impl crate::proto::gen::services::AiChatServiceHandlers for AiChatService {
         let conversation = if let Some(cid) = req.conversation_id.filter(|c| *c > 0) {
             crate::admin::data::repos::AiConversationRepo::new(
                 &self.state.db,
-                Viewer::from_ctx(&ctx),
+                crate::data::from_ctx(&ctx),
             )
             .find_scoped(cid)
             .await?

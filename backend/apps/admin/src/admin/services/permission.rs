@@ -14,7 +14,7 @@ use crate::proto::permission::service::v1::{
     CreatePermissionRequest, DeletePermissionRequest, GetPermissionRequest, ListPermissionResponse,
     Permission, UpdatePermissionRequest,
 };
-use crate::state::{db_err, not_found, operator_of, AppState, StatusError};
+use crate::state::{db_err, not_found, operator_of, require_platform_admin, AppState, StatusError};
 use pbjson_types::Empty;
 
 /// Row set → proto set, one IN query per binding/name face (issue #9d: the
@@ -1132,6 +1132,7 @@ impl crate::proto::gen::services::PermissionServiceHandlers for PermissionServic
         req: CreatePermissionRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "permission")?;
         let data = crate::state::require_data(req.data)?;
         let perm = crate::data::sys_permissions::ActiveModel {
             name: Set(data.name.clone().unwrap_or_default()),
@@ -1173,6 +1174,7 @@ impl crate::proto::gen::services::PermissionServiceHandlers for PermissionServic
         req: UpdatePermissionRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "permission")?;
         let row = crate::data::sys_permissions::Entity::find_by_id(req.id)
             .one(&self.state.db)
             .await
@@ -1243,7 +1245,8 @@ impl crate::proto::gen::services::PermissionServiceHandlers for PermissionServic
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeletePermissionRequest,
     ) -> Result<Empty, StatusError> {
-        let _ = operator_of(&ctx)?;
+        let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "permission")?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::permission::service::v1::delete_permission_request::QueryBy
@@ -1277,6 +1280,7 @@ impl crate::proto::gen::services::PermissionServiceHandlers for PermissionServic
         _req: Empty,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "permission")?;
         self.sync_from_sources(payload.user_id).await?;
         crate::admin::authorizer::reset_policies(&self.state).await;
         Ok(Empty {})
@@ -1456,7 +1460,7 @@ mod sync_tests {
         sys_apis as apis, sys_menus as menus, sys_permission_groups as groups,
         sys_permissions as perms,
     };
-    use crate::testsupport::{ctx, test_state};
+    use crate::testsupport::{ctx_admin, test_state};
     use sea_orm::EntityTrait;
 
     use crate::proto::gen::services::PermissionServiceHandlers as _;
@@ -1572,7 +1576,7 @@ mod sync_tests {
             state: state.clone(),
         };
         let db = &state.db;
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
 
         // The menu tree: two CATALOGs + three MENUs.
         let system = plant_menu(db, "system", "/system", "CATALOG", None, "系统管理").await;
@@ -1726,7 +1730,7 @@ mod sync_tests {
             state: state.clone(),
         };
         let db = &state.db;
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
 
         let module_group = plant_group(db, "公告管理", Some("template:notice")).await;
         let notice = plant_menu(db, "notice", "/notice", "CATALOG", None, "公告管理").await;
@@ -1847,7 +1851,7 @@ mod sync_tests {
             state: state.clone(),
         };
         let db = &state.db;
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
 
         let menu = menus::ActiveModel {
             name: Set("user".into()),
@@ -1924,7 +1928,7 @@ mod update_mask_tests {
     use super::*;
     use crate::data::sys_permissions as perms;
     use crate::proto::gen::services::PermissionServiceHandlers as _;
-    use crate::testsupport::{ctx, test_state};
+    use crate::testsupport::{ctx_admin, test_state};
 
     async fn plant(
         db: &sea_orm::DatabaseConnection,
@@ -1971,7 +1975,7 @@ mod update_mask_tests {
         let svc = PermissionService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant(db, "用户查看", "user:view", Some("原始描述")).await;
 
@@ -2014,7 +2018,7 @@ mod update_mask_tests {
 
         // No mask: None leaves the column alone (only name changes; description untouched).
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdatePermissionRequest {
                 id: row.id,
                 data: Some(Permission {
@@ -2036,7 +2040,7 @@ mod update_mask_tests {
 
         // Selected: None clears the column.
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             update_req(row.id, Permission::default(), &["description"]),
         )
         .await

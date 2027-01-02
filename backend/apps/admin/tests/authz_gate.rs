@@ -48,7 +48,9 @@ async fn harness_state(kind: Option<AuthzKind>) -> Arc<AppState> {
 
     let jwt = || {
         rushwind_authn_jwt::JwtAuthenticator::new(
-            rushwind_authn_jwt::JwtOptions::default().with_key(b"authz-gate-secret"),
+            rushwind_authn_jwt::JwtOptions::default()
+                .with_key(b"authz-gate-secret")
+                .unwrap(),
         )
     };
     let state = Arc::new(AppState {

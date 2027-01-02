@@ -9,7 +9,6 @@ use sea_orm::sea_query::Condition;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
 use crate::admin::data::repos::RoleRepo;
-use crate::admin::data::Viewer;
 use crate::admin::mapping;
 use crate::admin::state::{
     db_err, not_found, operator_of, status_error, tenant_of, AppState, StatusError,
@@ -485,7 +484,7 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
         req: PagingRequest,
     ) -> Result<ListRoleResponse, StatusError> {
         // Listing rides the repo: tenancy predicates live in the data layer.
-        let repo = RoleRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = RoleRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let (rows, total) = repo.paged_list(&req).await?;
         let mut items = Vec::with_capacity(rows.len());
         for r in rows {
@@ -505,10 +504,13 @@ impl crate::proto::gen::services::RoleServiceHandlers for RoleService {
         let tid = tenant_of(&ctx);
         let row = match req.query_by {
             Some(crate::proto::permission::service::v1::get_role_request::QueryBy::Id(id)) => {
-                crate::admin::data::sys_roles::Entity::find_by_id(id)
-                    .one(&self.state.db)
-                    .await
-                    .map_err(db_err)?
+                let viewer = crate::data::from_ctx(&ctx);
+                crate::privacy::find_by_id_scoped::<crate::admin::data::sys_roles::Entity>(
+                    &viewer, id,
+                )?
+                .one(&self.state.db)
+                .await
+                .map_err(db_err)?
             }
             Some(crate::proto::permission::service::v1::get_role_request::QueryBy::Code(code)) => {
                 crate::admin::data::sys_roles::Entity::find()

@@ -21,7 +21,7 @@ use crate::admin::data::repos::{
     leave_type_to_db, LeaveRequestRepo, WorkflowDefinitionRepo, WorkflowInstanceRepo,
     WorkflowResolverRepo,
 };
-use crate::admin::data::{Viewer, ViewerKind};
+use crate::admin::data::Viewer;
 use crate::admin::state::{operator_of, status_error, AppState, StatusError};
 use crate::proto::demo::service::v1::{
     ApplyLeaveRequest, ApplyLeaveResponse, DeleteLeaveRequestRequest, GetLeaveRequestRequest,
@@ -349,9 +349,10 @@ async fn ensure_definition(
     // A tenant-scoped viewer: repo reads resolve the tenant scope from it, and
     // a system viewer carries none.
     let viewer = Viewer {
-        kind: ViewerKind::User,
-        user_id,
-        tenant_id,
+        tenancy: rushwind_storage::Tenancy::Tenant(tenant_id),
+        range: rushwind_storage::DataRange::All,
+        actor_id: Some(user_id),
+        ..Viewer::default()
     };
     let repo = WorkflowDefinitionRepo::new(&state.db, viewer);
     if repo

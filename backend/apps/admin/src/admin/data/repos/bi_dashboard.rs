@@ -22,24 +22,27 @@ repo_shell!(tenant BiDashboardRepo, entity);
 
 impl<'a> BiDashboardRepo<'a> {
     /// The scoped row lookup — tenant viewers see own-tenant rows only,
-    /// platform/system viewers any named row.
+    /// platform/system viewers any named row; the registry resolves the
+    /// axis and refuses an unidentified viewer outright.
     pub async fn find_scoped(&self, id: i64) -> Result<Option<entity::Model>, StatusError> {
-        let mut query = entity::Entity::find_by_id(id).filter(entity::Column::DeletedAt.is_null());
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = query.filter(entity::Column::TenantId.eq(tid));
-        }
-        query.one(self.db).await.map_err(db_err)
+        crate::privacy::find_by_id_scoped::<entity::Entity>(&self.viewer, id)?
+            .filter(entity::Column::DeletedAt.is_null())
+            .one(self.db)
+            .await
+            .map_err(db_err)
     }
 
     /// Code uniqueness within the tenant (business-side lookup anchor).
     pub async fn find_by_code(&self, code: &str) -> Result<Option<entity::Model>, StatusError> {
-        let mut query = entity::Entity::find()
-            .filter(entity::Column::DeletedAt.is_null())
-            .filter(entity::Column::Code.eq(code));
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = query.filter(entity::Column::TenantId.eq(tid));
-        }
-        query.one(self.db).await.map_err(db_err)
+        crate::privacy::find_one_scoped::<entity::Entity>(
+            &self.viewer,
+            sea_orm::Condition::all()
+                .add(entity::Column::DeletedAt.is_null())
+                .add(entity::Column::Code.eq(code)),
+        )?
+        .one(self.db)
+        .await
+        .map_err(db_err)
     }
 }
 
@@ -55,11 +58,12 @@ impl<'a> BiDashboardRevisionRepo<'a> {
         Self { db, viewer }
     }
 
-    fn condition(&self) -> Condition {
-        match self.viewer.tenant_scope() {
-            Some(tid) => Condition::all().add(revision::Column::TenantId.eq(tid)),
-            None => Condition::all(),
+    fn condition(&self) -> Result<Condition, StatusError> {
+        let mut cond = Condition::all();
+        if let Some(tenant) = crate::privacy::tenant_condition::<revision::Entity>(&self.viewer)? {
+            cond = cond.add(tenant);
         }
+        Ok(cond)
     }
 
     /// one snapshot row. The caller (the service layer) already holds the
@@ -102,7 +106,7 @@ impl<'a> BiDashboardRevisionRepo<'a> {
         let page_no = page.filter(|p| *p > 0).unwrap_or(1);
         let size = page_size.filter(|s| *s > 0).unwrap_or(20);
         let base = revision::Entity::find()
-            .filter(self.condition())
+            .filter(self.condition()?)
             .filter(revision::Column::DashboardId.eq(dashboard_id));
         let total = base.clone().count(self.db).await.map_err(db_err)?;
         let rows = base
@@ -119,7 +123,7 @@ impl<'a> BiDashboardRevisionRepo<'a> {
     /// One snapshot (ownership checked on restore).
     pub async fn find_scoped(&self, id: i64) -> Result<Option<revision::Model>, StatusError> {
         revision::Entity::find_by_id(id)
-            .filter(self.condition())
+            .filter(self.condition()?)
             .one(self.db)
             .await
             .map_err(db_err)

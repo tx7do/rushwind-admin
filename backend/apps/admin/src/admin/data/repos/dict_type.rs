@@ -21,16 +21,19 @@ impl<'a> DictTypeRepo<'a> {
         Self { db, viewer }
     }
 
-    fn condition(&self) -> Condition {
-        match self.viewer.tenant_scope() {
-            Some(tid) => Condition::all().add(sys_dict_types::Column::TenantId.eq(tid)),
-            None => Condition::all(),
+    fn condition(&self) -> Result<Condition, StatusError> {
+        let mut cond = Condition::all();
+        if let Some(tenant) =
+            crate::privacy::tenant_condition::<sys_dict_types::Entity>(&self.viewer)?
+        {
+            cond = cond.add(tenant);
         }
+        Ok(cond)
     }
 
     pub async fn list(&self) -> Result<Vec<sys_dict_types::Model>, StatusError> {
         sys_dict_types::Entity::find()
-            .filter(self.condition())
+            .filter(self.condition()?)
             .order_by_asc(sys_dict_types::Column::SortOrder)
             .all(self.db)
             .await
@@ -45,7 +48,7 @@ impl<'a> DictTypeRepo<'a> {
         crate::admin::paging::fetch_paged(
             self.db,
             sys_dict_types::Entity::find()
-                .filter(self.condition())
+                .filter(self.condition()?)
                 .order_by_asc(sys_dict_types::Column::SortOrder),
             req,
         )
@@ -58,7 +61,7 @@ impl<'a> DictTypeRepo<'a> {
     ) -> Result<Option<sys_dict_types::Model>, StatusError> {
         sys_dict_types::Entity::find()
             .filter(
-                self.condition()
+                self.condition()?
                     .add(sys_dict_types::Column::TypeCode.eq(code)),
             )
             .one(self.db)

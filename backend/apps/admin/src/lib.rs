@@ -29,7 +29,7 @@ include!("auth_free.rs");
 // targets resolve: the macro bodies name `crate::proto`, `crate::data`,
 // `crate::state`, `crate::paging`).
 pub use admin::{
-    authorizer, config, crypto, data, migration, paging, seed, server, services, state,
+    authorizer, config, crypto, data, migration, paging, privacy, seed, server, services, state,
 };
 
 // The field-level update gate and its test fixture, root-re-exported so

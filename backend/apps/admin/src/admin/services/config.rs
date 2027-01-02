@@ -7,7 +7,9 @@ use std::sync::Arc;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
 use crate::admin::mapping;
-use crate::admin::state::{db_err, not_found, operator_of, status_error, AppState, StatusError};
+use crate::admin::state::{
+    db_err, not_found, operator_of, require_platform_admin, status_error, AppState, StatusError,
+};
 use crate::proto::config::service::v1::{
     Config, CreateConfigRequest, DeleteConfigRequest, GetConfigRequest, ListConfigResponse,
     UpdateConfigRequest,
@@ -89,6 +91,7 @@ impl crate::proto::gen::services::ConfigServiceHandlers for ConfigService {
         req: CreateConfigRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "config")?;
         let data = crate::admin::state::require_data(req.data)?;
         let value_type = data.value_type.and_then(value_type_to_str);
         crate::admin::data::sys_configs::ActiveModel {
@@ -114,6 +117,7 @@ impl crate::proto::gen::services::ConfigServiceHandlers for ConfigService {
         req: UpdateConfigRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "config")?;
         let data = crate::admin::state::require_data(req.data)?;
         let key = data.key.clone().unwrap_or_default();
         let mask = crate::fieldmask::FieldMask::from(req.update_mask.as_ref());
@@ -179,7 +183,8 @@ impl crate::proto::gen::services::ConfigServiceHandlers for ConfigService {
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeleteConfigRequest,
     ) -> Result<Empty, StatusError> {
-        let _ = operator_of(&ctx)?;
+        let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "config")?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::config::service::v1::delete_config_request::QueryBy
@@ -209,7 +214,7 @@ impl crate::proto::gen::services::ConfigServiceHandlers for ConfigService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testsupport::{ctx, test_state};
+    use crate::testsupport::{ctx_admin, test_state};
     // The handler methods hang off the trait — imported explicitly in the test module.
     use crate::proto::gen::services::ConfigServiceHandlers as _;
 
@@ -240,7 +245,7 @@ mod tests {
         let svc = ConfigService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         svc.create(
             me.clone(),
@@ -292,7 +297,7 @@ mod tests {
         let svc = ConfigService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         svc.create(
             me.clone(),
@@ -306,7 +311,7 @@ mod tests {
 
         // No mask: a None payload leaves the column alone.
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdateConfigRequest {
                 id: row.id,
                 data: Some(data("站点名", "site.name", None)),

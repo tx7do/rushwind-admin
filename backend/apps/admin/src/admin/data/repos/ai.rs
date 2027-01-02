@@ -23,11 +23,12 @@ impl<'a> AiProviderRepo<'a> {
         Self { db, viewer }
     }
 
-    fn condition(&self) -> Condition {
-        match self.viewer.tenant_scope() {
-            Some(tid) => Condition::all().add(provider::Column::TenantId.eq(tid)),
-            None => Condition::all(),
+    fn condition(&self) -> Result<Condition, StatusError> {
+        let mut cond = Condition::all();
+        if let Some(tenant) = crate::privacy::tenant_condition::<provider::Entity>(&self.viewer)? {
+            cond = cond.add(tenant);
         }
+        Ok(cond)
     }
 
     pub async fn paged_list(
@@ -36,27 +37,28 @@ impl<'a> AiProviderRepo<'a> {
     ) -> Result<(Vec<provider::Model>, u64), StatusError> {
         crate::admin::paging::fetch_paged(
             self.db,
-            provider::Entity::find().filter(self.condition()),
+            provider::Entity::find().filter(self.condition()?),
             req,
         )
         .await
     }
 
     pub async fn find_scoped(&self, id: i64) -> Result<Option<provider::Model>, StatusError> {
-        let mut query = provider::Entity::find_by_id(id);
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = query.filter(provider::Column::TenantId.eq(tid));
-        }
-        query.one(self.db).await.map_err(db_err)
+        crate::privacy::find_by_id_scoped::<provider::Entity>(&self.viewer, id)?
+            .one(self.db)
+            .await
+            .map_err(db_err)
     }
 
     /// The default provider (the send-chain data anchor).
     pub async fn find_default(&self) -> Result<Option<provider::Model>, StatusError> {
-        let mut query = provider::Entity::find().filter(provider::Column::IsDefault.eq(true));
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query = query.filter(provider::Column::TenantId.eq(tid));
-        }
-        query.one(self.db).await.map_err(db_err)
+        crate::privacy::find_one_scoped::<provider::Entity>(
+            &self.viewer,
+            sea_orm::Condition::all().add(provider::Column::IsDefault.eq(true)),
+        )?
+        .one(self.db)
+        .await
+        .map_err(db_err)
     }
 
     /// The chat-chain data predicate (the ownership gate): this tenant's
@@ -205,12 +207,15 @@ impl<'a> AiConversationRepo<'a> {
         Self { db, viewer }
     }
 
-    fn condition(&self) -> Condition {
-        match self.viewer.tenant_scope() {
-            Some(tid) => Condition::all()
-                .add(crate::admin::data::sys_ai_conversations::Column::TenantId.eq(tid)),
-            None => Condition::all(),
+    fn condition(&self) -> Result<Condition, StatusError> {
+        let mut cond = Condition::all();
+        if let Some(tenant) = crate::privacy::tenant_condition::<
+            crate::admin::data::sys_ai_conversations::Entity,
+        >(&self.viewer)?
+        {
+            cond = cond.add(tenant);
         }
+        Ok(cond)
     }
 
     pub async fn paged_list(
@@ -219,7 +224,7 @@ impl<'a> AiConversationRepo<'a> {
     ) -> Result<(Vec<crate::admin::data::sys_ai_conversations::Model>, u64), StatusError> {
         crate::admin::paging::fetch_paged(
             self.db,
-            crate::admin::data::sys_ai_conversations::Entity::find().filter(self.condition()),
+            crate::admin::data::sys_ai_conversations::Entity::find().filter(self.condition()?),
             req,
         )
         .await
@@ -229,12 +234,13 @@ impl<'a> AiConversationRepo<'a> {
         &self,
         id: i64,
     ) -> Result<Option<crate::admin::data::sys_ai_conversations::Model>, StatusError> {
-        let mut query = crate::admin::data::sys_ai_conversations::Entity::find_by_id(id);
-        if let Some(tid) = self.viewer.tenant_scope() {
-            query =
-                query.filter(crate::admin::data::sys_ai_conversations::Column::TenantId.eq(tid));
-        }
-        query.one(self.db).await.map_err(db_err)
+        crate::privacy::find_by_id_scoped::<crate::admin::data::sys_ai_conversations::Entity>(
+            &self.viewer,
+            id,
+        )?
+        .one(self.db)
+        .await
+        .map_err(db_err)
     }
 }
 
@@ -248,13 +254,16 @@ impl<'a> AiMessageRepo<'a> {
         Self { db, viewer }
     }
 
-    /// Messages belong to a tenant via their conversation (the message table has no tenant column).
-    fn condition(&self) -> Condition {
-        match self.viewer.tenant_scope() {
-            Some(tid) => Condition::all()
-                .add(crate::admin::data::sys_ai_conversations::Column::TenantId.eq(tid)),
-            None => Condition::all(),
+    /// Messages resolve the tenant axis on their own (registered) table.
+    fn condition(&self) -> Result<Condition, StatusError> {
+        let mut cond = Condition::all();
+        if let Some(tenant) = crate::privacy::tenant_condition::<
+            crate::admin::data::sys_ai_messages::Entity,
+        >(&self.viewer)?
+        {
+            cond = cond.add(tenant);
         }
+        Ok(cond)
     }
 
     pub async fn paged_list(
@@ -262,7 +271,7 @@ impl<'a> AiMessageRepo<'a> {
         req: &crate::proto::pagination::PagingRequest,
     ) -> Result<(Vec<crate::admin::data::sys_ai_messages::Model>, u64), StatusError> {
         let conv_ids = crate::admin::data::sys_ai_conversations::Entity::find()
-            .filter(self.condition())
+            .filter(self.condition()?)
             .select_only()
             .column(crate::admin::data::sys_ai_conversations::Column::Id)
             .into_tuple::<u32>()
@@ -301,12 +310,13 @@ impl<'a> AiAgentRevisionRepo<'a> {
         Self { db, viewer }
     }
 
-    fn condition(&self) -> Condition {
+    fn condition(&self) -> Result<Condition, StatusError> {
         use crate::admin::data::sys_ai_agent_revisions as rev;
-        match self.viewer.tenant_scope() {
-            Some(tid) => Condition::all().add(rev::Column::TenantId.eq(tid)),
-            None => Condition::all(),
+        let mut cond = Condition::all();
+        if let Some(tenant) = crate::privacy::tenant_condition::<rev::Entity>(&self.viewer)? {
+            cond = cond.add(tenant);
         }
+        Ok(cond)
     }
 
     /// one snapshot row. tenant_id comes from the snapshotted app.
@@ -350,7 +360,7 @@ impl<'a> AiAgentRevisionRepo<'a> {
         let page_no = page.filter(|p| *p > 0).unwrap_or(1);
         let size = page_size.filter(|s| *s > 0).unwrap_or(20);
         let base = rev::Entity::find()
-            .filter(self.condition())
+            .filter(self.condition()?)
             .filter(rev::Column::AppId.eq(app_id));
         let total = base.clone().count(self.db).await.map_err(db_err)?;
         let rows = base
@@ -371,7 +381,7 @@ impl<'a> AiAgentRevisionRepo<'a> {
     ) -> Result<Option<crate::admin::data::sys_ai_agent_revisions::Model>, StatusError> {
         use crate::admin::data::sys_ai_agent_revisions as rev;
         rev::Entity::find_by_id(id)
-            .filter(self.condition())
+            .filter(self.condition()?)
             .one(self.db)
             .await
             .map_err(db_err)

@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use crate::admin::data::Viewer;
 use crate::admin::state::{db_err, operator_of, tenant_of, AppState, StatusError};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
@@ -45,7 +44,7 @@ impl crate::proto::gen::template::services::NoticeServiceHandlers for NoticeServ
         // PagingRequest IS the admin-contract envelope the shared repo
         // shell's paged list consumes — no transcode, no boundary.
         // Tenancy predicates live in the repo layer.
-        let repo = NoticeRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = NoticeRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(crate::proto::notice::service::v1::ListNoticeResponse {
             items: rows.into_iter().map(notice_proto).collect(),
@@ -58,7 +57,7 @@ impl crate::proto::gen::template::services::NoticeServiceHandlers for NoticeServ
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: crate::proto::notice::service::v1::GetNoticeRequest,
     ) -> Result<crate::proto::notice::service::v1::Notice, StatusError> {
-        let repo = NoticeRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = NoticeRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let row = repo.get(req.id).await?.ok_or_else(|| not_found("notice"))?;
         Ok(notice_proto(row))
     }
@@ -147,7 +146,7 @@ impl crate::proto::gen::template::services::NoticeServiceHandlers for NoticeServ
         // leaves tenant-scoped get/delete hand-written), mirroring the
         // update path above — a cross-tenant id answers 404, not a
         // foreign-row delete.
-        let repo = NoticeRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = NoticeRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let row = repo.get(req.id).await?.ok_or_else(|| not_found("notice"))?;
         notices::Entity::delete_by_id(row.id)
             .exec(&self.state.db)

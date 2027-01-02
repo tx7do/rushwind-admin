@@ -164,7 +164,7 @@ impl crate::proto::gen::services::NotificationPreferenceServiceHandlers
         ctx: rushwind_http_binding::ctx::RequestContext,
         _req: Empty,
     ) -> Result<ListMyNotificationCategoriesResponse, StatusError> {
-        let scope = crate::admin::data::Viewer::from_ctx(&ctx).tenant_scope();
+        let scope = crate::privacy::tenant_id_of(&crate::data::from_ctx(&ctx));
         let mut query = crate::admin::data::internal_message_categories::Entity::find()
             .filter(crate::admin::data::internal_message_categories::Column::IsEnabled.eq(true))
             .order_by_asc(crate::admin::data::internal_message_categories::Column::SortOrder);

@@ -9,7 +9,9 @@ use std::sync::Arc;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, TransactionTrait};
 
 use crate::admin::mapping;
-use crate::admin::state::{db_err, not_found, operator_of, status_error, AppState, StatusError};
+use crate::admin::state::{
+    db_err, not_found, operator_of, require_platform_admin, status_error, AppState, StatusError,
+};
 use crate::proto::pagination::PagingRequest;
 use crate::proto::permission::service::v1::{
     CreateMenuRequest, DeleteMenuRequest, GetMenuRequest, ListMenuResponse, Menu, SyncMenusRequest,
@@ -233,6 +235,7 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
         req: CreateMenuRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "menu")?;
         let data = crate::admin::state::require_data(req.data)?;
         let mut a = crate::admin::data::sys_menus::ActiveModel {
             name: Set(data.name.clone().unwrap_or_default()),
@@ -254,6 +257,7 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
         req: UpdateMenuRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "menu")?;
         let row = crate::admin::data::sys_menus::Entity::find_by_id(req.id)
             .one(&self.state.db)
             .await
@@ -306,9 +310,11 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
 
     async fn delete(
         &self,
-        _ctx: rushwind_http_binding::ctx::RequestContext,
+        ctx: rushwind_http_binding::ctx::RequestContext,
         req: DeleteMenuRequest,
     ) -> Result<Empty, StatusError> {
+        let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "menu")?;
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::permission::service::v1::delete_menu_request::QueryBy
@@ -344,6 +350,7 @@ impl crate::proto::gen::services::MenuServiceHandlers for MenuService {
         req: SyncMenusRequest,
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
+        require_platform_admin(&payload, "menu")?;
         // The two-mode contract (the base semantics): REPLACE (default) = clear
         // and rebuild (menu ids all change; role grants survive on the
         // full_path snapshots); MERGE = incremental merge by full path (ids
@@ -772,7 +779,7 @@ mod tests {
     use super::*;
     use crate::admin::data::sys_menus as menus;
     use crate::proto::gen::services::MenuServiceHandlers as _;
-    use crate::testsupport::{ctx, ctx_admin, test_state};
+    use crate::testsupport::{ctx_admin, test_state};
     use sea_orm::{EntityTrait, PaginatorTrait};
 
     fn menu(name: &str, path: &str, catalog: bool, children: Vec<Menu>) -> Menu {
@@ -857,7 +864,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant(db, "dashboard", "/dashboard", None).await;
         set_meta(
@@ -909,7 +916,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant(db, "dashboard", "/dashboard", None).await;
         set_meta(
@@ -953,7 +960,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         // plant without meta → the column stays NULL
         let row = plant(db, "legacy", "/legacy", None).await;
@@ -990,7 +997,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant(db, "dashboard", "/dashboard", None).await;
         set_meta(
@@ -1032,7 +1039,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant(db, "dashboard", "/dashboard", None).await;
         set_meta(db, row.id, serde_json::json!({"icon": "lucide:home"})).await;
@@ -1077,7 +1084,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant(db, "dashboard", "/dashboard", None).await;
         set_meta(db, row.id, serde_json::json!({"title": "保留"})).await;
@@ -1101,7 +1108,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let seed_row = plant(db, "dashboard", "/dashboard", None).await;
 
@@ -1164,7 +1171,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let seed_row = plant(db, "dashboard", "/dashboard", None).await;
         let dup = plant(db, "Dashboard", "/dashboard", None).await;
@@ -1224,7 +1231,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let old = plant(db, "legacy", "/legacy", None).await;
         crate::admin::data::sys_permission_menus::ActiveModel {
@@ -1282,7 +1289,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant(db, "dashboard", "/dashboard", None).await;
 
@@ -1317,7 +1324,7 @@ mod tests {
         let svc = MenuService {
             state: state.clone(),
         };
-        let me = ctx(0, 1);
+        let me = ctx_admin(0, 1, true);
         let db = &state.db;
         let row = plant(db, "dashboard", "/dashboard", None).await;
         menus::ActiveModel {
@@ -1331,7 +1338,7 @@ mod tests {
 
         // No mask: None leaves the column alone.
         svc.update(
-            ctx(0, 1),
+            ctx_admin(0, 1, true),
             UpdateMenuRequest {
                 id: row.id,
                 data: Some(Menu {

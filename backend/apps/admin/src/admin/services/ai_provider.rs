@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
-use crate::admin::data::Viewer;
 use crate::admin::state::{db_err, not_found, operator_of, require_data, AppState, StatusError};
 use crate::proto::ai::service::v1::{
     AiProvider, CreateAiProviderRequest, DeleteAiProviderRequest, GetAiProviderRequest,
@@ -168,8 +167,10 @@ impl crate::proto::gen::services::AiProviderServiceHandlers for AiProviderServic
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: PagingRequest,
     ) -> Result<ListAiProviderResponse, StatusError> {
-        let repo =
-            crate::admin::data::repos::AiProviderRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::AiProviderRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         let (rows, total) = repo.paged_list(&req).await?;
         Ok(ListAiProviderResponse {
             items: rows.into_iter().map(provider_proto).collect(),
@@ -182,8 +183,10 @@ impl crate::proto::gen::services::AiProviderServiceHandlers for AiProviderServic
         ctx: rushwind_http_binding::ctx::RequestContext,
         req: GetAiProviderRequest,
     ) -> Result<AiProvider, StatusError> {
-        let repo =
-            crate::admin::data::repos::AiProviderRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::AiProviderRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         let id = crate::query_by_id!(
             req.query_by,
             crate::proto::ai::service::v1::get_ai_provider_request::QueryBy
@@ -202,7 +205,8 @@ impl crate::proto::gen::services::AiProviderServiceHandlers for AiProviderServic
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
         let data = require_data(req.data)?;
-        let _repo = crate::data::repos::AiProviderRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let _repo =
+            crate::data::repos::AiProviderRepo::new(&self.state.db, crate::data::from_ctx(&ctx));
         let mut a = crate::data::sys_ai_providers::ActiveModel {
             tenant_id: Set(Some(payload.tenant_id)),
             created_by: Set(Some(payload.user_id)),
@@ -228,8 +232,10 @@ impl crate::proto::gen::services::AiProviderServiceHandlers for AiProviderServic
     ) -> Result<Empty, StatusError> {
         let payload = operator_of(&ctx)?;
         let data = require_data(req.data)?;
-        let repo =
-            crate::admin::data::repos::AiProviderRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::AiProviderRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         let row = repo
             .find_scoped(req.id)
             .await?
@@ -257,8 +263,10 @@ impl crate::proto::gen::services::AiProviderServiceHandlers for AiProviderServic
             req.query_by,
             crate::proto::ai::service::v1::delete_ai_provider_request::QueryBy
         );
-        let repo =
-            crate::admin::data::repos::AiProviderRepo::new(&self.state.db, Viewer::from_ctx(&ctx));
+        let repo = crate::admin::data::repos::AiProviderRepo::new(
+            &self.state.db,
+            crate::data::from_ctx(&ctx),
+        );
         repo.find_scoped(id)
             .await?
             .ok_or_else(|| not_found("ai provider"))?;
